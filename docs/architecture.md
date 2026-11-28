@@ -10,9 +10,8 @@
 
 acode is the first-party terminal coding agent over the aharness SDK. This
 document defines the application structure: CLI and TUI composition, modes,
-configuration layers, session lifecycle, host contracts, and exit codes. The
-loop, model adapters, built-in tools, session schema, and public SDK contracts
-are defined in the aharness repository and are not duplicated here.
+configuration layers, session lifecycle, host contracts, and exit codes. Loop,
+adapters, tools, session schema, and SDK contracts live in aharness.
 
 ## 1. Role and boundaries
 
@@ -30,27 +29,28 @@ The dependency direction is one-way: acode imports aharness, never the reverse.
 acode owns flags, environment and config-file parsing, mode selection, signals,
 terminal I/O, presentation, exit codes, and all user-facing behavior. There is
 no loop, projection, tool implementation, provider wire format, or session
-schema in this repository. A change to those belongs in aharness and is then
-picked up through the module dependency.
+schema in this repository. Those change in aharness and arrive through the
+module dependency.
 
-Two pieces of prompt surface are product content and live here, because the SDK
-ships them for no host: the five role definitions in `cmd/acode/agents/` are
-the base that `agent.LoadAgents` seeds and the operator's
-`<state-dir>/agents/*.md` files override by name, and the identity line names
-`acode` for parents and delegated children alike. The prompt body itself — the
-loop invariants, coding policy, coordination guidance, and the agent catalog —
-is the SDK's default (`prompt-v3`) rendered per session, so no prompt text is
-duplicated in this repository.
+Two prompt surfaces are product content and live here, because the SDK ships
+them for no host: the five role definitions in `cmd/acode/agents/` are the base
+that `agent.LoadAgents` seeds and the operator's `<state-dir>/agents/*.md` files
+override by name, and the identity line names `acode` for parents and delegated
+children alike. The body — loop invariants, coding policy, coordination
+guidance, and the agent catalog — is the SDK's default (`prompt-v3`), so no
+prompt text is duplicated here. The rendered catalog is fixed in the recorded
+prompt: a resumed or forked session replays the recorded description, and a role
+edit reaches only new sessions.
 
 ### Workspace instructions
 
 On a **new** session only, acode reads the workspace's root `AGENTS.md` through
-the SDK workspace handle (`tools.Workspace.ReadDisplayFile`), which applies the
-same path policy as the file tools: a workspace-relative path, no symlink
-components, no `.git` component, and a regular file. The read is capped at 16
-KiB. The bytes are invalid-UTF-8 sanitized and passed to the SDK's prompt input:
-both batch and the TUI set `engine.Spec.AppendPrompt`, and the engine folds the
-text after the rendered prompt and records it.
+the SDK workspace handle (`tools.Workspace.ReadDisplayFile`), under the same path
+policy as the file tools: a workspace-relative path, no symlink components, no
+`.git` component, and a regular file. The read is capped at 16 KiB. The bytes are
+invalid-UTF-8 sanitized and passed to the SDK's prompt input: both batch and the
+TUI set `engine.Spec.AppendPrompt`, and the engine folds the text after the
+rendered prompt and records it.
 
 Both fields are recorded once in `session_start`: `system_prompt` is the exact
 prompt the model saw, and `appended_prompt` is the workspace text that was
@@ -65,12 +65,11 @@ Resume and fork never re-read the file. They replay the recorded
 `system_prompt` and carry the recorded `appended_prompt` to their own children.
 A log written before the field has none to carry, so its new children get no
 seed; the SDK's v3 read rule remains their fallback, and `/new` is the way to
-mint a fresh contract. A missing or empty file changes nothing. A larger file,
-a symlink, a directory, or an unreadable file is skipped with one warning on
-stderr in batch or one TUI notice; the session still starts. The text is
-workspace content, not executable configuration: acode does not parse it or
-run anything from it, and a cloned repository can therefore inject
-instructions into the model's context.
+mint a fresh contract. A missing or empty file changes nothing; a larger,
+symlinked, directory, or unreadable file is skipped with one warning (stderr in
+batch, a TUI notice) and the session still starts. The text is workspace content,
+not configuration: acode never parses or runs it, so a cloned repository can
+inject instructions into the model's context.
 
 ## 2. Package layout
 
@@ -140,13 +139,13 @@ store; it adds no durable event type and no schema version.
 `ModeResume`, or `ModeFork`, then calls `Host.BuildRunner` with a display
 callback that writes streamed text through `textsink` and tool/notice activity
 through the batch renderer. The runner and the session store are the same ones
-the TUI uses. A new or forked batch session records the full toolset as its
-session grant and narrows only the root through `root_tools`: every tool of the
-recorded version except `delegate`. The recorded root grant is inherited by
-resume, so a session first created by batch is permanently non-delegating, in
-batch or in the TUI. A resumed session keeps its recorded contract, and batch
-configures no spawner, so `delegate` can only return `unavailable` even when
-the recorded grant offers it.
+the TUI uses. A new or forked batch session leaves the session grant unset,
+which the SDK reads as the full recorded toolset, and narrows only the root
+through `root_tools`: every tool of the recorded version except `delegate`.
+The root grant is inherited by resume, so a session first created by batch is
+permanently non-delegating, in batch or in the TUI. A resumed session keeps its
+recorded contract, and batch configures no spawner, so `delegate` can only
+return `unavailable` even when the recorded grant offers it.
 
 ### TUI host
 
@@ -178,9 +177,9 @@ next-run effort change it and the header context limit, never the session
 contract. A delegated child resolves its model against the run's captured
 values, so a selection change never reaches the run it did not start. The engine
 builds the registry, spawner, root grant, todo seed, and work directories for
-the run. A session first created by batch records a full session grant and a
-root grant without `delegate`, so a TUI resume of it cannot delegate; a
-TUI-created session records no root grant and stays delegating.
+the run. A session first created by batch leaves the session grant unset and
+records a root grant without `delegate`, so a TUI resume of it cannot delegate;
+a TUI-created session records no root grant and stays delegating.
 
 While a run is active, the composer becomes a steering input; `Esc` interrupts
 the in-flight model or tool operation and a second `Ctrl-C` cancels the run. The
@@ -236,12 +235,12 @@ split by feature so the app can omit one:
 | `SubagentFocus` | Focused child history, steering, and status. |
 | `ChildObserver` | Live per-child display events for the focused view. |
 
-`PromptProvider` and `ExchangeProvider` are optional: a host that omits one
-makes its command report that the view is unavailable. The app reads the active
-log on demand with `session.ReadSnapshot`, which takes no `flock`, then asks the
-SDK for the prompt (`agent.Inspect`) and the latest attempt
-(`agent.LatestModelExchange`). The app formats and displays the result; it never
-pairs model events or decodes `session_start` itself.
+`PromptProvider`, `ExchangeProvider`, and `ChildObserver` are optional: omitting a
+provider makes its command report the view unavailable; omitting the observer
+keeps the child view snapshot-only. The app reads the log on demand with
+`session.ReadSnapshot`, which takes no `flock`, then asks the SDK for the prompt
+(`agent.Inspect`) and latest attempt (`agent.LatestModelExchange`), and formats the
+result; it never pairs model events or decodes `session_start` itself.
 
 The runner has two display paths, and every event on both is display-only and
 carries no durable truth. `agent.Config.Display` is the parent stream.

@@ -7,9 +7,9 @@
   the `F1` overlay is the complete key and command listing.
 - **Verified:** fake-provider TUI/`-ui-json` integration, headless `x/vt` frames
   and SVG snapshots, race tests, and a manual PTY smoke under `script(1)` at
-  80x24; the real-provider TUI smoke is pending provider credentials.
+  80x24.
 - **Not verified:** Kitty graphics and the real-terminal 200x60/tmux matrix;
-  real-provider streaming and folding against the hosted endpoint.
+  real-provider streaming, folding, and the `/prompt` and `/request` overlays.
 
 ## Modes
 
@@ -32,8 +32,10 @@ never print final text to stdout.
 
 `Enter` submits the composer, or steers an active run or focused child; `Esc` closes
 an overlay, clears a non-empty composer, then interrupts; `Ctrl-C` interrupts first
-and cancels second; `Ctrl-D` quits. The `F1` overlay lists every other key, overlay
-binding, and command and is the shipped truth for them.
+and cancels second; `Ctrl-D` quits, and `Ctrl-Z` is ignored with no suspend. The
+`F1` overlay lists every other key, overlay binding, and command and is the shipped
+truth for them. A steering line accepted by the run is marked sent; one the run
+does not acknowledge before it ends returns to the composer with a notice.
 
 The composer grows to six rows and then scrolls, `Shift-Enter`/`Alt-Enter` inserts a
 newline, and `Up`/`Down` recall history. `F4` edits the draft in `$VISUAL`/`$EDITOR`
@@ -73,9 +75,8 @@ the active theme.
 workspace, newest first and excluding the active one. Each row shows the first
 task, session ID prefix, modification time, and recorded model; typing filters,
 `Up`/`Down` select, `Enter` resumes, and `Esc` closes without switching. A
-successful switch replays the target's history and counters and emits a display-only
-`notice`; a locked, corrupt, or other-workspace target reports the error and leaves
-the active session open.
+successful switch replays the target's history and counters and emits a
+display-only `notice`.
 
 ## Model picker
 
@@ -85,14 +86,11 @@ display name, ID, dialect, context and input limits, advertised output ceiling,
 normalized effort values, and `deprecated`/`alpha`/`beta` and `translated` markers;
 the advertised ceiling is metadata, not the request budget.
 
-Selecting changes only the next run's dialect, base URL, and limits: an explicit
-context limit is clamped to the new window, an explicit output budget is sent
-unchanged, and a next-run effort survives only if the new model advertises it. The
-header ratio and `Ctrl-X` update immediately, and `max output: unset` appears when
-no budget applies. `Ctrl-R` refreshes the catalog as `-refresh-models` does, and
-success keeps the highlighted model and filter when they still exist. On resume
-without a model the picker may skip the network, leaving only the recorded model
-until a refresh succeeds.
+The header ratio and `Ctrl-X` update immediately, and `max output: unset` appears
+when no budget applies. `Ctrl-R` refreshes the catalog as `-refresh-models` does,
+and success keeps the highlighted model and filter when they still exist. On
+resume without a model the picker may skip the network, leaving only the recorded
+model until a refresh succeeds.
 
 ## File picker
 
@@ -112,9 +110,6 @@ first, then the advertised values in canonical order; a model that advertises no
 shows a notice and opens no overlay, and `default` is a clear sentinel, never a
 catalog level.
 
-A selection changes only the next run and is recorded in the next `run_start`;
-`provider default` clears it so the request omits the wire field.
-
 ## Thinking
 
 Model thinking (provider reasoning) renders as a display-only block indented under
@@ -125,9 +120,11 @@ or forked session shows only new thinking.
 
 - Blocks are folded by default: header, one elision row with the hidden rendered-row
   count, and the body tail described under [tool blocks](#tool-blocks). `F3` expands
-  or collapses every block, is sticky for this process, writes no config file, and is
-  inert while an overlay is open; `/settings` persists the initial mode as
-  `ui_expand_all`.
+  or collapses every block while idle or during a run, is sticky for this process,
+  writes no config file, and is inert while an overlay is open; it reports
+  `expanded blocks` or `collapsed blocks`, keeps the newest row pinned while
+  following, and keeps the item being read when scrolled back. `/settings` persists
+  the initial mode as `ui_expand_all`.
 - Expanded text is bounded by the per-item display cap in [limits.md](limits.md), and
   the truncation marker stays visible in both states; the elision row has no
   session-log sentence because thinking is never logged. The body wraps and is never
@@ -147,8 +144,9 @@ arguments, never acted on by the tool. A call without one falls back to the raw
 argument preview, and both are sanitized and display-capped
 ([limits.md](limits.md)). A collapsed block shows one elision row with the hidden
 rendered-row count and the last rendered rows of the body; an expanded body is
-bounded to a head and the remainder stays in the session log. `F3` folds tool and
-thinking blocks together.
+bounded to a head and the remainder stays in the session log. A body no longer than
+the tail is complete and gets no elision row. `F3` folds tool and thinking blocks
+together.
 
 ### Delegated calls
 
@@ -174,10 +172,12 @@ receipt of the start event. `Esc` closes without interrupting a child.
 
 ### Child focus and delegation steering
 
-`Enter` on a roster row replaces the parent transcript with the child's, rendered
-from `agent.History`: run headers, the delegated task, assistant text in the active
-rich/raw mode, tool calls with a capped excerpt, and notices. The log is read
-without the child's lock, so the view works while the child writes and a torn final
+`Enter` on a roster row replaces the parent transcript with the child's: run
+headers, the delegated task, assistant text in the active rich/raw mode, tool calls
+with a capped excerpt, and notices. It starts from `agent.History` and applies the
+child's own display events as they arrive, so it updates while the child runs; a
+host that implements only `Host.Start` keeps it snapshot-only, and child thinking
+is not rendered here. The log is read without the child's lock, so a torn final
 line is ignored ([architecture.md §5](architecture.md#5-host-contracts)).
 
 A composer submission while the child runs is steering for that child: recorded as

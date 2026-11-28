@@ -87,7 +87,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `http_timeout` | duration | `-http-timeout` / `ACODE_HTTP_TIMEOUT` | Must be positive; default 15m. |
 | `catalog_timeout` | duration | `-catalog-timeout` / `ACODE_CATALOG_TIMEOUT` | Must be positive; default 15s. |
 | `require_usage` | boolean | `-require-usage` / `ACODE_REQUIRE_USAGE` | Per-run; not inherited. |
-| `log_requests` | boolean | `-log-requests` / `ACODE_LOG_REQUESTS` | Records each projected model request as a debug event; `/request` reads it. A saved change applies at the next startup. |
+| `log_requests` | boolean | `-log-requests` / `ACODE_LOG_REQUESTS` | Records each projected model request as a debug event; `/request` reads it. Enabling it writes model-visible content, including tool results, to the session log. A saved change applies at the next startup. |
 | `ui_rich` | boolean | none | TUI initial assistant rendering: `true` is rich markdown, `false` is raw source. Default `true`. Display-only; no session event records it. |
 | `ui_expand_all` | boolean | none | TUI initial block fold mode: `true` expands thinking and tool blocks, `false` folds them. Default `false`. `F3` still toggles only the current process. |
 | `ui_theme` | string | none | TUI palette: `acode` (default), `solarized-dark`, or `solarized-light`. The Solarized palettes paint the full frame background; `acode` leaves the terminal background alone. Display-only; no session event records it. |
@@ -111,6 +111,7 @@ Deliberately **not** configurable in the file:
 | Provider token (`ACODE_PROVIDER_TOKEN`) | A secret does not belong on disk in this harness; keep it in the environment or a secret manager. |
 | State directory (`-state-dir` / `ACODE_STATE_DIR`) | It locates the file itself, so it cannot be self-referential. |
 | Task, `-task-file`, `-resume`, `-fork` | Per-invocation inputs; a sticky task or session would be a footgun. |
+| Workspace instructions (`AGENTS.md`) | Fixed policy: a new session seeds the workspace-root file into the prompt; no flag, environment variable, or config key disables, repoints, or resizes it ([limits](limits.md) records the cap). |
 | Agent definitions | They are files under `<state-dir>/agents/`, not config keys: a definition carries a tool grant and a prompt, and a settings surface must not widen authority without editing a file. The `agent_overrides` object changes only routing settings (§2.2). |
 | `-batch`, `-ui-json`, `-ui-size`, `-stream`, `-version`, `-list-models`, `-refresh-models` | Front-end and terminal-action selection is per invocation. |
 | `ACODE_IMAGE_PROTOCOL` | A terminal capability, not harness configuration. |
@@ -122,7 +123,11 @@ The agent directory is derived, not configured. Operator definitions live in
 `<state-dir>/agents/*.md`, replacing a role shipped with acode by exact name:
 `explore`, `researcher`, `reviewer`, `implementer`, or `task`. A definition is a
 strict `key: value` header, a `---` line, and a Markdown prompt body, as in the
-shipped files. There is no `-agents-dir` flag, environment
+shipped files. A definition's `description` is the catalog line the parent routes
+on, so it names the trigger rather than only the capability; the shipped five are
+pinned by `cmd/acode/agents_test.go`, including the SDK's 200-byte cap. A
+malformed file is skipped with one warning and never replaces the shipped role.
+There is no `-agents-dir` flag, environment
 variable, or config key. The state directory is already the harness-owned,
 operator-scoped location, and a workspace-level agent directory would be
 repository-controlled prompt material with no trust model. Moving the state

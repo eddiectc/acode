@@ -1,8 +1,10 @@
 # acode documentation map
 
-This directory separates current reference from dated plans. The root
+This directory separates current reference from dated records. The root
 [README](../README.md) is the user-facing entry point; it describes shipped
-features and does not index plans.
+features and does not index history. An implemented plan is deleted once its
+still-true facts are homed in the reference or the retiring commit; git history
+is the archive.
 
 acode is the application layer over the [aharness SDK](https://github.com/eddiectc/aharness).
 SDK structure, loop, model, tool, session, and public API contracts live in the
@@ -18,8 +20,9 @@ aharness repository and are not duplicated here.
    app-specific research snapshot; SDK research lives in aharness.
 
 Naming: plans use `<topic>-build.md`. A plan is `proposed`, `implemented`,
-`superseded`, or a historical record. Once implemented, a plan is frozen except
-for status, deviations, and verification notes.
+`superseded`, or a historical record. An implemented plan is frozen except for
+status, deviations, and verification notes, and it is deleted once nothing
+still true and unpublished remains in it; git history is the archive.
 
 ## Precedence
 
@@ -54,20 +57,8 @@ for status, deviations, and verification notes.
 | [tui.md](tui.md) | Shipped TUI modes, keys, display behavior, `-ui-json` protocol, and verification status |
 | [writing-standard.md](writing-standard.md) | Normative prose: one home per fact, line budgets, code comments, commits, issues, and pull requests |
 
-### Build plans
-
-| Document | Status |
-|---|---|
-| [plans/delegation-fidelity-build.md](plans/delegation-fidelity-build.md) | Implemented 2026-11-19 for Phases 1–2; probes R1/R2 pending real-model access |
-| [plans/engine-host-build.md](plans/engine-host-build.md) | Implemented 2026-11-20 (Phases 1–4) against aharness v0.4.1; real-provider and real-terminal smokes pending |
-| [plans/prompt-optimization-build.md](plans/prompt-optimization-build.md) | Partially implemented 2026-11-19 by the aharness v0.3.0 bump; v0.4.0 workspace instructions adopted by delegation-fidelity Phase 2; real-model probes pending |
-| [plans/prompt-transparency-build.md](plans/prompt-transparency-build.md) | Implemented 2026-11-22 for Phases 0–3 against aharness v0.5.0; automated gates pass, real-provider and real-terminal smokes pending |
-| [plans/subagent-live-view-build.md](plans/subagent-live-view-build.md) | Implemented 2026-11-25 for Phases 0–3 against aharness v0.6.0; automated gates pass, real-provider smoke pending |
-| [plans/transcript-folding-build.md](plans/transcript-folding-build.md) | Implemented 2026-11-14; real-provider fold smoke pending |
-| [plans/tui-build.md](plans/tui-build.md) | Implemented 2026-11-10 |
-
 The SDK build plans (library facade, model discovery, thinking effort, subagent,
-web tools, limits) remain in
+web tools, limits) live in
 [aharness](https://github.com/eddiectc/aharness/tree/main/docs/plans).
 
 ## Link check

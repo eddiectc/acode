@@ -24,7 +24,7 @@ names which sources exist for that row.
 | Config file | `<state-dir>/config.json` | `-config`, `ACODE_CONFIG` | Optional JSON; an explicit path must exist, the implicit default may be absent; `-config ""` disables it; 1 MiB cap; unknown keys and invalid values are config errors (exit 2). `/settings` rewrites the active file atomically (0600 same-directory temporary file, sync, rename), preserves every other key, and refuses a path inside the workspace. |
 | `-provider` / `ACODE_PROVIDER` | `opencode-go` | flag, env, `provider` | Only supported provider; an unknown value is a config error (exit 2) listing `opencode-go`. |
 | `-list-models` | off | flag | Terminal action: prints `ID`, `NAME`, `DIALECT`, `CONTEXT`, `OUTPUT`, `STATUS`, `EFFORT` and exits; no session, task, or token. `EFFORT` is comma-separated normalized values or `-`. No separate output cap; bounded by the catalog size. |
-| `-refresh-models` | off | flag | Terminal action: unconditional catalog fetch, atomic cache replace, one-line summary, then exits; no session, task, or token. Bounded by the catalog timeout/body caps; no new budget. |
+| `-refresh-models` | off | flag | Terminal action: unconditional catalog fetch, atomic cache replace, one-line summary, then exits; a cache-write failure is a warning and still exits 0. No session, task, or token. Bounded by the catalog timeout/body caps; no new budget. |
 | `-max-turns` | 0 (unlimited) | flag, `ACODE_MAX_TURNS`, `max_turns` | Cumulative when explicit and positive; `0`/omitted unlimited; negative is a config error. |
 | `-max-total-tokens` | 0 (unlimited) | flag, `ACODE_MAX_TOTAL_TOKENS`, `max_total_tokens` | Cumulative when explicit and positive; `0`/omitted unlimited; negative is a config error. |
 | `-max-context-tokens` | 0 (unset) | flag, `ACODE_MAX_CONTEXT_TOKENS`, `max_context_tokens` | Use the catalog context window. When explicitly set it must be positive and is clamped to the model ceiling with a warning. |
@@ -90,12 +90,14 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Overlay stack | 4 | Deeper requests close the oldest non-modal overlay with a notice. |
 | Agent roster | 8 rows | Header and a `+N more` row; scrolls; every cell is sanitized and truncated to its column or the terminal width. |
 | Agent settings editor | 200 bytes | One `agent_overrides` value; longer input is refused with a footer error, and an empty value clears the override. |
-| System prompt view | SDK-recorded prompt, whole | `/prompt` shows the recorded text; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
+| System prompt view | Whole prompt, recorded or reconstructed | `/prompt` shows the recorded text or a version-based rebuild labelled `reconstructed`; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
 | Model exchange view | 64 KiB per payload (32 KiB head + 32 KiB tail) | `/request` keeps both ends of the pretty-printed recorded payload before sanitization and inserts one `[omitted N bytes]` marker counting bytes of that payload. The session log keeps the full event. Long lines wrap. |
+| Status-line error notice | 512 bytes | A prompt or request read/format error is capped and shown as a notice; the overlay never opens partially. |
 | Config settings editor | 512 bytes | One config-file value; longer input is refused, values use the startup validation rules, and `web_fetch_key` is masked and never rendered. |
 | Image file / dimensions | 8 MiB / 4096×4096 | Larger files are rejected with a placeholder. `image.DecodeConfig` runs first. |
 | Decoded image pixels | 16 Mi (4096×4096 max) | Larger images are rejected before full decode. |
 | Images per transcript | 32 | Oldest displayed thumbnails are dropped; the transcript item remains. |
+| Image thumbnail cache | 64 entries | Beyond the cap one decoded thumbnail is evicted and re-decoded on demand. |
 | Image thumbnail | 60×20 cells or available width | Half-block glyph preview; Kitty only in the viewer. |
 | Tool output | 4 KiB or 40 lines expanded | Collapsed shows the last seven rendered rows of the full result; expanded output never exceeds the logged tool-result cap. |
 | Transcript fold | 7 rendered rows | Thinking and tool bodies are collapsed by default to the header, an elision row with the hidden rendered-row count, and the tail. `F3` expands all folds; the mode is sticky and display-only for this process, and `/settings` can persist the initial mode as `ui_expand_all`. |
@@ -109,13 +111,14 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Escape timeout | 50 ms | A lone Esc is delivered; modified sequences never interrupt. |
 | Mouse wheel | 3 lines per notch | Scrolls the transcript, or the top overlay when one is open. Clicks, releases, motion, and horizontal wheel events are ignored; focus reporting stays off. Terminal text selection and middle-click paste need the terminal's `Shift` bypass; see [tui.md](tui.md). |
 | Display queue | 256 events | Backpressure; text deltas are not durable. |
+| Steering queue | 64 lines | A line submitted while the queue is full is rejected with a notice and the run continues. |
 | Live child view | Shared 256-event display queue, 33 ms coalescing | The focused child's display events travel on the run's queue and render on the same coalescing tick as the parent transcript. A full queue applies backpressure to whichever producer sends next, parent or child; the sink does not block once the run stops, and no child sink outlives the runner. A child log snapshot at each progress or finish boundary replaces the live list; live child assistant text is capped at 64 KiB, tool arguments at 2 KiB, and a child tool body at 12 rows or 2 KiB. |
 | Slash-command menu | 8 rows | Filtered by command name/alias; scrolls to the selection; shrinks to keep the header, one transcript row, composer, and status visible. |
 | TUI catalog refresh | `Ctrl-R` in the model picker | Idle only; reuses the catalog timeout/body/cache caps; no `-ui-json` protocol version change. |
 | Thinking effort picker | `F2`; model's normalized list | Idle only; lists `provider default` plus the model's values; no overlay when the model advertises none; next run only; no protocol version change. |
 | `-ui-json` command line | 1 MiB | Longer lines are a protocol error (exit 2). |
 | `-ui-json` text/paste | 64 KiB per command | Longer text is rejected with a protocol error. |
-| `-ui-json` frame size | 20×5–500×200 | `-ui-size`/`resize` outside the range is a config/protocol error. |
+| `-ui-json` frame size | 20×5–500×200 | `-ui-size` requires `-ui-json`; a size outside the range is a config or protocol error. |
 | `-ui-json` wait timeout | 30,000 ms default; 300,000 ms max | A timeout emits `error{code:"timeout"}` and does not exit. |
 | `-ui-json` frame line | 1 MiB | Over-cap emits `frame_too_large` and continues. |
 | `-ui-json` style spans | 16,000 or 256 KiB encoded | Excess styles are dropped; `styles_truncated` is true and `lines` stay complete. |

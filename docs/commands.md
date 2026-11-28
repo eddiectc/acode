@@ -91,25 +91,37 @@ one.
 
 ### `/details`
 
-Opens the details overlay, idle or running; `Esc` closes it. The fields it shows are
-listed in [tui.md § Status line and details](tui.md#status-line-and-details).
+Opens the details overlay, idle or running; `Esc` closes it. It shows the observed
+turns, tokens, `ctx`, and cost; the effective thinking effort; the configured
+budgets and timeouts; the session path, provider and base-URL host, prompt and
+toolset versions, terminal name and version, color profile, image protocol, state
+directory, theme, and no-color state. The provider token is never shown. Rendering
+rules are in [tui.md § Status line and details](tui.md#status-line-and-details).
 
 ### `/prompt`
 
 Opens the system prompt recorded in the active session's `session_start`: version,
-recorded byte count, prompt tag, source, and body. The body is the recorded text,
-wrapped rather than truncated. A log written before the prompt was recorded is
-rebuilt from its prompt version and labelled `reconstructed`; an SDK truncation is
-reported in the header. Display-only: no run starts and no event is written.
+byte count of the text shown, prompt tag, source, and body. The body is the
+recorded text, wrapped rather than truncated. A log written before the prompt was
+recorded is rebuilt from its prompt version and labelled `reconstructed`; the
+rebuild uses the current identity line and configured agent catalog, so it can
+differ from what ran. An unsupported version still opens the overlay with the
+header and `prompt text unavailable`, while a read error is a status-line notice.
+An SDK truncation is reported in the header. Display-only: no run starts and no
+event is written.
 
 ### `/request`
 
 Opens the newest recorded `model_request` or `model_response` and its pair from the
-same turn, pretty-printed in SDK field order with each section's displayed byte
-length. `log_requests` decides whether the request half was recorded; with it off,
-that section says so and names `-log-requests` and `/settings`. These are projected
-payloads, not wire bytes: no headers, auth, or exact frames. Display-only; the
-display cap is in [limits.md](limits.md).
+same turn, indented two spaces in place so field order and number spelling survive,
+with each section's byte length of the shown payload. `model_retry` events are not
+shown. `log_requests` decides whether the request half was recorded; the missing
+section says so, names `-log-requests` and `/settings`, and says whether logging is
+currently on. A response that has not completed shows `response not recorded (in
+flight or failed)` and keeps the request visible. With no model events in the
+session, a notice opens no overlay. These are projected payloads, not wire bytes:
+no headers, auth, or exact frames. Display-only; the display cap is in
+[limits.md](limits.md).
 
 ### `/new`
 

@@ -28,6 +28,10 @@ servers.
 - `/settings` reading, validation, atomic write, preservation of unrelated
   keys, file modes, and workspace-path refusal;
 - agent overrides, model/effort selection, and session-selection helpers;
+- the embedded agent definitions: roster, exact descriptions and their byte
+  counts, prompt bodies, tool grants, and operator-file precedence;
+- the workspace-instructions reader: absent, empty, normal, at-cap, over-cap,
+  invalid UTF-8, symlink, directory, unreadable, and nested-only;
 - the engine exit-code mapping for missing, locked, invalid, unsupported, and
   configuration-class session opens;
 - the usage-line drift test: every `model.Usage` field is set to a unique value
@@ -42,8 +46,12 @@ servers.
   idle/active behavior;
 - transcript rendering, folding, raw/rich markdown, tables, thinking, notices,
   tool blocks, todo widget, and status/details;
-- model, effort, session, file, table, image, settings, agents, and child-view
-  overlays;
+- model, effort, session, file, table, image, settings, agents, child-view, and
+  prompt/request overlays;
+- prompt and exchange host views for recorded, reconstructed, capped,
+  unrenderable, missing, and corrupt prompts, and for logging-off, in-flight,
+  and cross-run exchanges, including a locked store appending while `Exchange`
+  reads under `-race`;
 - terminal sanitization and image path policy;
 - run display lifetime: buffered events after the runner returns are drained in
   order without closing the channel, a stale SDK run ID cannot change the
@@ -85,7 +93,9 @@ Cover at least:
   resume that cannot start a child at all;
 - the recorded session contract: prompt version, `appended_prompt` on new TUI
   and batch sessions, retention on resume, inheritance on fork, the acode
-  identity line inside `system_prompt`, and the grant split (`tools` full,
+  identity line inside `system_prompt`, the seed appearing once after a blank
+  line, a child recording it once without its own `appended_prompt`, a batch
+  prompt carrying no agent catalog, and the grant split (`tools` unset,
   `root_tools` without `delegate` for a batch-created session, and a TUI resume
   of that session that cannot dispatch `delegate`);
 - web search against a fake SearXNG and web fetch against fake builtin/Crawl4AI
@@ -96,7 +106,8 @@ Cover at least:
   result for a model the catalog marks text-only and for a mid-session switch
   to one;
 - TUI and `-ui-json` end to end: startup/seed, streaming before completion,
-  slash commands, settings, model/effort selection, resume/fork, steering,
+  slash commands including `/prompt` and `/request` with and without
+  `log_requests`, settings, model/effort selection, resume/fork, steering,
   interrupt/cancel, delegation roster and child focus, and frame/snapshot caps;
 - terminal safety: resize mid-stream, OSC 52/ESC/CSI injection in model and tool
   text, and clean restore on quit and signal.
