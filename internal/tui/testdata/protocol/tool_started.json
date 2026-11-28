@@ -15,11 +15,7 @@
   "subagent_tasks": [
     {
       "agent": "explore",
-      "intent": "find the renderer",
-      "turns": 0,
-      "context_tokens": 0,
-      "input_tokens": 0,
-      "output_tokens": 0
+      "intent": "find the renderer"
     }
   ]
 }

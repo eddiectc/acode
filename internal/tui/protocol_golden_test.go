@@ -69,10 +69,9 @@ func TestProtocolGoldenLines(t *testing.T) {
 			},
 		},
 		{
-			// event: tool_started for a delegate call. Turns and token counts
-			// are still zero here, and encoding/json/v2 omitempty does not omit
-			// a numeric zero, so the stored line carries them as 0. That is the
-			// shipped wire format this test records, not a claim about intent.
+			// event: tool_started for a delegate call. The task has not started,
+			// so its turns, tokens, context, and cost are omitted rather than
+			// encoded as zeros the app cannot vouch for.
 			name: "tool_started",
 			encode: func(t *testing.T) []byte {
 				return encodeGoldenEvent(t, EventToolStarted{
@@ -142,6 +141,24 @@ func TestProtocolGoldenLines(t *testing.T) {
 			encode: func(t *testing.T) []byte {
 				cost := int64(1700)
 				return encodeGoldenValue(t, usageLineCost(goldenUsage(), &cost))
+			},
+		},
+		{
+			// The same line from a provider that reported no usage: the three
+			// detail members and the cost are omitted, and reported states the
+			// fact instead of leaving it to be inferred from their absence.
+			name: "usage_unreported",
+			encode: func(t *testing.T) []byte {
+				return encodeGoldenValue(t, usageLine(model.Usage{}))
+			},
+		},
+		{
+			// A priced run that estimated to zero micro-USD. The cost pointer is
+			// set, so omitzero keeps the member: only an unpriced run omits it.
+			name: "usage_zero_cost",
+			encode: func(t *testing.T) []byte {
+				free := int64(0)
+				return encodeGoldenValue(t, usageLineCost(goldenUsage(), &free))
 			},
 		},
 		{

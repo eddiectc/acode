@@ -230,9 +230,9 @@ and observational `cost`, the effective `thinking effort`, and the configured
 `max turns`, `total tokens`, `run timeout`, `model timeout`, and `http timeout`. Run
 and model timeouts render `none` rather than `0` ("no harness deadline"), a resumed or
 forked session shows the new run's effective values, and the cost line is marked
-`(incomplete)` when a response lacked a price. `-ui-json` usage objects may carry the
-additive `cached_input_tokens`, `cache_write_input_tokens`, `reasoning_output_tokens`,
-`reported`, and `cost_micro_usd` members with no version change.
+`(incomplete)` when a response lacked a price. `-ui-json` usage objects always carry
+`input_tokens`, `output_tokens`, and `reported`, and omit `cached_input_tokens`,
+`cache_write_input_tokens`, `reasoning_output_tokens`, and `cost_micro_usd` when unset.
 
 ## `-ui-json` protocol v1
 

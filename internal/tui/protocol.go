@@ -164,19 +164,20 @@ func errorLine(code, message string) ErrorLine {
 	return ErrorLine{V: protocolVersion, Type: "error", Code: code, Message: SanitizeLine(message)}
 }
 
-// UsageLine is protocol usage. The detail fields are additive optional
-// members; older consumers ignore them and no protocol version bump is
-// required.
+// UsageLine is protocol usage. InputTokens, OutputTokens, and Reported are
+// always present: Reported says whether usage was reported, so a zero pair is
+// "not reported" when false. Cache, reasoning, and cost are omitted when unset (a
+// detail reads as zero, a cost as unpriced), with no protocol version bump.
 type UsageLine struct {
 	InputTokens           int  `json:"input_tokens"`
 	OutputTokens          int  `json:"output_tokens"`
-	CachedInputTokens     int  `json:"cached_input_tokens,omitempty"`
-	CacheWriteInputTokens int  `json:"cache_write_input_tokens,omitempty"`
-	ReasoningOutputTokens int  `json:"reasoning_output_tokens,omitempty"`
-	Reported              bool `json:"reported,omitempty"`
+	CachedInputTokens     int  `json:"cached_input_tokens,omitzero"`
+	CacheWriteInputTokens int  `json:"cache_write_input_tokens,omitzero"`
+	ReasoningOutputTokens int  `json:"reasoning_output_tokens,omitzero"`
+	Reported              bool `json:"reported"`
 	// CostMicroUSD is an observational estimate, present only when every
 	// response was priced.
-	CostMicroUSD *int64 `json:"cost_micro_usd,omitempty"`
+	CostMicroUSD *int64 `json:"cost_micro_usd,omitzero"`
 }
 
 func usageLine(u model.Usage) UsageLine {
