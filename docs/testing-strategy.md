@@ -28,6 +28,8 @@ servers.
 - `/settings` reading, validation, atomic write, preservation of unrelated
   keys, file modes, and workspace-path refusal;
 - agent overrides, model/effort selection, and session-selection helpers;
+- the embedded agent definitions: roster, exact descriptions and their byte
+  counts, prompt bodies, tool grants, and operator-file precedence;
 - the engine exit-code mapping for missing, locked, invalid, unsupported, and
   configuration-class session opens;
 - the usage-line drift test: every `model.Usage` field is set to a unique value

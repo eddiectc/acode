@@ -111,6 +111,7 @@ Deliberately **not** configurable in the file:
 | Provider token (`ACODE_PROVIDER_TOKEN`) | A secret does not belong on disk in this harness; keep it in the environment or a secret manager. |
 | State directory (`-state-dir` / `ACODE_STATE_DIR`) | It locates the file itself, so it cannot be self-referential. |
 | Task, `-task-file`, `-resume`, `-fork` | Per-invocation inputs; a sticky task or session would be a footgun. |
+| Workspace instructions (`AGENTS.md`) | Fixed policy: a new session seeds the workspace-root file into the prompt; no flag, environment variable, or config key disables, repoints, or resizes it ([limits](limits.md) records the cap). |
 | Agent definitions | They are files under `<state-dir>/agents/`, not config keys: a definition carries a tool grant and a prompt, and a settings surface must not widen authority without editing a file. The `agent_overrides` object changes only routing settings (§2.2). |
 | `-batch`, `-ui-json`, `-ui-size`, `-stream`, `-version`, `-list-models`, `-refresh-models` | Front-end and terminal-action selection is per invocation. |
 | `ACODE_IMAGE_PROTOCOL` | A terminal capability, not harness configuration. |
@@ -122,7 +123,11 @@ The agent directory is derived, not configured. Operator definitions live in
 `<state-dir>/agents/*.md`, replacing a role shipped with acode by exact name:
 `explore`, `researcher`, `reviewer`, `implementer`, or `task`. A definition is a
 strict `key: value` header, a `---` line, and a Markdown prompt body, as in the
-shipped files. There is no `-agents-dir` flag, environment
+shipped files. A definition's `description` is the catalog line the parent routes
+on, so it names the trigger rather than only the capability; the shipped five are
+pinned by `cmd/acode/agents_test.go`, including the SDK's 200-byte cap. A
+malformed file is skipped with one warning and never replaces the shipped role.
+There is no `-agents-dir` flag, environment
 variable, or config key. The state directory is already the harness-owned,
 operator-scoped location, and a workspace-level agent directory would be
 repository-controlled prompt material with no trust model. Moving the state
