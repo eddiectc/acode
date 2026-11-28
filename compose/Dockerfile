@@ -39,8 +39,12 @@ COPY --from=release /usr/local/bin/acode /usr/local/bin/acode
 
 # The user, its HOME, the state directory, the cache directories of
 # docs/container.md section 3, and the mount targets the stack binds into. A
-# golang base keeps GOPATH under root-owned /go, and run_command children get
-# HOME and PATH but not GOPATH.
+# golang base sets GOPATH to root-owned /go, and Go keeps the checksum
+# database's signed tree head in $GOPATH/pkg/sumdb, outside the module-cache
+# volume, so every level of the user's GOPATH is listed here and the final ENV
+# points GOPATH at it. install -d applies ownership to each operand, not to the
+# parents it has to create, so one line per level is what makes the tree
+# writable.
 USER root
 RUN groupadd --gid "${GID}" acode \
  && useradd --uid "${UID}" --gid "${GID}" --create-home \
@@ -48,7 +52,12 @@ RUN groupadd --gid "${GID}" acode \
  && install -d -o "${UID}" -g "${GID}" -m 0700 /home/acode/.acode \
  && install -d -o "${UID}" -g "${GID}" -m 0755 /home/acode/.cache \
  && install -d -o "${UID}" -g "${GID}" -m 0755 /home/acode/.cache/go-build \
- && install -d -o "${UID}" -g "${GID}" -m 0755 /home/acode/go/pkg/mod \
+ && install -d -o "${UID}" -g "${GID}" -m 0755 \
+      /home/acode/go \
+      /home/acode/go/bin \
+      /home/acode/go/pkg \
+      /home/acode/go/pkg/mod \
+      /home/acode/go/pkg/sumdb \
  && install -d -o "${UID}" -g "${GID}" -m 0755 /workspace \
  && install -d -o "${UID}" -g "${GID}" -m 0700 /home/acode/.config
 
@@ -74,9 +83,9 @@ RUN set -eux; \
     git config --system --add credential.https://github.com.helper '!gh auth git-credential'
 
 # Run as root because /usr/local/bin is root-owned. GOTOOLCHAIN=local keeps the
-# install on the base image's Go instead of fetching another toolchain, and the
-# caches are dropped afterwards because nothing else uses root's: the agent's
-# GOPATH is /home/acode/go, mounted as a volume.
+# install on the base image's Go instead of fetching another toolchain. This RUN
+# still uses the base image's GOPATH (/go), so the caches dropped afterwards are
+# root's; the ENV below moves the agent's GOPATH to /home/acode/go.
 RUN set -eux; \
     export GOTOOLCHAIN=local GOBIN=/usr/local/bin; \
     go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"; \
@@ -86,11 +95,25 @@ RUN set -eux; \
     go clean -cache -modcache
 
 ENV HOME=/home/acode \
+    GOPATH=/home/acode/go \
     LANG=C.UTF-8 \
     PATH=/home/acode/go/bin:$PATH
 
 USER ${UID}:${GID}
 WORKDIR /workspace
+
+# Go writes the checksum database's signed tree head below $GOPATH/pkg/sumdb,
+# and `go install` writes to $GOPATH/bin; neither is covered by the module-cache
+# volume. Run as the image user and fail the build here rather than at the first
+# module verification, which reports a permission error or a misleading "no such
+# file or directory" when the directory is missing.
+RUN set -eux; \
+    test "$(go env GOPATH)" = "$GOPATH"; \
+    for dir in "$GOPATH" "$GOPATH/bin" "$GOPATH/pkg" "$GOPATH/pkg/sumdb"; do \
+      test -w "$dir"; \
+    done; \
+    : > "$GOPATH/pkg/sumdb/.writable"; \
+    rm "$GOPATH/pkg/sumdb/.writable"
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["acode"]
