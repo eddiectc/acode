@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -218,7 +219,9 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 		"ui_theme":           "solarized-light",
 	}
 	for _, def := range configSettingDefs() {
-		if def.kind == tui.SettingInfo {
+		// The origin allowlist and the crawl4ai provider pair below are
+		// mutually exclusive by design; TestTUIHostWebAllowedOrigins covers it.
+		if def.kind == tui.SettingInfo || def.key == "web_allowed_origins" {
 			continue
 		}
 		value, ok := samples[def.key]
@@ -283,7 +286,7 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 		t.Fatalf("warning = %q, want a complete web fetch pair", view.Warning)
 	}
 	for _, def := range configSettingDefs() {
-		if def.kind == tui.SettingInfo {
+		if def.kind == tui.SettingInfo || def.key == "web_allowed_origins" {
 			continue
 		}
 		field := fieldByKey(t, view, def.key)
@@ -326,6 +329,158 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 	if host.cfg.UITheme != string(tui.ThemeDefault) {
 		t.Fatalf("live theme after reset = %q, want %q", host.cfg.UITheme, tui.ThemeDefault)
 	}
+}
+
+func TestTUIHostWebAllowedOrigins(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	host := settingsHost(t, path, dir)
+
+	field := fieldByKey(t, host.Settings(), "web_allowed_origins")
+	if field.Value != "" || field.Display != "(none)" || field.Source != "current" || field.Saved {
+		t.Fatalf("default origins field = %+v", field)
+	}
+	if err := host.SetSetting("web_allowed_origins", "http://LOCALHOST:8888/, http://localhost:8888"); err != nil {
+		t.Fatalf("set origins: %v", err)
+	}
+	loaded, err := loadFileConfig(path, true)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if got, want := strListDeref(loaded.WebAllowedOrigins), []string{"http://localhost:8888"}; !slices.Equal(got, want) {
+		t.Fatalf("saved origins = %v, want %v", got, want)
+	}
+	field = fieldByKey(t, host.Settings(), "web_allowed_origins")
+	if field.Value != "http://localhost:8888" || field.Source != "file" || !field.Saved {
+		t.Fatalf("saved origins field = %+v", field)
+	}
+	if view := host.Settings(); view.Warning != "" {
+		t.Fatalf("warning = %q, want none with the builtin provider", view.Warning)
+	}
+	if err := host.ResetSetting("web_allowed_origins"); err != nil {
+		t.Fatalf("reset origins: %v", err)
+	}
+	loaded, err = loadFileConfig(path, true)
+	if err != nil {
+		t.Fatalf("reload after reset: %v", err)
+	}
+	if loaded.WebAllowedOrigins != nil {
+		t.Fatalf("web_allowed_origins survived a reset: %v", *loaded.WebAllowedOrigins)
+	}
+
+	// The crawl4ai provider cannot enforce a per-resource list, so the writer
+	// rejects the pair in either order instead of storing a broken config.
+	crawlDir := t.TempDir()
+	crawlPath := filepath.Join(crawlDir, "config.json")
+	if err := os.WriteFile(crawlPath, []byte(`{
+		"web_fetch_provider": "crawl4ai",
+		"web_fetch_url": "http://127.0.0.1:11235"
+	}`), 0o600); err != nil {
+		t.Fatalf("seed crawl4ai config: %v", err)
+	}
+	crawl := settingsHost(t, crawlPath, crawlDir)
+	crawl.cfg.WebFetchProvider = tools.WebFetchProviderCrawl4AI
+	crawl.cfg.WebFetchURL = "http://127.0.0.1:11235"
+	crawl.cfg.SettingSources = map[string]string{
+		"web_fetch_provider": "config file",
+		"web_fetch_url":      "config file",
+	}
+	if err := crawl.SetSetting("web_allowed_origins", "http://127.0.0.1:8888"); err == nil ||
+		!strings.Contains(err.Error(), "builtin") {
+		t.Fatalf("crawl4ai origins save = %v, want an actionable provider error", err)
+	}
+	if loaded, err = loadFileConfig(crawlPath, true); err != nil {
+		t.Fatalf("reload crawl4ai config: %v", err)
+	}
+	if loaded.WebAllowedOrigins != nil {
+		t.Fatalf("a rejected save stored origins: %v", *loaded.WebAllowedOrigins)
+	}
+
+	originDir := t.TempDir()
+	originPath := filepath.Join(originDir, "config.json")
+	if err := os.WriteFile(originPath, []byte(`{"web_allowed_origins": ["http://127.0.0.1:8888"]}`), 0o600); err != nil {
+		t.Fatalf("seed origins config: %v", err)
+	}
+	originHost := settingsHost(t, originPath, originDir)
+	originHost.cfg.SettingSources = map[string]string{"web_allowed_origins": "config file"}
+	if err := originHost.SetSetting("web_fetch_provider", "crawl4ai"); err == nil ||
+		!strings.Contains(err.Error(), "builtin") {
+		t.Fatalf("provider switch with origins = %v, want an actionable provider error", err)
+	}
+	// A higher provider layer makes the pair invalid at the next startup even
+	// though the file alone is consistent, so that write is refused too.
+	envDir := t.TempDir()
+	envPath := filepath.Join(envDir, "config.json")
+	envHost := settingsHost(t, envPath, envDir)
+	envHost.cfg.WebFetchProvider = tools.WebFetchProviderCrawl4AI
+	envHost.cfg.WebFetchURL = "http://127.0.0.1:11235"
+	envHost.cfg.SettingSources = map[string]string{
+		"web_fetch_provider": "environment ACODE_WEB_FETCH_PROVIDER",
+		"web_fetch_url":      "environment ACODE_WEB_FETCH_URL",
+	}
+	if err := envHost.SetSetting("web_allowed_origins", "http://127.0.0.1:8888"); err == nil ||
+		!strings.Contains(err.Error(), "builtin") {
+		t.Fatalf("higher-provider origins save = %v, want an actionable provider error", err)
+	}
+
+	// The reverse: an environment allowlist wins, so switching the file to
+	// crawl4ai would still fail at the next startup.
+	envOriginDir := t.TempDir()
+	envOriginPath := filepath.Join(envOriginDir, "config.json")
+	envOriginHost := settingsHost(t, envOriginPath, envOriginDir)
+	envOriginHost.cfg.WebAllowedOrigins = []string{"http://127.0.0.1:8888"}
+	envOriginHost.cfg.SettingSources = map[string]string{
+		"web_allowed_origins": "environment ACODE_WEB_ALLOWED_ORIGINS",
+	}
+	if err := envOriginHost.SetSetting("web_fetch_provider", "crawl4ai"); err == nil ||
+		!strings.Contains(err.Error(), "builtin") {
+		t.Fatalf("higher-origins provider switch = %v, want an actionable provider error", err)
+	}
+
+	// Clearing a row is never gated: it cannot make the effective pair worse,
+	// and resetting the same key already skips the check.
+	clearDir := t.TempDir()
+	clearPath := filepath.Join(clearDir, "config.json")
+	if err := os.WriteFile(clearPath, []byte(`{"web_allowed_origins": ["http://127.0.0.1:8888"]}`), 0o600); err != nil {
+		t.Fatalf("seed clearable config: %v", err)
+	}
+	clearHost := settingsHost(t, clearPath, clearDir)
+	clearHost.cfg.WebFetchProvider = tools.WebFetchProviderCrawl4AI
+	clearHost.cfg.WebFetchURL = "http://127.0.0.1:11235"
+	clearHost.cfg.WebAllowedOrigins = []string{"http://127.0.0.1:8888"}
+	clearHost.cfg.SettingSources = map[string]string{
+		"web_fetch_provider":  "environment ACODE_WEB_FETCH_PROVIDER",
+		"web_fetch_url":       "environment ACODE_WEB_FETCH_URL",
+		"web_allowed_origins": "environment ACODE_WEB_ALLOWED_ORIGINS",
+	}
+	if err := clearHost.SetSetting("web_allowed_origins", ""); err != nil {
+		t.Fatalf("clearing origins under a higher layer: %v", err)
+	}
+	loaded, err = loadFileConfig(clearPath, true)
+	if err != nil {
+		t.Fatalf("reload clearable config: %v", err)
+	}
+	if loaded.WebAllowedOrigins != nil {
+		t.Fatalf("the cleared key survived: %v", *loaded.WebAllowedOrigins)
+	}
+
+	// A higher provider layer makes the same stored file a warning at the next
+	// startup, so the browser says so before the save.
+	originHost.cfg.WebFetchProvider = tools.WebFetchProviderCrawl4AI
+	originHost.cfg.WebFetchURL = "http://127.0.0.1:11235"
+	originHost.cfg.SettingSources["web_fetch_provider"] = "environment ACODE_WEB_FETCH_PROVIDER"
+	originHost.cfg.SettingSources["web_fetch_url"] = "environment ACODE_WEB_FETCH_URL"
+	if view := originHost.Settings(); !strings.Contains(view.Warning, "builtin") {
+		t.Fatalf("warning = %q, want the provider constraint", view.Warning)
+	}
+}
+
+func strListDeref(value *[]string) []string {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func strDeref(value *string) string {
@@ -371,6 +526,7 @@ func TestTUIHostSettingValidation(t *testing.T) {
 		{"zero web timeout", "web_timeout", "0s", "web_timeout"},
 		{"bad web URL", "web_fetch_url", "not-a-url", "web fetch URL"},
 		{"bad web key", "web_fetch_key", "a\x00b", "web fetch key"},
+		{"bad origin", "web_allowed_origins", "ftp://example.test", "web_allowed_origins"},
 		{"bad effort shape", "thinking_effort", "High", "thinking effort"},
 		{"negative turns", "max_turns", "-1", "max_turns"},
 		{"zero context", "max_context_tokens", "0", "max_context_tokens"},

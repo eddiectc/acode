@@ -32,32 +32,33 @@ const configFileHint = "<state-dir>/config.json"
 // and mode flags are deliberately absent: the token never belongs on disk, the
 // state directory locates this file, and the rest are per-invocation inputs.
 type fileConfig struct {
-	Model            *string                      `json:"model,omitzero"`
-	Provider         *string                      `json:"provider,omitzero"`
-	Workspace        *string                      `json:"workspace,omitzero"`
-	ProviderBaseURL  *string                      `json:"provider_base_url,omitzero"`
-	ModelsDevURL     *string                      `json:"models_dev_url,omitzero"`
-	SearXNGURL       *string                      `json:"searxng_url,omitzero"`
-	WebTimeout       *configDuration              `json:"web_timeout,omitzero"`
-	WebFetchProvider *string                      `json:"web_fetch_provider,omitzero"`
-	WebFetchURL      *string                      `json:"web_fetch_url,omitzero"`
-	WebFetchKey      *string                      `json:"web_fetch_key,omitzero"`
-	ThinkingEffort   *string                      `json:"thinking_effort,omitzero"`
-	MaxTurns         *int                         `json:"max_turns,omitzero"`
-	MaxTotalTokens   *int                         `json:"max_total_tokens,omitzero"`
-	MaxSubagents     *int                         `json:"max_subagents,omitzero"`
-	MaxContextTokens *int                         `json:"max_context_tokens,omitzero"`
-	MaxOutputTokens  *int                         `json:"max_output_tokens,omitzero"`
-	SessionTimeout   *configDuration              `json:"session_timeout,omitzero"`
-	ModelTimeout     *configDuration              `json:"model_timeout,omitzero"`
-	HTTPTimeout      *configDuration              `json:"http_timeout,omitzero"`
-	CatalogTimeout   *configDuration              `json:"catalog_timeout,omitzero"`
-	RequireUsage     *bool                        `json:"require_usage,omitzero"`
-	LogRequests      *bool                        `json:"log_requests,omitzero"`
-	UIRich           *bool                        `json:"ui_rich,omitzero"`
-	UIExpandAll      *bool                        `json:"ui_expand_all,omitzero"`
-	UITheme          *string                      `json:"ui_theme,omitzero"`
-	AgentOverrides   map[string]fileAgentOverride `json:"agent_overrides,omitzero"`
+	Model             *string                      `json:"model,omitzero"`
+	Provider          *string                      `json:"provider,omitzero"`
+	Workspace         *string                      `json:"workspace,omitzero"`
+	ProviderBaseURL   *string                      `json:"provider_base_url,omitzero"`
+	ModelsDevURL      *string                      `json:"models_dev_url,omitzero"`
+	SearXNGURL        *string                      `json:"searxng_url,omitzero"`
+	WebTimeout        *configDuration              `json:"web_timeout,omitzero"`
+	WebFetchProvider  *string                      `json:"web_fetch_provider,omitzero"`
+	WebFetchURL       *string                      `json:"web_fetch_url,omitzero"`
+	WebFetchKey       *string                      `json:"web_fetch_key,omitzero"`
+	WebAllowedOrigins *[]string                    `json:"web_allowed_origins,omitzero"`
+	ThinkingEffort    *string                      `json:"thinking_effort,omitzero"`
+	MaxTurns          *int                         `json:"max_turns,omitzero"`
+	MaxTotalTokens    *int                         `json:"max_total_tokens,omitzero"`
+	MaxSubagents      *int                         `json:"max_subagents,omitzero"`
+	MaxContextTokens  *int                         `json:"max_context_tokens,omitzero"`
+	MaxOutputTokens   *int                         `json:"max_output_tokens,omitzero"`
+	SessionTimeout    *configDuration              `json:"session_timeout,omitzero"`
+	ModelTimeout      *configDuration              `json:"model_timeout,omitzero"`
+	HTTPTimeout       *configDuration              `json:"http_timeout,omitzero"`
+	CatalogTimeout    *configDuration              `json:"catalog_timeout,omitzero"`
+	RequireUsage      *bool                        `json:"require_usage,omitzero"`
+	LogRequests       *bool                        `json:"log_requests,omitzero"`
+	UIRich            *bool                        `json:"ui_rich,omitzero"`
+	UIExpandAll       *bool                        `json:"ui_expand_all,omitzero"`
+	UITheme           *string                      `json:"ui_theme,omitzero"`
+	AgentOverrides    map[string]fileAgentOverride `json:"agent_overrides,omitzero"`
 }
 
 // fileAgentOverride is the JSON shape of one operator override. Only routing
@@ -222,6 +223,13 @@ func (c fileConfig) validate(path string) error {
 	if c.WebFetchKey != nil {
 		if err := tools.ValidateWebFetchKey(*c.WebFetchKey); err != nil {
 			return fail("web_fetch_key: %v", err)
+		}
+	}
+	// Shape only: the provider pairing is a cross-key rule, checked against the
+	// resolved values at startup and again when /settings writes either key.
+	if c.WebAllowedOrigins != nil {
+		if _, err := tools.ParseWebAllowedOrigins(*c.WebAllowedOrigins); err != nil {
+			return fail("web_allowed_origins: %v", err)
 		}
 	}
 	if c.WebTimeout != nil {

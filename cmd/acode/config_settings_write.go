@@ -202,6 +202,8 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 		file.WebTimeout = &converted
 	case "web_fetch_provider":
 		if value == "" {
+			// Clearing can only move the provider to the permissive builtin
+			// default, so it is never gated; ResetSetting clears the same way.
 			file.WebFetchProvider = nil
 			return nil
 		}
@@ -210,6 +212,7 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return err
 		}
 		file.WebFetchProvider = &provider
+		return validateWebFetchPairForWrite(h.cfg, *file, key)
 	case "web_fetch_url":
 		if value == "" {
 			file.WebFetchURL = nil
@@ -229,6 +232,18 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return err
 		}
 		file.WebFetchKey = &value
+	case "web_allowed_origins":
+		origins, err := parseWebOriginList(value)
+		if err != nil {
+			return fmt.Errorf("web_allowed_origins: %w", err)
+		}
+		if len(origins) == 0 {
+			// An empty list cannot make either pair invalid.
+			file.WebAllowedOrigins = nil
+			return nil
+		}
+		file.WebAllowedOrigins = &origins
+		return validateWebFetchPairForWrite(h.cfg, *file, key)
 	case "thinking_effort":
 		if value == "" || strings.EqualFold(value, "default") {
 			file.ThinkingEffort = nil
@@ -302,6 +317,37 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 		return errors.New("agent_overrides is edited in /agents")
 	default:
 		return fmt.Errorf("unknown config setting %q", key)
+	}
+	return nil
+}
+
+// fileWebFetchProvider returns the provider the config file itself names,
+// falling back to the built-in default.
+func fileWebFetchProvider(file fileConfig) string {
+	if file.WebFetchProvider != nil {
+		return *file.WebFetchProvider
+	}
+	return tools.WebFetchProviderBuiltin
+}
+
+// fileWebAllowedOrigins returns the origin list the config file itself names.
+func fileWebAllowedOrigins(file fileConfig) []string {
+	if file.WebAllowedOrigins == nil {
+		return nil
+	}
+	return *file.WebAllowedOrigins
+}
+
+// validateWebFetchPairForWrite rejects a provider/origin pair that would fail
+// either as a standalone file or at the next startup. The file must stay
+// self-consistent, and a higher flag or environment layer that wins at the next
+// startup can still make the effective pair unusable, so both are checked.
+func validateWebFetchPairForWrite(cfg config, file fileConfig, key string) error {
+	if err := tools.ValidateWebFetchAllowedOrigins(fileWebFetchProvider(file), fileWebAllowedOrigins(file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	if err := tools.ValidateWebFetchAllowedOrigins(prospectiveWebFetchProvider(cfg, file), prospectiveWebAllowedOrigins(cfg, file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
 	}
 	return nil
 }
@@ -411,6 +457,8 @@ func clearConfigSetting(file *fileConfig, key string) (bool, error) {
 		return clearString(&file.WebFetchURL)
 	case "web_fetch_key":
 		return clearString(&file.WebFetchKey)
+	case "web_allowed_origins":
+		return clearStringList(&file.WebAllowedOrigins)
 	case "thinking_effort":
 		return clearString(&file.ThinkingEffort)
 	case "max_turns":
@@ -449,6 +497,14 @@ func clearConfigSetting(file *fileConfig, key string) (bool, error) {
 }
 
 func clearString(value **string) (bool, error) {
+	if *value == nil {
+		return false, nil
+	}
+	*value = nil
+	return true, nil
+}
+
+func clearStringList(value **[]string) (bool, error) {
 	if *value == nil {
 		return false, nil
 	}

@@ -46,6 +46,7 @@ before the file is read, and a key in the file cannot move its own location.
   "model": "deepseek-v4.1-flash",
   "provider_base_url": "https://opencode.ai/inference/go/v1",
   "searxng_url": "http://127.0.0.1:8080",
+  "web_allowed_origins": ["http://127.0.0.1:8888"],
   "max_turns": 40,
   "max_subagents": 8,
   "http_timeout": "10m",
@@ -76,6 +77,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `web_fetch_provider` | string | `-web-fetch-provider` / `ACODE_WEB_FETCH_PROVIDER` | `builtin` (default) or `crawl4ai`; selected once at startup with no fallback. |
 | `web_fetch_url` | string | `-web-fetch-url` / `ACODE_WEB_FETCH_URL` | Provider endpoint; empty for builtin and required for crawl4ai. Absolute http(s), no userinfo or fragment, at most 8 KiB; loopback and private hosts are allowed. |
 | `web_fetch_key` | string | `-web-fetch-key` / `ACODE_WEB_FETCH_KEY` | Optional provider bearer token; sent only to the provider and never logged. Prefer the environment. |
+| `web_allowed_origins` | array of strings | `-web-allowed-origins` / `ACODE_WEB_ALLOWED_ORIGINS` | Exact `scheme://host:port` origins that may resolve to loopback, private, or shared address space. Empty (default) keeps the refusal, so a local dev server is reachable only when named here. The flag and environment accept a comma-separated list; every layer is normalized and deduplicated by the SDK parser. Metadata, link-local, unspecified, multicast, documentation, benchmarking, reserved, and IPv4-mapped/NAT64-wrapped addresses stay blocked even for a listed origin. The builtin provider enforces the list on every hop; `crawl4ai` rejects a non-empty list because it cannot, so the pair is a config error. [limits](limits.md) records the row and links the SDK's entry and size caps. |
 | `thinking_effort` | string | `-thinking-effort` / `ACODE_THINKING_EFFORT` | `default` clears. |
 | `max_turns` | integer | `-max-turns` / `ACODE_MAX_TURNS` | 0 is unlimited; negative is invalid. |
 | `max_total_tokens` | integer | `-max-total-tokens` / `ACODE_MAX_TOTAL_TOKENS` | 0 is unlimited; negative is invalid. Child (delegated) tokens count against it. |
@@ -102,6 +104,11 @@ atomic 0600 replacement. A saved value applies at the next startup; `ui_rich`,
 `web_fetch_key` is never displayed, prefilled, or echoed; the row reports
 whether it is set, and an incomplete `web_fetch` provider/endpoint pair is
 reported as a warning because either key can be entered first.
+`web_allowed_origins` is edited as a comma-separated list; a non-empty list with
+`crawl4ai` is refused, including when a flag or environment layer supplies the
+other half of the pair, because that provider cannot enforce it. The browser
+also warns when an already-saved pair would be invalid at the next startup.
+Clearing the key is never gated.
 See [commands.md § `/settings`](commands.md#settings).
 
 Deliberately **not** configurable in the file:
@@ -212,6 +219,7 @@ browsers report that settings cannot be saved.
 | `ACODE_WEB_FETCH_PROVIDER` | `-web-fetch-provider` |
 | `ACODE_WEB_FETCH_URL` | `-web-fetch-url` |
 | `ACODE_WEB_FETCH_KEY` | `-web-fetch-key` |
+| `ACODE_WEB_ALLOWED_ORIGINS` | `-web-allowed-origins` |
 | `ACODE_THINKING_EFFORT` | `-thinking-effort` |
 | `ACODE_MAX_TURNS` | `-max-turns` |
 | `ACODE_MAX_TOTAL_TOKENS` | `-max-total-tokens` |
@@ -250,6 +258,7 @@ deployment, the provider plan, or the task:
 | **Web request timeout** (30s) | A web fetch is not a model generation; the 15-minute provider timeout is wrong for it. The 120s ceiling keeps a single tool call bounded. | flag, env, config |
 | **Web fetch provider** (`builtin`) | A JavaScript-heavy page needs an operator-run renderer. `builtin` keeps everything in-process; `crawl4ai` delegates rendering and moves the target egress boundary to the provider. | flag, env, config |
 | **Web provider endpoint/key** (unset) | The Crawl4AI host and token differ per deployment; the endpoint is required only for that provider, and the key belongs in the environment where possible. | flag, env, config |
+| **Web fetch allowed origins** (none) | A local dev server needs its exact origin named by the operator, while the default refusal of loopback, private, and shared addresses stays in force. The list is never widened by model input or fetched content. | flag, env, config |
 | **Model / provider / base URL / workspace** | The everyday selectors. | flag, env, config |
 
 Intentionally **not** configurable. Each is a container-format or protocol
@@ -283,9 +292,10 @@ not.
 ## 5. Inspecting the effective configuration
 
 The batch startup log line records the resolved values, including
-`http_timeout_ms`, `search_configured`, the fixed `search_timeout_ms`, and
-`config` (the resolved path, or `none` when disabled). It deliberately does not
-log the SearXNG URL. The TUI details overlay shows the run timeouts;
+`http_timeout_ms`, `search_configured`, the fixed `search_timeout_ms`, the
+allowlist size as `web_allowed_origins`, and `config` (the resolved path, or
+`none` when disabled). It deliberately does not log the SearXNG URL or the
+allowed origins themselves. The TUI details overlay shows the run timeouts;
 `/settings` shows every config-file key with the winning layer and edits them
 through the atomic writer; `acode -h` lists the environment variables and
 the precedence order.

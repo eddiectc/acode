@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/eddiectc/aharness/tools"
@@ -128,6 +129,161 @@ func TestBinaryWebFetchCrawl4AI(t *testing.T) {
 	}
 	if strings.Contains(run.stderr, "integration-secret") {
 		t.Errorf("startup log leaked the provider key:\n%s", run.stderr)
+	}
+}
+
+// TestBinaryWebFetchAllowedOrigin proves the operator-named origin is wired
+// through to the SDK: the loopback page is fetched while an <img> pointing at
+// an unlisted loopback origin is never requested, because the builtin fetcher
+// is static and only ever fetches the top-level URL.
+func TestBinaryWebFetchAllowedOrigin(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+
+	var unlistedHits atomic.Int32
+	unlisted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		unlistedHits.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = io.WriteString(w, "pixel")
+	}))
+	t.Cleanup(unlisted.Close)
+
+	allowed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, `<html><head><title>Local Dev</title></head><body><article><p>Local dev page body.</p><img src="`+unlisted.URL+`/pixel.png" alt="pixel"></article></body></html>`)
+	}))
+	t.Cleanup(allowed.Close)
+
+	model := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		if call == 1 {
+			writeJSON(w, 200, chatWebFetchToolCallResponse(allowed.URL+"/"))
+			return
+		}
+		if !bytes.Contains(body, []byte("Local dev page body.")) {
+			t.Errorf("second provider request missing the fetched page:\n%s", body)
+		}
+		if bytes.Contains(body, []byte("[blocked_address]")) {
+			t.Errorf("an allowed origin was still refused:\n%s", body)
+		}
+		writeJSON(w, 200, chatFinalResponse("local fetch done"))
+	})
+
+	run := runHarnessEnv(t, bin, t.TempDir(), filepath.Join(t.TempDir(), "state"), model.url, nil,
+		"-task", "fetch the local page",
+		"-model", "deepseek-v4.1-flash",
+		"-max-turns", "5",
+		"-web-allowed-origins", allowed.URL,
+	)
+	if run.exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+	}
+	if !strings.Contains(run.stdout, "local fetch done") {
+		t.Errorf("stdout = %q, want the final assistant text", run.stdout)
+	}
+	if !strings.Contains(run.log, `"code":"ok"`) {
+		t.Errorf("session log missing the successful fetch:\n%s", run.log)
+	}
+	if !strings.Contains(run.log, "Local dev page body.") {
+		t.Errorf("session log missing the fetched text:\n%s", run.log)
+	}
+	if hits := unlistedHits.Load(); hits != 0 {
+		t.Errorf("the static fetcher requested an <img> subresource %d times", hits)
+	}
+	if !strings.Contains(run.stderr, "web_allowed_origins=1") {
+		t.Errorf("startup log missing the allowlist size:\n%s", run.stderr)
+	}
+}
+
+// TestBinaryWebFetchAllowedOriginRedirectToUnlisted proves a redirect from an
+// allowed origin to an unlisted loopback origin is reported, never followed:
+// the redirect target's server records no request.
+func TestBinaryWebFetchAllowedOriginRedirectToUnlisted(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+
+	var unlistedHits atomic.Int32
+	unlisted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		unlistedHits.Add(1)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "unlisted body")
+	}))
+	t.Cleanup(unlisted.Close)
+
+	allowed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, unlisted.URL+"/secret", http.StatusFound)
+	}))
+	t.Cleanup(allowed.Close)
+
+	model := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		if call == 1 {
+			writeJSON(w, 200, chatWebFetchToolCallResponse(allowed.URL+"/"))
+			return
+		}
+		if !bytes.Contains(body, []byte("Redirect not followed")) {
+			t.Errorf("second provider request missing the redirect notice:\n%s", body)
+		}
+		if !bytes.Contains(body, []byte(unlisted.URL+"/secret")) {
+			t.Errorf("second provider request does not name the redirect target:\n%s", body)
+		}
+		if bytes.Contains(body, []byte("unlisted body")) {
+			t.Errorf("the redirect target body reached the transcript:\n%s", body)
+		}
+		writeJSON(w, 200, chatFinalResponse("redirect noted"))
+	})
+
+	run := runHarnessEnv(t, bin, t.TempDir(), filepath.Join(t.TempDir(), "state"), model.url, nil,
+		"-task", "fetch the redirecting page",
+		"-model", "deepseek-v4.1-flash",
+		"-max-turns", "5",
+		"-web-allowed-origins", allowed.URL,
+	)
+	if run.exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+	}
+	if !strings.Contains(run.log, `"redirect":true`) {
+		t.Errorf("session log missing the redirect result:\n%s", run.log)
+	}
+	if hits := unlistedHits.Load(); hits != 0 {
+		t.Errorf("the unlisted redirect target received %d requests", hits)
+	}
+}
+
+// TestBinaryWebFetchAllowedOriginKeepsMetadataBlocked proves an allowlist entry
+// cannot widen the always-blocked set: a link-local metadata address stays
+// refused and the error does not suggest adding it to the allowlist.
+func TestBinaryWebFetchAllowedOriginKeepsMetadataBlocked(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	const metadata = "http://169.254.169.254/latest/meta-data/"
+
+	model := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		if call == 1 {
+			writeJSON(w, 200, chatWebFetchToolCallResponse(metadata))
+			return
+		}
+		if !bytes.Contains(body, []byte("[blocked_address]")) {
+			t.Errorf("second provider request missing the blocked result:\n%s", body)
+		}
+		if bytes.Contains(body, []byte("add its origin")) {
+			t.Errorf("a metadata refusal suggested the allowlist:\n%s", body)
+		}
+		writeJSON(w, 200, chatFinalResponse("metadata blocked"))
+	})
+
+	run := runHarnessEnv(t, bin, t.TempDir(), filepath.Join(t.TempDir(), "state"), model.url, nil,
+		"-task", "fetch metadata",
+		"-model", "deepseek-v4.1-flash",
+		"-max-turns", "5",
+		"-web-allowed-origins", "http://169.254.169.254",
+	)
+	if run.exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+	}
+	if !strings.Contains(run.log, `"code":"blocked_address"`) {
+		t.Errorf("session log missing blocked_address:\n%s", run.log)
+	}
+	if !strings.Contains(run.stderr, "web_allowed_origins=1") {
+		t.Errorf("startup log missing the allowlist size:\n%s", run.stderr)
 	}
 }
 

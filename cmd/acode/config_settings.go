@@ -73,6 +73,8 @@ func configSettingDefs() []configSettingDef {
 			hint: "required for crawl4ai and empty for builtin"},
 		{key: "web_fetch_key", label: "web fetch key", kind: tui.SettingSecret,
 			hint: "never displayed; prefer ACODE_WEB_FETCH_KEY"},
+		{key: "web_allowed_origins", label: "web allowed origins", kind: tui.SettingText,
+			hint: "comma-separated; empty refuses loopback, private, and shared addresses"},
 		{key: "ui_rich", label: "assistant rendering", kind: tui.SettingToggle, live: true,
 			options: []tui.SettingOption{{Value: "true", Label: "rich"}, {Value: "false", Label: "raw"}}},
 		{key: "ui_expand_all", label: "block folding", kind: tui.SettingToggle, live: true,
@@ -201,6 +203,8 @@ func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 			return "", true
 		}
 		return "set", true
+	case "web_allowed_origins":
+		return configStringListRaw(file.WebAllowedOrigins)
 	case "thinking_effort":
 		return derefString(file.ThinkingEffort)
 	case "max_turns":
@@ -275,6 +279,15 @@ func configDurationRaw(value *configDuration) (string, bool) {
 	return time.Duration(*value).String(), true
 }
 
+// configStringListRaw renders a saved origin list in the comma-separated form
+// the settings editor prefills and parses.
+func configStringListRaw(value *[]string) (string, bool) {
+	if value == nil {
+		return "", false
+	}
+	return strings.Join(*value, ","), true
+}
+
 // defaultSettingRaw is the built-in value for one key after its config-file
 // entry is removed. A flag or environment layer above the file is handled by
 // the caller; these are the values the next startup uses with neither.
@@ -334,6 +347,8 @@ func effectiveSettingRaw(cfg config, key string) string {
 			return ""
 		}
 		return "set"
+	case "web_allowed_origins":
+		return strings.Join(cfg.WebAllowedOrigins, ",")
 	case "thinking_effort":
 		return cfg.ThinkingEffort
 	case "max_turns":
@@ -446,6 +461,10 @@ func settingDisplay(def configSettingDef, raw string, set bool) string {
 		if raw == "" {
 			return "(unset)"
 		}
+	case "web_allowed_origins":
+		if raw == "" {
+			return "(none)"
+		}
 	}
 	if raw == "" {
 		return "(empty)"
@@ -498,20 +517,42 @@ func shortSettingSource(source string) string {
 	}
 }
 
+// prospectiveWebFetchProvider returns the web fetch provider the next startup
+// would resolve: an explicit flag or environment value when it wins, otherwise
+// the file value, otherwise the built-in default.
+func prospectiveWebFetchProvider(cfg config, file fileConfig) string {
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["web_fetch_provider"]):
+		return cfg.WebFetchProvider
+	case file.WebFetchProvider != nil:
+		return *file.WebFetchProvider
+	default:
+		return tools.WebFetchProviderBuiltin
+	}
+}
+
+// prospectiveWebAllowedOrigins returns the origin list the next startup would
+// resolve: an explicit flag or environment value when it wins, otherwise the
+// file value, otherwise the empty default.
+func prospectiveWebAllowedOrigins(cfg config, file fileConfig) []string {
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["web_allowed_origins"]):
+		return cfg.WebAllowedOrigins
+	case file.WebAllowedOrigins != nil:
+		return *file.WebAllowedOrigins
+	default:
+		return nil
+	}
+}
+
 // prospectiveWebFetchError applies the cross-field web_fetch rules to the
 // values the next startup would resolve: a new file value if the file sets the
 // key, an explicit flag/environment value when that layer wins, and otherwise
 // the built-in default. It is a warning in the browser, not a write gate: an
 // interactive editor must be able to enter the crawl4ai URL before the provider
-// is switched, and the pair is validated again at startup.
+// is switched, and the pairing is validated again at startup.
 func prospectiveWebFetchError(cfg config, file fileConfig) error {
-	provider := tools.WebFetchProviderBuiltin
-	switch {
-	case settingSourceIsHigher(cfg.SettingSources["web_fetch_provider"]):
-		provider = cfg.WebFetchProvider
-	case file.WebFetchProvider != nil:
-		provider = *file.WebFetchProvider
-	}
+	provider := prospectiveWebFetchProvider(cfg, file)
 	url := ""
 	switch {
 	case settingSourceIsHigher(cfg.SettingSources["web_fetch_url"]):
@@ -526,5 +567,8 @@ func prospectiveWebFetchError(cfg config, file fileConfig) error {
 	case file.WebFetchKey != nil:
 		key = *file.WebFetchKey
 	}
-	return tools.ValidateWebFetchConfig(provider, url, key)
+	if err := tools.ValidateWebFetchConfig(provider, url, key); err != nil {
+		return err
+	}
+	return tools.ValidateWebFetchAllowedOrigins(provider, prospectiveWebAllowedOrigins(cfg, file))
 }
