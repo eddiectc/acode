@@ -235,12 +235,12 @@ split by feature so the app can omit one:
 | `SubagentFocus` | Focused child history, steering, and status. |
 | `ChildObserver` | Live per-child display events for the focused view. |
 
-`PromptProvider`, `ExchangeProvider`, and `ChildObserver` are optional: a host
-that omits one makes its command report that the view is unavailable, or keeps
-the child view snapshot-only. The app reads the active log on demand with `session.ReadSnapshot`, which takes no `flock`, then asks the
-SDK for the prompt (`agent.Inspect`) and the latest attempt
-(`agent.LatestModelExchange`). The app formats and displays the result; it never
-pairs model events or decodes `session_start` itself.
+`PromptProvider`, `ExchangeProvider`, and `ChildObserver` are optional: omitting a
+provider makes its command report the view unavailable; omitting the observer
+keeps the child view snapshot-only. The app reads the log on demand with
+`session.ReadSnapshot`, which takes no `flock`, then asks the SDK for the prompt
+(`agent.Inspect`) and latest attempt (`agent.LatestModelExchange`), and formats the
+result; it never pairs model events or decodes `session_start` itself.
 
 The runner has two display paths, and every event on both is display-only and
 carries no durable truth. `agent.Config.Display` is the parent stream.
