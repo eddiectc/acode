@@ -310,6 +310,7 @@ func executeEngineRun(cfg config, host *engine.Host, stdin io.Reader, stdout, st
 		"web_timeout_ms", cfg.WebTimeout.Milliseconds(),
 		"web_fetch_provider", cfg.WebFetchProvider,
 		"web_fetch_host", webFetchHost(cfg.WebFetchURL),
+		"web_allowed_origins", len(cfg.WebAllowedOrigins),
 		"config", configState(cfg.ConfigPath),
 	)
 	if cfg.Token == "" && !baseURLIsLoopback(cfg.BaseURL) {
@@ -397,15 +398,16 @@ func engineExitCode(err error) int {
 // explicit model leaves it nil and read_image lets the provider decide.
 func toolOptions(cfg config, tmpDir, workDir string) tools.Options {
 	return tools.Options{
-		TmpDir:           tmpDir,
-		WorkDir:          workDir,
-		SearXNGURL:       cfg.SearXNGURL,
-		UserAgent:        acodeUserAgent(cfg.HarnessVersion),
-		WebTimeout:       cfg.WebTimeout,
-		WebFetchProvider: cfg.WebFetchProvider,
-		WebFetchURL:      cfg.WebFetchURL,
-		WebFetchKey:      cfg.WebFetchKey,
-		ImageInput:       cfg.ImageInput,
+		TmpDir:            tmpDir,
+		WorkDir:           workDir,
+		SearXNGURL:        cfg.SearXNGURL,
+		UserAgent:         acodeUserAgent(cfg.HarnessVersion),
+		WebTimeout:        cfg.WebTimeout,
+		WebFetchProvider:  cfg.WebFetchProvider,
+		WebFetchURL:       cfg.WebFetchURL,
+		WebFetchKey:       cfg.WebFetchKey,
+		WebAllowedOrigins: cfg.WebAllowedOrigins,
+		ImageInput:        cfg.ImageInput,
 	}
 }
 

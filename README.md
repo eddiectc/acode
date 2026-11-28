@@ -69,7 +69,8 @@ Each area links to the reference that owns its detail.
 - **Configuration** — flag > environment > config file > default, written
   through `/settings` and `/agents`
   ([configuration.md](docs/configuration.md)).
-- **Web tools** — operator-configured SearXNG search and a native HTML fetch
+- **Web tools** — operator-configured SearXNG search, a native HTML fetch, and
+  an opt-in allowlist for named loopback, private, or shared origins
   ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md)).
 - **Isolation** — no built-in sandbox and no approvals: run acode under
   bubblewrap, a container, or a VM ([isolation.md](docs/isolation.md)).

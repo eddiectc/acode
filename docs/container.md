@@ -293,9 +293,11 @@ can enforce a model allowlist. Neither replaces a spending cap at the provider.
 
 An isolated network also stops `web_fetch`, `web_search`, and any
 `go mod download`; `web_fetch`'s private-address refusal is a policy in one tool,
-not a network boundary. `searxng_url` and `models_dev_url` are stricter than the
-provider URL — HTTP only for loopback hosts — so a mirror must be reachable on
-loopback or served over HTTPS.
+not a network boundary. `web_allowed_origins` narrows that policy for named
+origins only; it cannot reach an address the network itself blocks.
+`searxng_url` and `models_dev_url` are stricter than the provider URL — HTTP only
+for loopback hosts — so a mirror must be reachable on loopback or served over
+HTTPS.
 
 The stack itself uses `network_mode: host` for that reason: a compose service
 name is not loopback, and joining SearXNG's network namespace cannot work with

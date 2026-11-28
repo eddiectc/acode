@@ -77,6 +77,11 @@ type config struct {
 	// bearer token. The key is never logged.
 	WebFetchURL string
 	WebFetchKey string
+	// WebAllowedOrigins holds the normalized exact scheme://host:port origins
+	// that may resolve to loopback, private, or shared address space. It is
+	// empty by default, so the refusal is the default, and only host
+	// configuration can widen it; model input and fetched content cannot.
+	WebAllowedOrigins []string
 
 	MaxTurns         int
 	MaxTotalTokens   int
@@ -175,51 +180,53 @@ type config struct {
 // value carries a "set" bit because an empty variable means unset, which lets
 // the config-file layer below it apply.
 type envSettings struct {
-	model               string
-	provider            string
-	providerSet         bool
-	workspace           string
-	workspaceSet        bool
-	stateDir            string
-	token               string
-	baseURL             string
-	baseURLSet          bool
-	searxngURL          string
-	searxngURLSet       bool
-	webTimeout          time.Duration
-	webTimeoutSet       bool
-	webFetchProvider    string
-	webFetchProviderSet bool
-	webFetchURL         string
-	webFetchURLSet      bool
-	webFetchKey         string
-	webFetchKeySet      bool
-	modelsDevURL        string
-	thinkingEffort      string
-	thinkingEffortSet   bool
-	maxTurns            int
-	maxTurnsSet         bool
-	maxTotalTokens      int
-	maxTotalTokensSet   bool
-	maxSubagents        int
-	maxSubagentsSet     bool
-	maxContext          int
-	maxContextSet       bool
-	maxOutput           int
-	maxOutputSet        bool
-	sessionTimeout      time.Duration
-	sessionTimeoutSet   bool
-	modelTimeout        time.Duration
-	modelTimeoutSet     bool
-	httpTimeout         time.Duration
-	httpTimeoutSet      bool
-	catalogTimeout      time.Duration
-	catalogTimeoutSet   bool
-	requireUsage        bool
-	requireUsageSet     bool
-	logRequests         bool
-	logRequestsSet      bool
-	config              string
+	model                string
+	provider             string
+	providerSet          bool
+	workspace            string
+	workspaceSet         bool
+	stateDir             string
+	token                string
+	baseURL              string
+	baseURLSet           bool
+	searxngURL           string
+	searxngURLSet        bool
+	webTimeout           time.Duration
+	webTimeoutSet        bool
+	webFetchProvider     string
+	webFetchProviderSet  bool
+	webFetchURL          string
+	webFetchURLSet       bool
+	webFetchKey          string
+	webFetchKeySet       bool
+	webAllowedOrigins    []string
+	webAllowedOriginsSet bool
+	modelsDevURL         string
+	thinkingEffort       string
+	thinkingEffortSet    bool
+	maxTurns             int
+	maxTurnsSet          bool
+	maxTotalTokens       int
+	maxTotalTokensSet    bool
+	maxSubagents         int
+	maxSubagentsSet      bool
+	maxContext           int
+	maxContextSet        bool
+	maxOutput            int
+	maxOutputSet         bool
+	sessionTimeout       time.Duration
+	sessionTimeoutSet    bool
+	modelTimeout         time.Duration
+	modelTimeoutSet      bool
+	httpTimeout          time.Duration
+	httpTimeoutSet       bool
+	catalogTimeout       time.Duration
+	catalogTimeoutSet    bool
+	requireUsage         bool
+	requireUsageSet      bool
+	logRequests          bool
+	logRequestsSet       bool
+	config               string
 }
 
 // envInt reads an optional integer environment variable.
@@ -260,6 +267,41 @@ func envBool(getenv func(string) string, name string) (bool, bool, error) {
 		return false, false, fmt.Errorf("parse %s %q: %w", name, raw, err)
 	}
 	return b, true, nil
+}
+
+// parseWebOriginList parses a comma-separated origin allowlist from a flag or
+// environment variable. An empty value is the empty list, which is how a flag
+// clears a lower layer. Entries are trimmed, normalized, deduplicated, and
+// capped by tools.ParseWebAllowedOrigins; an origin contains no comma, so the
+// separator is unambiguous.
+func parseWebOriginList(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	entries := strings.Split(raw, ",")
+	for i := range entries {
+		entries[i] = strings.TrimSpace(entries[i])
+	}
+	return tools.ParseWebAllowedOrigins(entries)
+}
+
+// validateWebAllowedOrigins normalizes an origin list and checks it against the
+// selected web fetch provider. The builtin provider enforces the list on every
+// hop; Crawl4AI cannot, so a non-empty list with that provider is rejected here
+// instead of failing every web_fetch call later.
+func validateWebAllowedOrigins(provider string, raw []string) ([]string, error) {
+	origins, err := tools.ParseWebAllowedOrigins(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := tools.ValidateWebFetchAllowedOrigins(provider, origins); err != nil {
+		return nil, err
+	}
+	if len(origins) == 0 {
+		return nil, nil
+	}
+	return origins, nil
 }
 
 // durationOr returns value when it was set, otherwise fallback. It keeps the
@@ -324,6 +366,16 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		if err := tools.ValidateWebFetchKey(env.webFetchKey); err != nil {
 			return envSettings{}, fmt.Errorf("ACODE_WEB_FETCH_KEY: %w", err)
 		}
+	}
+	// An empty value means unset so the file layer applies. A whitespace-only
+	// value is a padded empty, not an operator naming no origin, so it is
+	// unset too; an explicit -web-allowed-origins "" still clears the list.
+	if raw := getenv("ACODE_WEB_ALLOWED_ORIGINS"); strings.TrimSpace(raw) != "" {
+		env.webAllowedOrigins, err = parseWebOriginList(raw)
+		if err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_WEB_ALLOWED_ORIGINS: %w", err)
+		}
+		env.webAllowedOriginsSet = true
 	}
 	if env.webTimeout, env.webTimeoutSet, err = envDuration(getenv, "ACODE_WEB_TIMEOUT"); err != nil {
 		return envSettings{}, err
@@ -424,6 +476,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		webFetchProvider string
 		webFetchURL      string
 		webFetchKey      string
+		webOrigins       string
 		requireUsage     bool
 		logRequests      bool
 		showVersion      bool
@@ -473,6 +526,11 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	// The key default stays empty so -h and flag-error text never echo the
 	// environment secret; resolution below still prefers an explicit flag.
 	fs.StringVar(&webFetchKey, "web-fetch-key", "", "Crawl4AI bearer token (default: ACODE_WEB_FETCH_KEY, then the config file; never logged)")
+	fs.Func("web-allowed-origins", "comma-separated `origins` (scheme://host:port) that may resolve to loopback, private, or shared addresses (default: ACODE_WEB_ALLOWED_ORIGINS, then the config file; empty keeps the refusal)",
+		func(value string) error {
+			webOrigins = value
+			return nil
+		})
 	fs.BoolVar(&requireUsage, "require-usage", false, "fail with protocol_error when a completed model response omits provider usage")
 	fs.BoolVar(&logRequests, "log-requests", false, "record each projected model request as a debug event (default: ACODE_LOG_REQUESTS)")
 	fs.BoolVar(&showVersion, "version", false, "print build information and exit")
@@ -516,6 +574,14 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		if err := tools.ValidateWebFetchKey(webFetchKey); err != nil {
 			return config{}, fmt.Errorf("-web-fetch-key: %w", err)
 		}
+	}
+	var webOriginsFlag []string
+	if visited["web-allowed-origins"] {
+		parsed, err := parseWebOriginList(webOrigins)
+		if err != nil {
+			return config{}, fmt.Errorf("-web-allowed-origins: %w", err)
+		}
+		webOriginsFlag = parsed
 	}
 
 	if showVersion {
@@ -673,6 +739,12 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	if err := tools.ValidateWebFetchConfig(webFetchProvider, webFetchURL, webFetchKey); err != nil {
 		return config{}, fmt.Errorf("web fetch config: %w", err)
 	}
+	webOriginsLayer := layered(webOriginsFlag, visited["web-allowed-origins"], env.webAllowedOrigins,
+		env.webAllowedOriginsSet, file.WebAllowedOrigins, nil)
+	webAllowedOrigins, err := validateWebAllowedOrigins(webFetchProvider, webOriginsLayer.value())
+	if err != nil {
+		return config{}, fmt.Errorf("web_allowed_origins: %w", err)
+	}
 
 	taskText, taskSource, taskSet, err := resolveTask(task, taskFile)
 	if err != nil {
@@ -727,6 +799,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		WebFetchProvider:  webFetchProvider,
 		WebFetchURL:       webFetchURL,
 		WebFetchKey:       webFetchKey,
+		WebAllowedOrigins: webAllowedOrigins,
 		MaxTurns:          maxTurnsLayer.value(),
 		MaxTotalTokens:    maxTotalTokensLayer.value(),
 		MaxSubagents:      maxSubagentsLayer.value(),
@@ -836,32 +909,33 @@ func configSettingSources(visited map[string]bool, env envSettings, file fileCon
 		}
 	}
 	return map[string]string{
-		"model":              source("model", "ACODE_MODEL", env.model != "", file.Model != nil),
-		"provider":           source("provider", "ACODE_PROVIDER", env.providerSet, file.Provider != nil),
-		"workspace":          source("workspace", "ACODE_WORKSPACE", env.workspaceSet, file.Workspace != nil),
-		"provider_base_url":  source("provider-base-url", "ACODE_PROVIDER_BASE_URL", env.baseURLSet, file.ProviderBaseURL != nil),
-		"models_dev_url":     source("", "ACODE_MODELS_DEV_URL", env.modelsDevURL != "", file.ModelsDevURL != nil),
-		"searxng_url":        source("searxng-url", "ACODE_SEARXNG_URL", env.searxngURLSet, file.SearXNGURL != nil),
-		"web_timeout":        source("web-timeout", "ACODE_WEB_TIMEOUT", env.webTimeoutSet, file.WebTimeout != nil),
-		"web_fetch_provider": source("web-fetch-provider", "ACODE_WEB_FETCH_PROVIDER", env.webFetchProviderSet, file.WebFetchProvider != nil),
-		"web_fetch_url":      source("web-fetch-url", "ACODE_WEB_FETCH_URL", env.webFetchURLSet, file.WebFetchURL != nil),
-		"web_fetch_key":      source("web-fetch-key", "ACODE_WEB_FETCH_KEY", env.webFetchKeySet, file.WebFetchKey != nil),
-		"thinking_effort":    source("thinking-effort", "ACODE_THINKING_EFFORT", env.thinkingEffortSet, file.ThinkingEffort != nil),
-		"max_turns":          source("max-turns", "ACODE_MAX_TURNS", env.maxTurnsSet, file.MaxTurns != nil),
-		"max_total_tokens":   source("max-total-tokens", "ACODE_MAX_TOTAL_TOKENS", env.maxTotalTokensSet, file.MaxTotalTokens != nil),
-		"max_subagents":      source("max-subagents", "ACODE_MAX_SUBAGENTS", env.maxSubagentsSet, file.MaxSubagents != nil),
-		"max_context_tokens": source("max-context-tokens", "ACODE_MAX_CONTEXT_TOKENS", env.maxContextSet, file.MaxContextTokens != nil),
-		"max_output_tokens":  source("max-output-tokens", "ACODE_MAX_OUTPUT_TOKENS", env.maxOutputSet, file.MaxOutputTokens != nil),
-		"session_timeout":    source("session-timeout", "ACODE_SESSION_TIMEOUT", env.sessionTimeoutSet, file.SessionTimeout != nil),
-		"model_timeout":      source("model-timeout", "ACODE_MODEL_TIMEOUT", env.modelTimeoutSet, file.ModelTimeout != nil),
-		"http_timeout":       source("http-timeout", "ACODE_HTTP_TIMEOUT", env.httpTimeoutSet, file.HTTPTimeout != nil),
-		"catalog_timeout":    source("catalog-timeout", "ACODE_CATALOG_TIMEOUT", env.catalogTimeoutSet, file.CatalogTimeout != nil),
-		"require_usage":      source("require-usage", "ACODE_REQUIRE_USAGE", env.requireUsageSet, file.RequireUsage != nil),
-		"log_requests":       source("log-requests", "ACODE_LOG_REQUESTS", env.logRequestsSet, file.LogRequests != nil),
-		"ui_rich":            source("", "", false, file.UIRich != nil),
-		"ui_expand_all":      source("", "", false, file.UIExpandAll != nil),
-		"ui_theme":           source("", "", false, file.UITheme != nil),
-		"agent_overrides":    source("", "", false, len(file.AgentOverrides) > 0),
+		"model":               source("model", "ACODE_MODEL", env.model != "", file.Model != nil),
+		"provider":            source("provider", "ACODE_PROVIDER", env.providerSet, file.Provider != nil),
+		"workspace":           source("workspace", "ACODE_WORKSPACE", env.workspaceSet, file.Workspace != nil),
+		"provider_base_url":   source("provider-base-url", "ACODE_PROVIDER_BASE_URL", env.baseURLSet, file.ProviderBaseURL != nil),
+		"models_dev_url":      source("", "ACODE_MODELS_DEV_URL", env.modelsDevURL != "", file.ModelsDevURL != nil),
+		"searxng_url":         source("searxng-url", "ACODE_SEARXNG_URL", env.searxngURLSet, file.SearXNGURL != nil),
+		"web_timeout":         source("web-timeout", "ACODE_WEB_TIMEOUT", env.webTimeoutSet, file.WebTimeout != nil),
+		"web_fetch_provider":  source("web-fetch-provider", "ACODE_WEB_FETCH_PROVIDER", env.webFetchProviderSet, file.WebFetchProvider != nil),
+		"web_fetch_url":       source("web-fetch-url", "ACODE_WEB_FETCH_URL", env.webFetchURLSet, file.WebFetchURL != nil),
+		"web_fetch_key":       source("web-fetch-key", "ACODE_WEB_FETCH_KEY", env.webFetchKeySet, file.WebFetchKey != nil),
+		"web_allowed_origins": source("web-allowed-origins", "ACODE_WEB_ALLOWED_ORIGINS", env.webAllowedOriginsSet, file.WebAllowedOrigins != nil),
+		"thinking_effort":     source("thinking-effort", "ACODE_THINKING_EFFORT", env.thinkingEffortSet, file.ThinkingEffort != nil),
+		"max_turns":           source("max-turns", "ACODE_MAX_TURNS", env.maxTurnsSet, file.MaxTurns != nil),
+		"max_total_tokens":    source("max-total-tokens", "ACODE_MAX_TOTAL_TOKENS", env.maxTotalTokensSet, file.MaxTotalTokens != nil),
+		"max_subagents":       source("max-subagents", "ACODE_MAX_SUBAGENTS", env.maxSubagentsSet, file.MaxSubagents != nil),
+		"max_context_tokens":  source("max-context-tokens", "ACODE_MAX_CONTEXT_TOKENS", env.maxContextSet, file.MaxContextTokens != nil),
+		"max_output_tokens":   source("max-output-tokens", "ACODE_MAX_OUTPUT_TOKENS", env.maxOutputSet, file.MaxOutputTokens != nil),
+		"session_timeout":     source("session-timeout", "ACODE_SESSION_TIMEOUT", env.sessionTimeoutSet, file.SessionTimeout != nil),
+		"model_timeout":       source("model-timeout", "ACODE_MODEL_TIMEOUT", env.modelTimeoutSet, file.ModelTimeout != nil),
+		"http_timeout":        source("http-timeout", "ACODE_HTTP_TIMEOUT", env.httpTimeoutSet, file.HTTPTimeout != nil),
+		"catalog_timeout":     source("catalog-timeout", "ACODE_CATALOG_TIMEOUT", env.catalogTimeoutSet, file.CatalogTimeout != nil),
+		"require_usage":       source("require-usage", "ACODE_REQUIRE_USAGE", env.requireUsageSet, file.RequireUsage != nil),
+		"log_requests":        source("log-requests", "ACODE_LOG_REQUESTS", env.logRequestsSet, file.LogRequests != nil),
+		"ui_rich":             source("", "", false, file.UIRich != nil),
+		"ui_expand_all":       source("", "", false, file.UIExpandAll != nil),
+		"ui_theme":            source("", "", false, file.UITheme != nil),
+		"agent_overrides":     source("", "", false, len(file.AgentOverrides) > 0),
 	}
 }
 
@@ -961,8 +1035,8 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "ACODE_MODEL_TIMEOUT, ACODE_HTTP_TIMEOUT, ACODE_CATALOG_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_REQUIRE_USAGE, ACODE_LOG_REQUESTS, ACODE_SEARXNG_URL,")
 	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
-	_, _ = fmt.Fprintln(w, "ACODE_WEB_FETCH_URL, ACODE_WEB_FETCH_KEY, ACODE_MODELS_DEV_URL,")
-	_, _ = fmt.Fprintln(w, "ACODE_THINKING_EFFORT")
+	_, _ = fmt.Fprintln(w, "ACODE_WEB_FETCH_URL, ACODE_WEB_FETCH_KEY, ACODE_WEB_ALLOWED_ORIGINS,")
+	_, _ = fmt.Fprintln(w, "ACODE_MODELS_DEV_URL, ACODE_THINKING_EFFORT")
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "precedence: flag > environment > config file > default;")
 	_, _ = fmt.Fprintf(w, "the config file is %s (JSON; see docs/configuration.md)\n", configFileHint)

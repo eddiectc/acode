@@ -47,6 +47,7 @@ names which sources exist for that row.
 | `-web-fetch-provider` | `builtin` | flag, `ACODE_WEB_FETCH_PROVIDER`, `web_fetch_provider` | One of `builtin` or `crawl4ai`; selected once at startup with no fallback. |
 | Web provider endpoint | 8 KiB | flag, `ACODE_WEB_FETCH_URL`, `web_fetch_url` | Empty for builtin; required for crawl4ai. Absolute http(s), no userinfo or fragment; loopback and private hosts are allowed because it is the operator's service. |
 | Web provider key | 4 KiB | flag, `ACODE_WEB_FETCH_KEY`, `web_fetch_key` | Optional bearer token, sent only to the provider and never logged. Control characters are rejected. |
+| Web fetch allowed origins | SDK origin caps | flag, `ACODE_WEB_ALLOWED_ORIGINS`, `web_allowed_origins` | Empty by default, so loopback, private, and shared addresses are refused. Exact `scheme://host:port` entries only, normalized and deduplicated. The builtin provider rechecks every hop and never fetches subresources; metadata, link-local, unspecified, multicast, documentation, benchmarking, reserved, and IPv4-mapped/NAT64-wrapped addresses stay refused even for a listed origin. A non-empty list with `crawl4ai` is a config error because that provider cannot enforce it. The entry count and size caps are the SDK's ([SDK limits](https://github.com/eddiectc/aharness/blob/main/docs/limits.md)) and are not restated here. |
 | Catalog URL | no length cap | env, `models_dev_url` | Default `https://models.dev/api.json`; must be HTTPS except loopback HTTP. |
 | State directory path | OS path limit | flag, `ACODE_STATE_DIR` | No explicit application cap. Deliberately not a config key: it locates the default config file. |
 | Session log retention | none | — | No rotation or automatic deletion. |
@@ -59,7 +60,8 @@ reasonably disagree for the same binary:
 - **Worth configuring:** the HTTP client timeout, the per-call model timeout,
   the session wall clock, the turn/total-token budgets, the context/output
   budgets, thinking effort, the catalog timeout and URL, the SearXNG base URL,
-  and the model / provider / base-URL / workspace selectors.
+  the web fetch allowed-origin list, and the model / provider / base-URL /
+  workspace selectors.
 - **Intentionally fixed:** body and stream caps, tool result caps, the search
   response/result/output/snippet caps, the 15-second search timeout, the
   session line and schema versions, file modes, retention, the retry policy,
@@ -93,7 +95,7 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | System prompt view | Whole prompt, recorded or reconstructed | `/prompt` shows the recorded text or a version-based rebuild labelled `reconstructed`; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
 | Model exchange view | 64 KiB per payload (32 KiB head + 32 KiB tail) | `/request` keeps both ends of the pretty-printed recorded payload before sanitization and inserts one `[omitted N bytes]` marker counting bytes of that payload. The session log keeps the full event. Long lines wrap. |
 | Status-line error notice | 512 bytes | A prompt or request read/format error is capped and shown as a notice; the overlay never opens partially. |
-| Config settings editor | 512 bytes | One config-file value; longer input is refused, values use the startup validation rules, and `web_fetch_key` is masked and never rendered. |
+| Config settings editor | 512 bytes | One config-file value (the origin allowlist is a comma-separated list); longer input is refused, values use the startup validation rules, and `web_fetch_key` is masked and never rendered. |
 | Image file / dimensions | 8 MiB / 4096×4096 | Larger files are rejected with a placeholder. `image.DecodeConfig` runs first. |
 | Decoded image pixels | 16 Mi (4096×4096 max) | Larger images are rejected before full decode. |
 | Images per transcript | 32 | Oldest displayed thumbnails are dropped; the transcript item remains. |
