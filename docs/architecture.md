@@ -107,10 +107,10 @@ internal/tui/
   view.go              # Lip Gloss layout, transcript/tool/notice views
   todo.go              # persistent todo widget and restore decode
   markdown.go          # Glamour rendering, raw/rich toggle, table extraction
-  widgets.go           # table/file/model/effort/session overlays and focus
-  agents_overlay.go    # /agent-hub and /agents browsers
-  settings_overlay.go  # /settings config-file browser and validation
-  transparency_overlay.go # /prompt and /request views and the wrap path
+  overlay.go           # overlay/focus stack and shared box, scroll, wheel, theme helpers
+  *_overlay.go         # overlay views, one topic per file: help, details, table, file,
+                       #   model, effort, session, agents (/agent-hub, /agents),
+                       #   settings (/settings), and transparency (/prompt, /request)
   child_view.go        # focused child transcript and delegation steering
   image.go             # workspace image resolver, ntcharts picture, viewer
   protocol.go          # -ui-json v1 commands, events, frames, snapshots

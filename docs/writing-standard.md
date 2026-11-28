@@ -160,11 +160,9 @@ A directory listing is the first document an agent reads, so names carry the
 navigation load.
 
 - One concept per file, named for the concept a document or a search would use.
-  `internal/tui/` has `settings_overlay.go`, `agents_overlay.go`, and
-  `transparency_overlay.go`, yet `widgets.go` still holds the help, details,
-  table, file, model, effort, and session pickers. That name says nothing; split
-  it along the overlays when a change touches it. Do not split to hit a line
-  count; split where a reader would look for the file and not find it.
+  The session picker lives in `session_overlay.go`, and the help, details, table,
+  file, model, and effort overlays follow the same name. Do not split to hit a
+  line count; split where a reader would look for the file and not find it.
 - A test name states the behavior a document would otherwise claim, so
   `go test -run` is a search over the spec and table cases carry the documented
   examples.
