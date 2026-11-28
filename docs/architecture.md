@@ -139,13 +139,13 @@ store; it adds no durable event type and no schema version.
 `ModeResume`, or `ModeFork`, then calls `Host.BuildRunner` with a display
 callback that writes streamed text through `textsink` and tool/notice activity
 through the batch renderer. The runner and the session store are the same ones
-the TUI uses. A new or forked batch session records the full toolset as its
-session grant and narrows only the root through `root_tools`: every tool of the
-recorded version except `delegate`. The recorded root grant is inherited by
-resume, so a session first created by batch is permanently non-delegating, in
-batch or in the TUI. A resumed session keeps its recorded contract, and batch
-configures no spawner, so `delegate` can only return `unavailable` even when
-the recorded grant offers it.
+the TUI uses. A new or forked batch session leaves the session grant unset,
+which the SDK reads as the full recorded toolset, and narrows only the root
+through `root_tools`: every tool of the recorded version except `delegate`.
+The root grant is inherited by resume, so a session first created by batch is
+permanently non-delegating, in batch or in the TUI. A resumed session keeps its
+recorded contract, and batch configures no spawner, so `delegate` can only
+return `unavailable` even when the recorded grant offers it.
 
 ### TUI host
 
@@ -177,9 +177,9 @@ next-run effort change it and the header context limit, never the session
 contract. A delegated child resolves its model against the run's captured
 values, so a selection change never reaches the run it did not start. The engine
 builds the registry, spawner, root grant, todo seed, and work directories for
-the run. A session first created by batch records a full session grant and a
-root grant without `delegate`, so a TUI resume of it cannot delegate; a
-TUI-created session records no root grant and stays delegating.
+the run. A session first created by batch leaves the session grant unset and
+records a root grant without `delegate`, so a TUI resume of it cannot delegate;
+a TUI-created session records no root grant and stays delegating.
 
 While a run is active, the composer becomes a steering input; `Esc` interrupts
 the in-flight model or tool operation and a second `Ctrl-C` cancels the run. The

@@ -94,10 +94,10 @@ Cover at least:
 - the recorded session contract: prompt version, `appended_prompt` on new TUI
   and batch sessions, retention on resume, inheritance on fork, the acode
   identity line inside `system_prompt`, the seed appearing once after a blank
-  line, a child recording it once without its own `appended_prompt`, and the
-  grant split (`tools` full, `root_tools` without `delegate` for a
-  batch-created session, and a TUI resume of that session that cannot dispatch
-  `delegate`);
+  line, a child recording it once without its own `appended_prompt`, a batch
+  prompt carrying no agent catalog, and the grant split (`tools` unset,
+  `root_tools` without `delegate` for a batch-created session, and a TUI resume
+  of that session that cannot dispatch `delegate`);
 - web search against a fake SearXNG and web fetch against fake builtin/Crawl4AI
   endpoints, including unconfigured and failure results;
 - a workspace image read through `read_image`, asserting the declaration

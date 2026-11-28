@@ -1,8 +1,10 @@
 # acode documentation map
 
-This directory separates current reference from dated plans. The root
+This directory separates current reference from dated records. The root
 [README](../README.md) is the user-facing entry point; it describes shipped
-features and does not index plans.
+features and does not index history. An implemented plan is deleted once its
+still-true facts are homed in the reference or the retiring commit; git history
+is the archive.
 
 acode is the application layer over the [aharness SDK](https://github.com/eddiectc/aharness).
 SDK structure, loop, model, tool, session, and public API contracts live in the
@@ -55,14 +57,8 @@ still true and unpublished remains in it; git history is the archive.
 | [tui.md](tui.md) | Shipped TUI modes, keys, display behavior, `-ui-json` protocol, and verification status |
 | [writing-standard.md](writing-standard.md) | Normative prose: one home per fact, line budgets, code comments, commits, issues, and pull requests |
 
-### Build plans
-
-| Document | Status |
-|---|---|
-| [plans/engine-host-build.md](plans/engine-host-build.md) | Implemented 2026-11-20 (Phases 1–4) against aharness v0.4.1; real-provider and real-terminal smokes pending |
-
 The SDK build plans (library facade, model discovery, thinking effort, subagent,
-web tools, limits) remain in
+web tools, limits) live in
 [aharness](https://github.com/eddiectc/aharness/tree/main/docs/plans).
 
 ## Link check

@@ -3,8 +3,7 @@
 - **Date:** 2026-11-18
 - **Status:** normative for every task, fix, feature, refactor, and
   documentation change
-- **Applies to:** every change in this repository, and every dated record in
-  [docs/plans](plans/)
+- **Applies to:** every change in this repository and every dated record
 - **Related:** [Go coding standard](coding-standard.md),
   [application architecture](architecture.md),
   [testing strategy](testing-strategy.md), [limits](limits.md),
