@@ -33,14 +33,13 @@ no loop, projection, tool implementation, provider wire format, or session
 schema in this repository. A change to those belongs in aharness and is then
 picked up through the module dependency.
 
-Two pieces of prompt surface are product content and live here, because the SDK
-ships them for no host: the five role definitions in `cmd/acode/agents/` are
-the base that `agent.LoadAgents` seeds and the operator's
-`<state-dir>/agents/*.md` files override by name, and the identity line names
-`acode` for parents and delegated children alike. The prompt body itself — the
-loop invariants, coding policy, coordination guidance, and the agent catalog —
-is the SDK's default (`prompt-v3`) rendered per session, so no prompt text is
-duplicated in this repository.
+Two prompt surfaces are product content and live here, because the SDK ships
+them for no host: the five role definitions in `cmd/acode/agents/` are the base
+that `agent.LoadAgents` seeds and the operator's `<state-dir>/agents/*.md` files
+override by name, and the identity line names `acode` for parents and delegated
+children alike. The body — loop invariants, coding policy, coordination
+guidance, and the agent catalog — is the SDK's default (`prompt-v3`), so no
+prompt text is duplicated here.
 
 ### Workspace instructions
 
@@ -236,9 +235,9 @@ split by feature so the app can omit one:
 | `SubagentFocus` | Focused child history, steering, and status. |
 | `ChildObserver` | Live per-child display events for the focused view. |
 
-`PromptProvider` and `ExchangeProvider` are optional: a host that omits one
-makes its command report that the view is unavailable. The app reads the active
-log on demand with `session.ReadSnapshot`, which takes no `flock`, then asks the
+`PromptProvider`, `ExchangeProvider`, and `ChildObserver` are optional: a host
+that omits one makes its command report that the view is unavailable, or keeps
+the child view snapshot-only. The app reads the active log on demand with `session.ReadSnapshot`, which takes no `flock`, then asks the
 SDK for the prompt (`agent.Inspect`) and the latest attempt
 (`agent.LatestModelExchange`). The app formats and displays the result; it never
 pairs model events or decodes `session_start` itself.

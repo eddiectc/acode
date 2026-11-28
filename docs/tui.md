@@ -74,9 +74,8 @@ the active theme.
 workspace, newest first and excluding the active one. Each row shows the first
 task, session ID prefix, modification time, and recorded model; typing filters,
 `Up`/`Down` select, `Enter` resumes, and `Esc` closes without switching. A
-successful switch replays the target's history and counters and emits a display-only
-`notice`; a locked, corrupt, or other-workspace target reports the error and leaves
-the active session open.
+successful switch replays the target's history and counters and emits a
+display-only `notice`.
 
 ## Model picker
 
@@ -86,14 +85,11 @@ display name, ID, dialect, context and input limits, advertised output ceiling,
 normalized effort values, and `deprecated`/`alpha`/`beta` and `translated` markers;
 the advertised ceiling is metadata, not the request budget.
 
-Selecting changes only the next run's dialect, base URL, and limits: an explicit
-context limit is clamped to the new window, an explicit output budget is sent
-unchanged, and a next-run effort survives only if the new model advertises it. The
-header ratio and `Ctrl-X` update immediately, and `max output: unset` appears when
-no budget applies. `Ctrl-R` refreshes the catalog as `-refresh-models` does, and
-success keeps the highlighted model and filter when they still exist. On resume
-without a model the picker may skip the network, leaving only the recorded model
-until a refresh succeeds.
+The header ratio and `Ctrl-X` update immediately, and `max output: unset` appears
+when no budget applies. `Ctrl-R` refreshes the catalog as `-refresh-models` does,
+and success keeps the highlighted model and filter when they still exist. On
+resume without a model the picker may skip the network, leaving only the recorded
+model until a refresh succeeds.
 
 ## File picker
 
@@ -175,10 +171,12 @@ receipt of the start event. `Esc` closes without interrupting a child.
 
 ### Child focus and delegation steering
 
-`Enter` on a roster row replaces the parent transcript with the child's, rendered
-from `agent.History`: run headers, the delegated task, assistant text in the active
-rich/raw mode, tool calls with a capped excerpt, and notices. The log is read
-without the child's lock, so the view works while the child writes and a torn final
+`Enter` on a roster row replaces the parent transcript with the child's: run
+headers, the delegated task, assistant text in the active rich/raw mode, tool calls
+with a capped excerpt, and notices. It starts from `agent.History` and applies the
+child's own display events as they arrive, so it updates while the child runs; a
+host that implements only `Host.Start` keeps it snapshot-only, and child thinking
+is not rendered here. The log is read without the child's lock, so a torn final
 line is ignored ([architecture.md §5](architecture.md#5-host-contracts)).
 
 A composer submission while the child runs is steering for that child: recorded as
