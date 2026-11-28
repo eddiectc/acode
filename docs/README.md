@@ -59,7 +59,6 @@ still true and unpublished remains in it; git history is the archive.
 
 | Document | Status |
 |---|---|
-| [plans/delegation-fidelity-build.md](plans/delegation-fidelity-build.md) | Implemented 2026-11-19 for Phases 1–2; probes R1/R2 pending real-model access |
 | [plans/engine-host-build.md](plans/engine-host-build.md) | Implemented 2026-11-20 (Phases 1–4) against aharness v0.4.1; real-provider and real-terminal smokes pending |
 
 The SDK build plans (library facade, model discovery, thinking effort, subagent,

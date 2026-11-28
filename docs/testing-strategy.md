@@ -30,6 +30,8 @@ servers.
 - agent overrides, model/effort selection, and session-selection helpers;
 - the embedded agent definitions: roster, exact descriptions and their byte
   counts, prompt bodies, tool grants, and operator-file precedence;
+- the workspace-instructions reader: absent, empty, normal, at-cap, over-cap,
+  invalid UTF-8, symlink, directory, unreadable, and nested-only;
 - the engine exit-code mapping for missing, locked, invalid, unsupported, and
   configuration-class session opens;
 - the usage-line drift test: every `model.Usage` field is set to a unique value
@@ -91,9 +93,11 @@ Cover at least:
   resume that cannot start a child at all;
 - the recorded session contract: prompt version, `appended_prompt` on new TUI
   and batch sessions, retention on resume, inheritance on fork, the acode
-  identity line inside `system_prompt`, and the grant split (`tools` full,
-  `root_tools` without `delegate` for a batch-created session, and a TUI resume
-  of that session that cannot dispatch `delegate`);
+  identity line inside `system_prompt`, the seed appearing once after a blank
+  line, a child recording it once without its own `appended_prompt`, and the
+  grant split (`tools` full, `root_tools` without `delegate` for a
+  batch-created session, and a TUI resume of that session that cannot dispatch
+  `delegate`);
 - web search against a fake SearXNG and web fetch against fake builtin/Crawl4AI
   endpoints, including unconfigured and failure results;
 - a workspace image read through `read_image`, asserting the declaration
