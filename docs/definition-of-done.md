@@ -76,7 +76,9 @@ reference, never the dated record.
       behavior that ships; it records intent, milestones, deviations, and
       verification.
 - [ ] **Frozen records.** A dated plan or research document is not rewritten for
-      later behavior; the current reference carries the shipped truth.
+      later behavior; the current reference carries the shipped truth. An
+      implemented plan is deleted once every still-true fact lives in the
+      current reference or the commit body that retires it.
 - [ ] **User-facing surface.** A user-visible change updates the README feature
       map or quick start when it adds or alters a product area.
 - [ ] **New interfaces.** New flags, environment variables, config keys, exit

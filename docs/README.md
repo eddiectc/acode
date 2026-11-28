@@ -18,8 +18,9 @@ aharness repository and are not duplicated here.
    app-specific research snapshot; SDK research lives in aharness.
 
 Naming: plans use `<topic>-build.md`. A plan is `proposed`, `implemented`,
-`superseded`, or a historical record. Once implemented, a plan is frozen except
-for status, deviations, and verification notes.
+`superseded`, or a historical record. An implemented plan is frozen except for
+status, deviations, and verification notes, and it is deleted once nothing
+still true and unpublished remains in it; git history is the archive.
 
 ## Precedence
 
