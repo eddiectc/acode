@@ -17,7 +17,7 @@ feature branches, not GitFlow.
 | Branch | Lifetime | Purpose |
 |---|---|---|
 | `main` | permanent | The only long-lived branch. Protected; always the release source. |
-| `feat/<topic>`, `fix/<topic>`, `docs/<topic>` | hours to days | One change. Deleted after merge. |
+| `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`, `refactor/<topic>` | hours to days | One change. Deleted after merge. |
 
 There is no `develop` branch, no `release/*` branch, and no `hotfix/*` branch.
 GitFlow's two long-lived branches exist to buffer a release while `develop`
