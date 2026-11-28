@@ -1,0 +1,2 @@
+go test fuzz v1
+string("[link](javascript:alert(1)) [ok](https://example.com)\x1b]8;;https://evil\a")

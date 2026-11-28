@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "type": "event",
+  "event": "tool_finished",
+  "call_id": "call_0001",
+  "name": "delegate",
+  "ok": true,
+  "code": "ok",
+  "exit_code": 0,
+  "truncated": false,
+  "timed_out": false,
+  "subagent_tasks": [
+    {
+      "agent": "explore",
+      "intent": "find the renderer",
+      "session": "child_0007",
+      "model": "claude-haiku-4",
+      "effort": "low",
+      "status": "completed",
+      "turns": 2,
+      "context_tokens": 18400,
+      "input_tokens": 9000,
+      "output_tokens": 2100,
+      "cost_micro_usd": 1500
+    }
+  ]
+}

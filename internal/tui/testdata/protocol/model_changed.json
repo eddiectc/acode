@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "type": "event",
+  "event": "model_changed",
+  "model": "gpt-5.1",
+  "dialect": "openai-responses",
+  "thinking_effort": "max"
+}

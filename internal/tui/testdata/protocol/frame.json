@@ -1,0 +1,60 @@
+{
+  "v": 1,
+  "type": "frame",
+  "seq": 7,
+  "width": 20,
+  "height": 4,
+  "state": "tool",
+  "overlay": "details",
+  "cursor": {
+    "row": 1,
+    "col": 4,
+    "visible": true,
+    "shape": "block"
+  },
+  "lines": [
+    "run tool 界",
+    "idle",
+    "",
+    ""
+  ],
+  "styles": [
+    {
+      "row": 0,
+      "col": 0,
+      "width": 3,
+      "text": "run",
+      "fg": "ansi:1",
+      "bg": "default",
+      "attrs": []
+    },
+    {
+      "row": 0,
+      "col": 4,
+      "width": 4,
+      "text": "tool",
+      "fg": "default",
+      "bg": "default",
+      "attrs": [
+        "bold",
+        "underline"
+      ]
+    }
+  ],
+  "images": [
+    {
+      "id": 1,
+      "path": "chart.png",
+      "alt": "chart",
+      "row": 2,
+      "col": 0,
+      "width": 4,
+      "height": 2,
+      "protocol": "glyph"
+    }
+  ],
+  "color_profile": "truecolor",
+  "no_color": false,
+  "image_protocol": "glyph",
+  "styles_truncated": false
+}

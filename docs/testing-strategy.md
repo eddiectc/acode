@@ -64,7 +64,12 @@ servers.
   read-only, concurrent sibling streams leave the focused view alone, and a
   sink invoked after the run stops returns nil;
 - headless `x/vt` cell/style/cursor projection, SVG snapshots, and the
-  `-ui-json` command/event/frame encoders.
+  `-ui-json` command/event/frame encoders;
+- every `-ui-json` output line kind, and the usage object embedded in
+  `run_finished`, against a stored line in `internal/tui/testdata/protocol`,
+  compared as decoded values: renaming or dropping a member the stored line
+  carries fails the test. The stored lines record the wire format beside
+  [tui.md § -ui-json protocol v1](tui.md#-ui-json-protocol-v1).
 
 Use the fake host and Bubble Tea fake input/output for app tests. Do not assert
 on real terminal cells; assert on the headless screen or decoded protocol.
@@ -124,8 +129,10 @@ Fuzz the app trust boundaries:
 - `FuzzDecodeCommand` for the `-ui-json` command decoder.
 
 Fuzz targets must not panic, must keep output valid UTF-8, and must respect the
-documented caps. Session, provider-stream, catalog, history, and tool fuzz
-targets live in aharness.
+documented caps. Each target carries a seed corpus in
+`internal/tui/testdata/fuzz`, so `go test` runs those stored inputs as well as
+the inline `f.Add` seeds. Session, provider-stream, catalog, history, and tool
+fuzz targets live in aharness.
 
 ## 4. Manual smoke
 

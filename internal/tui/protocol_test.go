@@ -249,6 +249,28 @@ func TestErrorLineSanitized(t *testing.T) {
 	}
 }
 
+// TestDecodeCommandCarriesEveryField fails when a Command member's JSON name
+// is renamed: a client and this decoder would still agree, but the documented
+// `-ui-json` field would no longer reach the struct. It covers the input side
+// of the protocol, which the stored output lines cannot see.
+func TestDecodeCommandCarriesEveryField(t *testing.T) {
+	// One accepted line carries every member; wait is the type whose Until and
+	// TimeoutMS are meaningful, and the others are ignored for it after checks.
+	line := `{"v":1,"type":"wait","text":"hi","key":"f1","width":100,"height":30,` +
+		`"until":"idle","timeout_ms":5000,"format":"svg"}`
+	got, err := decodeCommand([]byte(line))
+	if err != nil {
+		t.Fatalf("decodeCommand(%s): %v", line, err)
+	}
+	want := Command{
+		V: 1, Type: "wait", Text: "hi", Key: "f1", Width: 100, Height: 30,
+		Until: "idle", TimeoutMS: 5000, Format: "svg",
+	}
+	if got != want {
+		t.Fatalf("decoded command does not carry every field\n  got: %+v\n want: %+v", got, want)
+	}
+}
+
 func FuzzDecodeCommand(f *testing.F) {
 	f.Add([]byte(`{"v":1,"type":"frame"}`))
 	f.Add([]byte(`{"v":1,"type":"text","text":"hi"}`))
