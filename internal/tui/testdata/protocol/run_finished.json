@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "type": "event",
+  "event": "run_finished",
+  "status": "completed",
+  "reason": "completed after 2 turns",
+  "run_turns": 2,
+  "run_usage": {
+    "input_tokens": 3100,
+    "output_tokens": 910,
+    "cached_input_tokens": 2000,
+    "cache_write_input_tokens": 250,
+    "reasoning_output_tokens": 180,
+    "reported": true,
+    "cost_micro_usd": 4200
+  },
+  "turns": 5,
+  "usage": {
+    "input_tokens": 3100,
+    "output_tokens": 910,
+    "cached_input_tokens": 2000,
+    "cache_write_input_tokens": 250,
+    "reasoning_output_tokens": 180,
+    "reported": true,
+    "cost_micro_usd": 9800
+  }
+}

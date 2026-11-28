@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "type": "event",
+  "event": "run_started",
+  "run": 3,
+  "model": "claude-sonnet-4-5",
+  "dialect": "openai-chat",
+  "thinking_effort": "high"
+}

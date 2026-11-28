@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "type": "event",
+  "event": "error",
+  "code": "provider_error",
+  "message": "provider returned 503"
+}
