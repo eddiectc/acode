@@ -34,7 +34,8 @@ never print final text to stdout.
 an overlay, clears a non-empty composer, then interrupts; `Ctrl-C` interrupts first
 and cancels second; `Ctrl-D` quits, and `Ctrl-Z` is ignored with no suspend. The
 `F1` overlay lists every other key, overlay binding, and command and is the shipped
-truth for them.
+truth for them. A steering line accepted by the run is marked sent; one the run
+does not acknowledge before it ends returns to the composer with a notice.
 
 The composer grows to six rows and then scrolls, `Shift-Enter`/`Alt-Enter` inserts a
 newline, and `Up`/`Down` recall history. `F4` edits the draft in `$VISUAL`/`$EDITOR`

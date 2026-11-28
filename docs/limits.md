@@ -118,7 +118,7 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Thinking effort picker | `F2`; model's normalized list | Idle only; lists `provider default` plus the model's values; no overlay when the model advertises none; next run only; no protocol version change. |
 | `-ui-json` command line | 1 MiB | Longer lines are a protocol error (exit 2). |
 | `-ui-json` text/paste | 64 KiB per command | Longer text is rejected with a protocol error. |
-| `-ui-json` frame size | 20×5–500×200 | `-ui-size`/`resize` outside the range is a config/protocol error. |
+| `-ui-json` frame size | 20×5–500×200 | `-ui-size` requires `-ui-json`; a size outside the range is a config or protocol error. |
 | `-ui-json` wait timeout | 30,000 ms default; 300,000 ms max | A timeout emits `error{code:"timeout"}` and does not exit. |
 | `-ui-json` frame line | 1 MiB | Over-cap emits `frame_too_large` and continues. |
 | `-ui-json` style spans | 16,000 or 256 KiB encoded | Excess styles are dropped; `styles_truncated` is true and `lines` stay complete. |

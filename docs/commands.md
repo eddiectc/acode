@@ -91,8 +91,12 @@ one.
 
 ### `/details`
 
-Opens the details overlay, idle or running; `Esc` closes it. The fields it shows are
-listed in [tui.md § Status line and details](tui.md#status-line-and-details).
+Opens the details overlay, idle or running; `Esc` closes it. It shows the observed
+turns, tokens, `ctx`, and cost; the effective thinking effort; the configured
+budgets and timeouts; the session path, provider and base-URL host, prompt and
+toolset versions, terminal name and version, color profile, image protocol, state
+directory, theme, and no-color state. The provider token is never shown. Rendering
+rules are in [tui.md § Status line and details](tui.md#status-line-and-details).
 
 ### `/prompt`
 
