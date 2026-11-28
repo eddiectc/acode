@@ -65,7 +65,6 @@ still true and unpublished remains in it; git history is the archive.
 | [plans/prompt-transparency-build.md](plans/prompt-transparency-build.md) | Implemented 2026-11-22 for Phases 0–3 against aharness v0.5.0; automated gates pass, real-provider and real-terminal smokes pending |
 | [plans/subagent-live-view-build.md](plans/subagent-live-view-build.md) | Implemented 2026-11-25 for Phases 0–3 against aharness v0.6.0; automated gates pass, real-provider smoke pending |
 | [plans/transcript-folding-build.md](plans/transcript-folding-build.md) | Implemented 2026-11-14; real-provider fold smoke pending |
-| [plans/tui-build.md](plans/tui-build.md) | Implemented 2026-11-10 |
 
 The SDK build plans (library facade, model discovery, thinking effort, subagent,
 web tools, limits) remain in

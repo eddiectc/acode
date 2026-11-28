@@ -32,8 +32,9 @@ never print final text to stdout.
 
 `Enter` submits the composer, or steers an active run or focused child; `Esc` closes
 an overlay, clears a non-empty composer, then interrupts; `Ctrl-C` interrupts first
-and cancels second; `Ctrl-D` quits. The `F1` overlay lists every other key, overlay
-binding, and command and is the shipped truth for them.
+and cancels second; `Ctrl-D` quits, and `Ctrl-Z` is ignored with no suspend. The
+`F1` overlay lists every other key, overlay binding, and command and is the shipped
+truth for them.
 
 The composer grows to six rows and then scrolls, `Shift-Enter`/`Alt-Enter` inserts a
 newline, and `Up`/`Down` recall history. `F4` edits the draft in `$VISUAL`/`$EDITOR`

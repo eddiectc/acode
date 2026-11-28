@@ -96,6 +96,7 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Image file / dimensions | 8 MiB / 4096×4096 | Larger files are rejected with a placeholder. `image.DecodeConfig` runs first. |
 | Decoded image pixels | 16 Mi (4096×4096 max) | Larger images are rejected before full decode. |
 | Images per transcript | 32 | Oldest displayed thumbnails are dropped; the transcript item remains. |
+| Image thumbnail cache | 64 entries | Beyond the cap one decoded thumbnail is evicted and re-decoded on demand. |
 | Image thumbnail | 60×20 cells or available width | Half-block glyph preview; Kitty only in the viewer. |
 | Tool output | 4 KiB or 40 lines expanded | Collapsed shows the last seven rendered rows of the full result; expanded output never exceeds the logged tool-result cap. |
 | Transcript fold | 7 rendered rows | Thinking and tool bodies are collapsed by default to the header, an elision row with the hidden rendered-row count, and the tail. `F3` expands all folds; the mode is sticky and display-only for this process, and `/settings` can persist the initial mode as `ui_expand_all`. |
@@ -109,6 +110,7 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Escape timeout | 50 ms | A lone Esc is delivered; modified sequences never interrupt. |
 | Mouse wheel | 3 lines per notch | Scrolls the transcript, or the top overlay when one is open. Clicks, releases, motion, and horizontal wheel events are ignored; focus reporting stays off. Terminal text selection and middle-click paste need the terminal's `Shift` bypass; see [tui.md](tui.md). |
 | Display queue | 256 events | Backpressure; text deltas are not durable. |
+| Steering queue | 64 lines | A line submitted while the queue is full is rejected with a notice and the run continues. |
 | Live child view | Shared 256-event display queue, 33 ms coalescing | The focused child's display events travel on the run's queue and render on the same coalescing tick as the parent transcript. A full queue applies backpressure to whichever producer sends next, parent or child; the sink does not block once the run stops, and no child sink outlives the runner. A child log snapshot at each progress or finish boundary replaces the live list; live child assistant text is capped at 64 KiB, tool arguments at 2 KiB, and a child tool body at 12 rows or 2 KiB. |
 | Slash-command menu | 8 rows | Filtered by command name/alias; scrolls to the selection; shrinks to keep the header, one transcript row, composer, and status visible. |
 | TUI catalog refresh | `Ctrl-R` in the model picker | Idle only; reuses the catalog timeout/body/cache caps; no `-ui-json` protocol version change. |
