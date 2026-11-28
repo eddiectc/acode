@@ -977,8 +977,9 @@ func delegateDetailsRows(details *tools.DelegateDetails, width int) []string {
 }
 
 // SubagentTaskLine is the optional per-task summary carried on the -ui-json
-// tool_started and tool_finished payloads. It adds no event kind and no
-// protocol version bump.
+// tool_started and tool_finished payloads. Agent is always present; the counters
+// and cost are omitted when unset, so a task that has not run carries neither. It
+// adds no event kind and no protocol version bump.
 type SubagentTaskLine struct {
 	Agent         string `json:"agent"`
 	Intent        string `json:"intent,omitempty"`
@@ -986,11 +987,11 @@ type SubagentTaskLine struct {
 	Model         string `json:"model,omitempty"`
 	Effort        string `json:"effort,omitempty"`
 	Status        string `json:"status,omitempty"`
-	Turns         int    `json:"turns,omitempty"`
-	ContextTokens int    `json:"context_tokens,omitempty"`
-	InputTokens   int    `json:"input_tokens,omitempty"`
-	OutputTokens  int    `json:"output_tokens,omitempty"`
-	CostMicroUSD  *int64 `json:"cost_micro_usd,omitempty"`
+	Turns         int    `json:"turns,omitzero"`
+	ContextTokens int    `json:"context_tokens,omitzero"`
+	InputTokens   int    `json:"input_tokens,omitzero"`
+	OutputTokens  int    `json:"output_tokens,omitzero"`
+	CostMicroUSD  *int64 `json:"cost_micro_usd,omitzero"`
 }
 
 // subagentTasksFromArgs extracts the requested tasks from one delegate call so
