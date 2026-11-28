@@ -21,8 +21,8 @@ the container image are in [docs/isolation.md](docs/isolation.md) and
 are in [docs/release.md](docs/release.md).
 Every change verifies
 against [docs/definition-of-done.md](docs/definition-of-done.md). The
-[documentation map](docs/README.md) explains where reference, plans, and
-research live.
+[documentation map](docs/README.md) explains where reference and research live;
+prospective work is an issue, never a file in this tree.
 
 Non-negotiables:
 

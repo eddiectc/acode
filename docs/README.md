@@ -1,28 +1,24 @@
 # acode documentation map
 
-This directory separates current reference from dated records. The root
-[README](../README.md) is the user-facing entry point; it describes shipped
-features and does not index history. An implemented plan is deleted once its
-still-true facts are homed in the reference or the retiring commit; git history
-is the archive.
+This directory holds current reference. The root [README](../README.md) is the
+user-facing entry point; it describes shipped features and does not index
+history. Prospective work lives in the issue tracker, not in this tree.
 
 acode is the application layer over the [aharness SDK](https://github.com/eddiectc/aharness).
 SDK structure, loop, model, tool, session, and public API contracts live in the
-aharness repository and are not duplicated here.
+aharness repository and are not duplicated here, including its own build plans
+for the library facade, model discovery, thinking effort, subagent, web tools,
+and limits.
 
 ## Where a document belongs
 
 1. **Current reference** — describes behavior that must be true on `main`
    today. Lives in `docs/`. Update it in the same change as the code.
-2. **Build plan** — a dated record of one initiative: scope, contract deltas,
-   milestones, decisions, deviations, and verification. Lives in `docs/plans/`.
+2. **Prospective work** — scope, decisions, contract deltas, milestones, and
+   open questions for an initiative that does not ship yet. Lives in one issue
+   in the tracker, never a file in this tree.
 3. **Research** — dated evidence and recommendations. acode currently has no
    app-specific research snapshot; SDK research lives in aharness.
-
-Naming: plans use `<topic>-build.md`. A plan is `proposed`, `implemented`,
-`superseded`, or a historical record. An implemented plan is frozen except for
-status, deviations, and verification notes, and it is deleted once nothing
-still true and unpublished remains in it; git history is the archive.
 
 ## Precedence
 
@@ -33,10 +29,10 @@ still true and unpublished remains in it; git history is the archive.
   [configuration.md](configuration.md), [limits.md](limits.md),
   [tui.md](tui.md), [commands.md](commands.md), and
   [testing-strategy.md](testing-strategy.md).
-- A dated plan records intent and evidence; it never overrides the current
+- An issue records intent and open questions; it never overrides the current
   reference. Where they disagree, the reference wins.
 - [definition-of-done.md](definition-of-done.md) applies to every task,
-  documentation change, and dated record.
+  documentation change, and research document.
 
 ## Index
 
@@ -56,10 +52,6 @@ still true and unpublished remains in it; git history is the archive.
 | [testing-strategy.md](testing-strategy.md) | Config, integration, TUI/headless, fuzz, and manual smoke layers |
 | [tui.md](tui.md) | Shipped TUI modes, keys, display behavior, `-ui-json` protocol, and verification status |
 | [writing-standard.md](writing-standard.md) | Normative prose: one home per fact, line budgets, code comments, commits, issues, and pull requests |
-
-The SDK build plans (library facade, model discovery, thinking effort, subagent,
-web tools, limits) live in
-[aharness](https://github.com/eddiectc/aharness/tree/main/docs/plans).
 
 ## Link check
 

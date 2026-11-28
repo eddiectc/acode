@@ -80,7 +80,7 @@ Each area links to the reference that owns its detail.
 ## Documentation
 
 The [documentation map](docs/README.md) indexes every reference document and
-build plan and says where a fact belongs; SDK contracts are documented in
+says where a fact belongs; SDK contracts are documented in
 [aharness](https://github.com/eddiectc/aharness).
 
 ## Contributing
