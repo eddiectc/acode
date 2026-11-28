@@ -90,8 +90,9 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Overlay stack | 4 | Deeper requests close the oldest non-modal overlay with a notice. |
 | Agent roster | 8 rows | Header and a `+N more` row; scrolls; every cell is sanitized and truncated to its column or the terminal width. |
 | Agent settings editor | 200 bytes | One `agent_overrides` value; longer input is refused with a footer error, and an empty value clears the override. |
-| System prompt view | SDK-recorded prompt, whole | `/prompt` shows the recorded text; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
+| System prompt view | Whole prompt, recorded or reconstructed | `/prompt` shows the recorded text or a version-based rebuild labelled `reconstructed`; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
 | Model exchange view | 64 KiB per payload (32 KiB head + 32 KiB tail) | `/request` keeps both ends of the pretty-printed recorded payload before sanitization and inserts one `[omitted N bytes]` marker counting bytes of that payload. The session log keeps the full event. Long lines wrap. |
+| Status-line error notice | 512 bytes | A prompt or request read/format error is capped and shown as a notice; the overlay never opens partially. |
 | Config settings editor | 512 bytes | One config-file value; longer input is refused, values use the startup validation rules, and `web_fetch_key` is masked and never rendered. |
 | Image file / dimensions | 8 MiB / 4096×4096 | Larger files are rejected with a placeholder. `image.DecodeConfig` runs first. |
 | Decoded image pixels | 16 Mi (4096×4096 max) | Larger images are rejected before full decode. |

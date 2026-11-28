@@ -7,9 +7,9 @@
   the `F1` overlay is the complete key and command listing.
 - **Verified:** fake-provider TUI/`-ui-json` integration, headless `x/vt` frames
   and SVG snapshots, race tests, and a manual PTY smoke under `script(1)` at
-  80x24; the real-provider TUI smoke is pending provider credentials.
+  80x24.
 - **Not verified:** Kitty graphics and the real-terminal 200x60/tmux matrix;
-  real-provider streaming and folding against the hosted endpoint.
+  real-provider streaming, folding, and the `/prompt` and `/request` overlays.
 
 ## Modes
 

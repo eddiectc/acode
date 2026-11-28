@@ -44,8 +44,12 @@ servers.
   idle/active behavior;
 - transcript rendering, folding, raw/rich markdown, tables, thinking, notices,
   tool blocks, todo widget, and status/details;
-- model, effort, session, file, table, image, settings, agents, and child-view
-  overlays;
+- model, effort, session, file, table, image, settings, agents, child-view, and
+  prompt/request overlays;
+- prompt and exchange host views for recorded, reconstructed, capped,
+  unrenderable, missing, and corrupt prompts, and for logging-off, in-flight,
+  and cross-run exchanges, including a locked store appending while `Exchange`
+  reads under `-race`;
 - terminal sanitization and image path policy;
 - run display lifetime: buffered events after the runner returns are drained in
   order without closing the channel, a stale SDK run ID cannot change the
@@ -98,7 +102,8 @@ Cover at least:
   result for a model the catalog marks text-only and for a mid-session switch
   to one;
 - TUI and `-ui-json` end to end: startup/seed, streaming before completion,
-  slash commands, settings, model/effort selection, resume/fork, steering,
+  slash commands including `/prompt` and `/request` with and without
+  `log_requests`, settings, model/effort selection, resume/fork, steering,
   interrupt/cancel, delegation roster and child focus, and frame/snapshot caps;
 - terminal safety: resize mid-stream, OSC 52/ESC/CSI injection in model and tool
   text, and clean restore on quit and signal.
