@@ -15,10 +15,9 @@ skip an item: state why it does not apply.
 Precedence: the [coding standard](coding-standard.md) wins on Go practice; the
 current reference documents ([architecture](architecture.md),
 [limits](limits.md), [testing strategy](testing-strategy.md)) win on structure
-and runtime contracts. A dated plan or research document records intent and
-evidence; where one disagrees with the current reference, the reference wins.
-Plans and research are frozen: later behavior changes update the current
-reference, never the dated record.
+and runtime contracts. A research document records evidence; where it disagrees
+with the current reference, the reference wins. An open issue records intent and
+may change freely.
 
 ## 1. Behavior and scope
 
@@ -71,13 +70,12 @@ reference, never the dated record.
       config keys; [limits](limits.md) for app caps; [tui](tui.md) and
       [commands](commands.md) for the shipped surface;
       [testing strategy](testing-strategy.md) for test layers.
-- [ ] **No stale authority.** A plan does not claim to be normative for
-      behavior that ships; it records intent, milestones, deviations, and
-      verification.
-- [ ] **Frozen records.** A dated plan or research document is not rewritten for
-      later behavior; the current reference carries the shipped truth. An
-      implemented plan is deleted once every still-true fact lives in the
-      current reference or the commit body that retires it.
+- [ ] **No stale authority.** An issue does not claim to be normative for
+      behavior that ships; it records intent, milestones, open questions, and
+      verification, and the current reference wins.
+- [ ] **Closed records.** A research document is not rewritten for later
+      behavior, and an issue is closed once every still-true fact lives in the
+      current reference or the commit that ships the change.
 - [ ] **User-facing surface.** A user-visible change updates the README feature
       map or quick start when it adds or alters a product area.
 - [ ] **New interfaces.** New flags, environment variables, config keys, exit

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-27
 - **Status:** normative for prose in this repository
-- **Scope:** reference documents, plans, code comments, commit messages, issues,
+- **Scope:** reference documents, code comments, commit messages, issues,
   pull requests, and the README
 - **Related:** [coding standard](coding-standard.md) (Go practice),
   [release](release.md) (branches, commit form, tags),
@@ -44,7 +44,7 @@ here is required for merge and is checked in review.
 | What a type, function, or field promises | Doc comment on the declaration, and the test that checks it |
 | A key, flag, cap, command, or protocol field a user sees | One reference document ([tui.md](tui.md), [commands.md](commands.md), [configuration.md](configuration.md), [limits.md](limits.md)) plus a golden or unit test |
 | Why a change happened, and what was rejected | That commit's body |
-| Prospective work, with milestones and deviations | `docs/plans/<topic>-build.md` |
+| Prospective work, with milestones and deviations | One issue in the tracker; never a file in this tree |
 | How to build, test, and release | `Makefile`, CI, and [release.md](release.md); the command is the source |
 | A rule for working in this repository | `AGENTS.md` when every task needs it; a nested `AGENTS.md` when one directory does |
 | An SDK contract: loop, tool, session, provider | [aharness](https://github.com/eddiectc/aharness): link to the section, never restate it |
@@ -57,7 +57,7 @@ Three consequences:
   table. The root README links to it once and does not repeat the rows.
 - **No generated API reference.** `go doc -all` is the reference; a checked-in
   copy is a stale copy.
-- **No status ledger in an index.** Status belongs to the plan or to the
+- **No status ledger in an index.** Status belongs to the issue or to the
   document's own header; a table of contents states what each document is.
 
 ## 3. Budgets
@@ -72,15 +72,14 @@ not a gate.
 | `AGENTS.md` | 80 |
 | `README.md` | 150 |
 | One reference document | 300 |
-| One plan | 400 |
-| One issue or pull-request body | 60 |
+| A bug, feature, or pull-request body | 60 |
+| One design issue: the prospective-work record | 400 |
 | Reference set: `AGENTS.md`, `README.md`, and `docs/*.md` | 2,500 target |
-| `docs/plans/` total | 1,000 target |
 
 A document that needs more than 300 lines is two documents, or a fact that
-belongs in code. A plan that needs more than 400 is a reference document
-pretending to be dated. The totals keep the average reference document near 200
-lines: adding a document means shrinking another.
+belongs in code. A design issue that needs more than 400 is a reference document
+pretending to be prospective. The total keeps the average reference document
+near 200 lines: adding a document means shrinking another.
 
 ## 4. Documents
 
@@ -88,10 +87,10 @@ The [documentation map](README.md) defines the document kinds and where each
 belongs; the [definition of done](definition-of-done.md) §3 requires the update
 in the same change. This standard adds:
 
-- An implemented plan MAY be deleted once its still-true facts live in the
-  reference or a commit body; git history is the archive. An implemented plan is
-  the least-read prose in the tree.
-- Prose links to a plan for history, never for behavior. A plan is not an
+- Prospective work is an issue, not a document. It is closed once its
+  still-true facts live in the reference or the commit that ships the change;
+  the tracker is the archive.
+- Prose links to an issue for history, never for behavior. An issue is not an
   authority.
 
 ## 5. Code comments
@@ -132,10 +131,16 @@ additional:
   model, the exact command or keys, expected versus actual, and a short log
   excerpt. It never asks for a token, a full environment, or a whole session log.
 - The feature form requires the problem, the current workaround, and what "done"
-  looks like. It does not ask for a design; the design is the pull request.
-- An issue title states the observable problem, not a proposed solution. The body
-  is one screen: reproduction before narrative, no pasted agent transcript, local
-  absolute path, or token.
+  looks like. It does not ask for a design; the design is agreed in a design
+  issue or the pull request.
+- An issue title states the observable problem, not a proposed solution. A bug
+  or feature body is one screen: reproduction before narrative, no pasted agent
+  transcript, local absolute path, or token.
+- A **design issue** is the one record of prospective work: what ships, the
+  contract deltas, the rejected alternatives, the milestones, and the open
+  questions, with the same one-heading-per-fact shape a reference document
+  needs. It is edited in place as the shape is agreed, and closed when the work
+  ships.
 - A pull-request template asks three prose questions: what changed and why, what
   the gate did not cover, and who reviewed it. Do not paste the definition of
   done into it; `make dod` is the gate, and a copied checklist is rubber-stamped.
