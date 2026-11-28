@@ -109,9 +109,6 @@ first, then the advertised values in canonical order; a model that advertises no
 shows a notice and opens no overlay, and `default` is a clear sentinel, never a
 catalog level.
 
-A selection changes only the next run and is recorded in the next `run_start`;
-`provider default` clears it so the request omits the wire field.
-
 ## Thinking
 
 Model thinking (provider reasoning) renders as a display-only block indented under
@@ -122,9 +119,11 @@ or forked session shows only new thinking.
 
 - Blocks are folded by default: header, one elision row with the hidden rendered-row
   count, and the body tail described under [tool blocks](#tool-blocks). `F3` expands
-  or collapses every block, is sticky for this process, writes no config file, and is
-  inert while an overlay is open; `/settings` persists the initial mode as
-  `ui_expand_all`.
+  or collapses every block while idle or during a run, is sticky for this process,
+  writes no config file, and is inert while an overlay is open; it reports
+  `expanded blocks` or `collapsed blocks`, keeps the newest row pinned while
+  following, and keeps the item being read when scrolled back. `/settings` persists
+  the initial mode as `ui_expand_all`.
 - Expanded text is bounded by the per-item display cap in [limits.md](limits.md), and
   the truncation marker stays visible in both states; the elision row has no
   session-log sentence because thinking is never logged. The body wraps and is never
@@ -144,8 +143,9 @@ arguments, never acted on by the tool. A call without one falls back to the raw
 argument preview, and both are sanitized and display-capped
 ([limits.md](limits.md)). A collapsed block shows one elision row with the hidden
 rendered-row count and the last rendered rows of the body; an expanded body is
-bounded to a head and the remainder stays in the session log. `F3` folds tool and
-thinking blocks together.
+bounded to a head and the remainder stays in the session log. A body no longer than
+the tail is complete and gets no elision row. `F3` folds tool and thinking blocks
+together.
 
 ### Delegated calls
 
