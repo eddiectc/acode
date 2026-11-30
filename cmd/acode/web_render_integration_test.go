@@ -182,6 +182,50 @@ func TestBinaryBatchDeniesRenderWithoutTheFlag(t *testing.T) {
 	}
 }
 
+// TestBinaryUIJSONDeniesRenderWithoutTheFlag proves the headless JSON driver is
+// held to the same approval rule as batch: it runs without a terminal, its task
+// can be seeded, and no protocol message approves a reach into a local origin,
+// so an origins list from the environment is not an approval.
+func TestBinaryUIJSONDeniesRenderWithoutTheFlag(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html><head><title>Denied</title></head><body><h1>x</h1></body></html>`)
+	}))
+	t.Cleanup(page.Close)
+	origin := strings.TrimSuffix(page.URL, "/")
+
+	model := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, call int, body []byte) {
+		if call == 1 {
+			writeJSON(w, 200, chatWebRenderToolCallResponse(page.URL+"/"))
+			return
+		}
+		if !bytes.Contains(body, []byte("permission_denied")) || !bytes.Contains(body, []byte("-web-allowed-origins")) {
+			t.Errorf("the denial was not actionable:\n%.4000s", body)
+		}
+		writeJSON(w, 200, chatFinalResponse("denied"))
+	})
+	script := strings.Join([]string{
+		`{"v":1,"type":"text","text":"measure the page"}`,
+		`{"v":1,"type":"key","key":"enter"}`,
+		`{"v":1,"type":"wait","until":"idle","timeout_ms":20000}`,
+		`{"v":1,"type":"quit"}`,
+	}, "\n") + "\n"
+	_, stderr, exit := runHarnessRawEnv(t, bin, t.TempDir(), filepath.Join(t.TempDir(), "state"), model.url,
+		[]string{
+			"ACODE_WEB_RENDER_URL=ws://127.0.0.1:9222",
+			"ACODE_WEB_ALLOWED_ORIGINS=" + origin,
+		},
+		strings.NewReader(script),
+		"-ui-json", "-ui-size", "120x30",
+		"-model", "deepseek-v4.1-flash",
+		"-max-turns", "5",
+	)
+	if exit != 0 {
+		t.Fatalf("exit = %d\nstderr:\n%s", exit, stderr)
+	}
+}
+
 // TestBinaryForkKeepsTheRenderContract proves a fork records the tool and that
 // its root grant can actually call it.
 func TestBinaryForkKeepsTheRenderContract(t *testing.T) {

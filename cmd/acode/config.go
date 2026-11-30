@@ -85,10 +85,11 @@ type config struct {
 	// same list bounds every web_render target.
 	WebAllowedOrigins []string
 	// WebAllowedOriginsFlagged reports that -web-allowed-origins supplied the
-	// effective list on this invocation. Batch requires it before web_render
-	// may run: an unattended run has nobody to approve a per-call reach into a
-	// local origin, so the operator naming origins on the command line is the
-	// approval. A list from the environment or the config file is not.
+	// effective list on this invocation. An unattended run (-batch or -ui-json)
+	// requires it before web_render may run: there is nobody present to approve
+	// a per-call reach into a local origin, so the operator naming origins on
+	// the command line is the approval. A list from the environment or the
+	// config file is not.
 	WebAllowedOriginsFlagged bool
 	// WebRenderURL is the validated CDP endpoint for web_render. Empty keeps
 	// the tool registered and makes it return unavailable.

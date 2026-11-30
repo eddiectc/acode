@@ -50,16 +50,16 @@ func newToolRegistry(cfg config) func(*tools.Workspace, string, string, string) 
 // denied unless every target it names is in web_allowed_origins; a denial is
 // the SDK's permission_denied result. Every other tool passes through.
 //
-// A batch run adds one condition: the operator must have named the origins with
-// -web-allowed-origins on this invocation. Nobody is present to approve a reach
-// into a local origin, so the flag is the approval, and a list inherited from
-// the environment or the config file is not. The tool stays in the root grant
-// when the flag is missing, because omitting it would record a narrowed root
-// grant that resume inherits, and the operator's next interactive run would
-// lose the tool permanently.
-func webRenderPolicy(cfg config, batch bool) func(context.Context, agent.ToolPolicyRequest) error {
+// An unattended run adds one condition: the operator must have named the
+// origins with -web-allowed-origins on this invocation. Nobody is present to
+// approve a reach into a local origin, so the flag is the approval, and a list
+// inherited from the environment or the config file is not. The tool stays in
+// the root grant when the flag is missing, because omitting it would record a
+// narrowed root grant that resume inherits, and the operator's next interactive
+// run would lose the tool permanently.
+func webRenderPolicy(cfg config) func(context.Context, agent.ToolPolicyRequest) error {
 	renderCfg := webRenderConfig(cfg)
-	approved := !batch || cfg.WebAllowedOriginsFlagged
+	approved := !webRenderApprovalRequired(cfg.Mode) || cfg.WebAllowedOriginsFlagged
 	return func(_ context.Context, req agent.ToolPolicyRequest) error {
 		if req.Name != render.ToolName {
 			return nil
@@ -67,10 +67,19 @@ func webRenderPolicy(cfg config, batch bool) func(context.Context, agent.ToolPol
 		// An unconfigured endpoint is the more useful fact, so the tool answers
 		// unavailable rather than the run being denied for a missing flag.
 		if renderCfg.URL != "" && !approved {
-			return errors.New("web_render is denied in batch: name the origins to reach with -web-allowed-origins on this invocation")
+			return errors.New("web_render is denied: name the origins to reach with -web-allowed-origins on this invocation")
 		}
 		return renderCfg.CheckRequest(req.Args)
 	}
+}
+
+// webRenderApprovalRequired reports whether a run needs the origins named on
+// this invocation. The terminal TUI has an operator who can answer for a reach
+// into a local origin. -batch and -ui-json do not: both run without a terminal,
+// both can be seeded with -task, and neither protocol exposes a per-call
+// approval, so the flag is the only approval present in the process.
+func webRenderApprovalRequired(mode Mode) bool {
+	return mode != ModeTUI
 }
 
 // registerWebRender reports whether this construction may carry web_render.

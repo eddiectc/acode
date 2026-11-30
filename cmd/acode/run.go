@@ -271,7 +271,7 @@ func batchEngineSpec(cfg config, mode engine.Mode, sessionID, instructions strin
 		spec.CustomTools = webRenderCustomTools()
 		spec.CustomToolsSet = true
 		spec.NewRegistry = newToolRegistry(cfg)
-		spec.ToolPolicy = webRenderPolicy(cfg, true)
+		spec.ToolPolicy = webRenderPolicy(cfg)
 	}
 	switch mode {
 	case engine.ModeNew, engine.ModeFork:

@@ -984,7 +984,7 @@ func tuiEngineSpec(cfg config, mode engine.Mode, sessionID, instructions string,
 		spec.CustomTools = webRenderCustomTools()
 		spec.CustomToolsSet = true
 		spec.NewRegistry = newToolRegistry(cfg)
-		spec.ToolPolicy = webRenderPolicy(cfg, false)
+		spec.ToolPolicy = webRenderPolicy(cfg)
 	}
 	if mode == engine.ModeNew {
 		spec.AppendPrompt = instructions

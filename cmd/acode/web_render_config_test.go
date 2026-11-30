@@ -150,7 +150,7 @@ func TestConfigWebRenderValidation(t *testing.T) {
 		if cfg.WebRenderURL != "ws://127.0.0.1:9222" || len(cfg.WebAllowedOrigins) != 0 {
 			t.Fatalf("render config = %q/%v", cfg.WebRenderURL, cfg.WebAllowedOrigins)
 		}
-		policy := webRenderPolicy(cfg, false)
+		policy := webRenderPolicy(cfg)
 		err := policy(nil, agent.ToolPolicyRequest{
 			Name: render.ToolName,
 			Args: []byte(`{"intent":"x","url":"http://127.0.0.1:8888/"}`),
@@ -336,44 +336,72 @@ func TestRecordsWebRenderNamesTheTool(t *testing.T) {
 	}
 }
 
-func TestBatchRequiresTheOriginsFlag(t *testing.T) {
+func TestUnattendedRunsRequireTheOriginsFlag(t *testing.T) {
 	t.Parallel()
 	allowed := agent.ToolPolicyRequest{Name: render.ToolName, Args: []byte(`{"intent":"x","url":"http://127.0.0.1:8888/"}`)}
 
 	// A list from the environment or the config file is not approval.
 	inherited := config{
+		Mode:                     ModeBatch,
 		WebRenderURL:             "ws://127.0.0.1:9222",
 		WebAllowedOrigins:        []string{"http://127.0.0.1:8888"},
 		WebAllowedOriginsFlagged: false,
 	}
-	if err := webRenderPolicy(inherited, true)(nil, allowed); err == nil {
+	if err := webRenderPolicy(inherited)(nil, allowed); err == nil {
 		t.Fatal("batch ran web_render with origins from a lower layer")
 	} else if !strings.Contains(err.Error(), "-web-allowed-origins") {
 		t.Errorf("denial does not name the flag: %v", err)
 	}
 
-	// The same configuration is fine interactively, where the operator can
+	// -ui-json is scriptable and can be seeded, so it has the same rule: a
+	// client connection is not an approval.
+	headless := inherited
+	headless.Mode = ModeUIJSON
+	if err := webRenderPolicy(headless)(nil, allowed); err == nil {
+		t.Fatal("-ui-json ran web_render with origins from a lower layer")
+	}
+
+	// The same configuration is fine in the terminal TUI, where the operator can
 	// answer for the reach.
-	if err := webRenderPolicy(inherited, false)(nil, allowed); err != nil {
+	interactive := inherited
+	interactive.Mode = ModeTUI
+	if err := webRenderPolicy(interactive)(nil, allowed); err != nil {
 		t.Fatalf("the TUI denied a configured origin: %v", err)
 	}
 
 	flagged := inherited
 	flagged.WebAllowedOriginsFlagged = true
-	if err := webRenderPolicy(flagged, true)(nil, allowed); err != nil {
+	if err := webRenderPolicy(flagged)(nil, allowed); err != nil {
 		t.Fatalf("batch denied an explicitly approved origin: %v", err)
+	}
+	flaggedHeadless := flagged
+	flaggedHeadless.Mode = ModeUIJSON
+	if err := webRenderPolicy(flaggedHeadless)(nil, allowed); err != nil {
+		t.Fatalf("-ui-json denied an explicitly approved origin: %v", err)
 	}
 
 	// An unconfigured endpoint is reported by the tool, not denied here.
-	unconfigured := config{WebAllowedOriginsFlagged: false}
-	if err := webRenderPolicy(unconfigured, true)(nil, allowed); err != nil {
+	unconfigured := config{Mode: ModeBatch, WebAllowedOriginsFlagged: false}
+	if err := webRenderPolicy(unconfigured)(nil, allowed); err != nil {
 		t.Fatalf("an unconfigured endpoint was denied by policy: %v", err)
 	}
 
-	// The flag approves the batch gate only; the origin check still applies.
+	// The flag approves the unattended gate only; the origin check still applies.
 	outside := agent.ToolPolicyRequest{Name: render.ToolName, Args: []byte(`{"intent":"x","url":"http://127.0.0.1:9999/"}`)}
-	if err := webRenderPolicy(flagged, true)(nil, outside); err == nil {
-		t.Fatal("the batch gate replaced the origin check")
+	if err := webRenderPolicy(flagged)(nil, outside); err == nil {
+		t.Fatal("the unattended gate replaced the origin check")
+	}
+}
+
+func TestWebRenderApprovalRequiredFollowsTheFrontEnd(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []Mode{ModeBatch, ModeUIJSON} {
+		if !webRenderApprovalRequired(mode) {
+			t.Errorf("mode %d does not require the flag", mode)
+		}
+	}
+	if webRenderApprovalRequired(ModeTUI) {
+		t.Error("the terminal TUI requires the flag")
 	}
 }
 
@@ -410,7 +438,7 @@ func TestWebRenderPolicyDeniesUnlistedTargets(t *testing.T) {
 		WebRenderURL:      "ws://127.0.0.1:9222",
 		WebAllowedOrigins: []string{"http://127.0.0.1:8888"},
 	}
-	policy := webRenderPolicy(configured, false)
+	policy := webRenderPolicy(configured)
 	request := agent.ToolPolicyRequest{Name: render.ToolName, Args: []byte(`{"intent":"x","url":"http://127.0.0.1:9999/"}`)}
 	if err := policy(nil, request); err == nil {
 		t.Fatal("an unlisted target was permitted")

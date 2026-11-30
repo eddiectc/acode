@@ -41,12 +41,12 @@ that span keys.
   that pairing: a `crawl4ai` configuration cannot name a render origin. This is
   a known coupling, not a second policy, and the follow-up is an SDK change
   rather than a second list here.
-- **Batch needs the flag.** A `-batch` run has nobody to approve reaching a
-  local origin, so the operator's `-web-allowed-origins` on that invocation is
-  the approval. A list from the environment or the config file is not, and
-  every call is `permission_denied` naming the flag. The tool stays in the root
-  grant, because omitting it would record a narrowed grant that resume
-  inherits and the next interactive run would lose it.
+- **Unattended runs need the flag.** A `-batch` or `-ui-json` run has nobody to
+  approve reaching a local origin, so the operator's `-web-allowed-origins` on
+  that invocation is the approval. A list from the environment or the config
+  file is not, and every call is `permission_denied` naming the flag. The tool
+  stays in the root grant, because omitting it would record a narrowed grant
+  that resume inherits and the next interactive run would lose it.
 - **Declared unconditionally.** Every new session records the tool whether or
   not an endpoint is set, so the declaration costs about 3.6 KiB of schema on
   each projected request and a call without an endpoint answers `unavailable`.
