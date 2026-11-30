@@ -141,32 +141,49 @@ func TestSnapshotFormatsMeasurement(t *testing.T) {
 
 func TestFinalURLIsCapped(t *testing.T) {
 	// location.href is page-controlled, so a script can make it arbitrarily
-	// long. Both the caption line and details.final_url carry a capped copy.
+	// long. Both the caption line and details.final_url carry a capped copy in
+	// either mode.
 	longURL := fakePageURL + "?" + strings.Repeat("a", maxURLBytes+512)
-	f := newFakeCDP(t)
-	f.setState(func(s *fakeState) {
-		s.url = longURL
-		s.ignoreNavigateURL = true
-		s.measure = measurement()
-	})
-	tool := newToolFor(t, f, 5*time.Second)
-	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
-	if !result.OK {
-		t.Fatalf("result = %+v", result)
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
 	}
-	var details struct {
-		FinalURL string `json:"final_url"`
+	cases := []struct {
+		name string
+		args string
+	}{
+		{"snapshot", `{"intent":"x","url":"` + fakePageURL + `"}`},
+		{"screenshot", `{"intent":"x","url":"` + fakePageURL + `","mode":"screenshot"}`},
 	}
-	if err := jsonv2.Unmarshal(result.Details, &details); err != nil {
-		t.Fatalf("details: %v", err)
-	}
-	if len(details.FinalURL) > maxURLBytes {
-		t.Errorf("details.final_url is %d bytes, limit %d", len(details.FinalURL), maxURLBytes)
-	}
-	for _, line := range strings.Split(result.Output, "\n") {
-		if strings.HasPrefix(line, "url: ") && len(line) > len("url: ")+maxURLBytes {
-			t.Errorf("caption URL line is %d bytes, limit %d", len(line)-len("url: "), maxURLBytes)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeCDP(t)
+			f.setState(func(s *fakeState) {
+				s.url = longURL
+				s.ignoreNavigateURL = true
+				s.measure = measurement()
+				s.screenshot = shot.Bytes()
+			})
+			tool := newToolFor(t, f, 5*time.Second)
+			result := callTool(t, tool, tc.args)
+			if !result.OK {
+				t.Fatalf("result = %+v", result)
+			}
+			var details struct {
+				FinalURL string `json:"final_url"`
+			}
+			if err := jsonv2.Unmarshal(result.Details, &details); err != nil {
+				t.Fatalf("details: %v", err)
+			}
+			if len(details.FinalURL) > maxURLBytes {
+				t.Errorf("details.final_url is %d bytes, limit %d", len(details.FinalURL), maxURLBytes)
+			}
+			for _, line := range strings.Split(result.Output, "\n") {
+				if strings.HasPrefix(line, "url: ") && len(line) > len("url: ")+maxURLBytes {
+					t.Errorf("caption URL line is %d bytes, limit %d", len(line)-len("url: "), maxURLBytes)
+				}
+			}
+		})
 	}
 }
 

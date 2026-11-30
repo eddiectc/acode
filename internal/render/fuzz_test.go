@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/json/jsontext"
+	"net/url"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -53,8 +54,17 @@ func FuzzParseArgs(f *testing.F) {
 		if len(prepared.url) > maxURLBytes {
 			t.Fatalf("accepted url of %d bytes", len(prepared.url))
 		}
-		if prepared.url != "" && !strings.HasPrefix(prepared.url, "http://") && !strings.HasPrefix(prepared.url, "https://") {
-			t.Fatalf("accepted url %q", prepared.url)
+		if prepared.url != "" {
+			parsed, err := url.Parse(prepared.url)
+			if err != nil || parsed.User != nil || parsed.Host == "" {
+				t.Fatalf("accepted url %q", prepared.url)
+			}
+			if parsed.Scheme != "http" && parsed.Scheme != "https" {
+				t.Fatalf("accepted url scheme %q", parsed.Scheme)
+			}
+			if strings.ContainsAny(prepared.url, " \t\r\n") {
+				t.Fatalf("accepted url with whitespace %q", prepared.url)
+			}
 		}
 		for _, selector := range prepared.selectors {
 			if len(selector) > maxSelectorLen {

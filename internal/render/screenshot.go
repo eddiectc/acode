@@ -69,7 +69,7 @@ func (t *Tool) screenshot(ctx context.Context, client *cdpClient, prepared prepa
 	var builder lineBuilder
 	builder.add("url: " + truncateBytes(sanitizeInline(finalURL), maxURLBytes))
 	if title, err := client.evalString(ctx, "document.title"); err == nil && title != "" {
-		builder.add("title: " + sanitizeInline(truncateBytes(title, maxElementTextBytes)))
+		builder.add("title: " + truncateBytes(sanitizeInline(title), maxElementTextBytes))
 	}
 	_, _ = fmt.Fprintf(&builder, "viewport: %dx%d\n", prepared.viewport.Width, prepared.viewport.Height)
 	_, _ = fmt.Fprintf(&builder, "image: %dx%d %s, %d bytes\n", image.Width, image.Height, image.MediaType, len(image.Data))
@@ -181,7 +181,8 @@ func popupLine(popup popupReport) string {
 }
 
 // resultDetails is the small structured summary recorded with a result. Both
-// URLs are page-controlled, so they are capped like the caption fields.
+// URLs are page-controlled, so they are sanitized and capped like the caption
+// fields.
 func resultDetails(finalURL string, popup popupReport, mode string) jsontext.Value {
 	details := struct {
 		FinalURL    string `json:"final_url"`
@@ -190,8 +191,8 @@ func resultDetails(finalURL string, popup popupReport, mode string) jsontext.Val
 		PopupDenied bool   `json:"popup_denied,omitzero"`
 		Mode        string `json:"mode"`
 	}{
-		FinalURL:    truncateBytes(finalURL, maxURLBytes),
-		PopupURL:    truncateBytes(popup.url, maxURLBytes),
+		FinalURL:    truncateBytes(sanitizeInline(finalURL), maxURLBytes),
+		PopupURL:    truncateBytes(sanitizeInline(popup.url), maxURLBytes),
 		PopupOpened: popup.url != "" || popup.denied,
 		PopupDenied: popup.denied,
 		Mode:        mode,

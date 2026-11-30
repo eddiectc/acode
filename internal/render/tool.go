@@ -416,7 +416,7 @@ func (t *Tool) enforceDocumentOrigin(ctx context.Context, client *cdpClient) err
 func (t *Tool) checkFinalURL(finalURL string) error {
 	origin, err := normalizedOrigin(finalURL)
 	if err != nil {
-		return fmt.Errorf("the rendered document is not an http(s) page: %s", sanitizeInline(truncateBytes(finalURL, maxURLBytes)))
+		return fmt.Errorf("the rendered document is not an http(s) page: %s", truncateBytes(sanitizeInline(finalURL), maxURLBytes))
 	}
 	if !slices.Contains(t.cfg.AllowedOrigins, origin) {
 		return &originDeniedError{origin: origin}
@@ -440,7 +440,7 @@ func (t *Tool) classifyPopup(rawURL string) popupReport {
 	if err != nil || !slices.Contains(t.cfg.AllowedOrigins, origin) {
 		return popupReport{denied: true}
 	}
-	return popupReport{url: rawURL}
+	return popupReport{url: truncateBytes(sanitizeInline(rawURL), maxURLBytes)}
 }
 
 // actionOutcome reports what one action did: a popup URL when a click opened

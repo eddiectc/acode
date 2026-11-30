@@ -83,7 +83,7 @@ func (t *Tool) snapshot(ctx context.Context, client *cdpClient, prepared prepare
 
 	var builder lineBuilder
 	builder.add("url: " + truncateBytes(sanitizeInline(finalURL), maxURLBytes))
-	builder.add("title: " + sanitizeInline(truncateBytes(measured.Title, maxElementTextBytes)))
+	builder.add("title: " + truncateBytes(sanitizeInline(measured.Title), maxElementTextBytes))
 	builder.add("ready: " + sanitizeInline(measured.Ready))
 	_, _ = fmt.Fprintf(&builder, "viewport: %dx%d\n", round(measured.Viewport.Width), round(measured.Viewport.Height))
 	_, _ = fmt.Fprintf(&builder, "document: %dx%d\n", round(measured.Document.Width), round(measured.Document.Height))
@@ -189,7 +189,7 @@ func formatGroup(builder *lineBuilder, group measuredGroup, styles []string) {
 	}
 	for index, item := range group.Items {
 		var line strings.Builder
-		label := sanitizeInline(truncateBytes(item.Label, maxLabelBytes))
+		label := truncateBytes(sanitizeInline(item.Label), maxLabelBytes)
 		_, _ = fmt.Fprintf(&line, "  [%d] %s  rect=%.0f,%.0f %.0fx%.0f visible=%s", index, label,
 			item.Rect.X, item.Rect.Y, item.Rect.Width, item.Rect.Height, yesNo(item.Visible))
 		for _, name := range styles {
@@ -197,9 +197,9 @@ func formatGroup(builder *lineBuilder, group measuredGroup, styles []string) {
 			if !ok || value == "" {
 				continue
 			}
-			_, _ = fmt.Fprintf(&line, "  %s=%s", name, sanitizeInline(truncateBytes(value, maxStyleValueBytes)))
+			_, _ = fmt.Fprintf(&line, "  %s=%s", name, truncateBytes(sanitizeInline(value), maxStyleValueBytes))
 		}
-		if text := sanitizeInline(truncateBytes(item.Text, maxElementTextBytes)); text != "" {
+		if text := truncateBytes(sanitizeInline(item.Text), maxElementTextBytes); text != "" {
 			_, _ = fmt.Fprintf(&line, "  text=%q", text)
 		}
 		builder.add(line.String())
@@ -295,9 +295,9 @@ func axSkipped(node *axNode) bool {
 func formatAXNode(node *axNode, depth int) string {
 	var line strings.Builder
 	line.WriteString(strings.Repeat("  ", depth))
-	line.WriteString(sanitizeInline(truncateBytes(axText(node.Role), maxAXNameBytes)))
+	line.WriteString(truncateBytes(sanitizeInline(axText(node.Role)), maxAXNameBytes))
 	if name := axText(node.Name); name != "" {
-		_, _ = fmt.Fprintf(&line, " name=%q", sanitizeInline(truncateBytes(name, maxAXNameBytes)))
+		_, _ = fmt.Fprintf(&line, " name=%q", truncateBytes(sanitizeInline(name), maxAXNameBytes))
 	}
 	properties := map[string]string{}
 	for _, property := range node.Properties {
@@ -308,7 +308,7 @@ func formatAXNode(node *axNode, depth int) string {
 		if !ok || value == "" || value == "false" {
 			continue
 		}
-		_, _ = fmt.Fprintf(&line, " %s=%s", name, sanitizeInline(truncateBytes(value, 40)))
+		_, _ = fmt.Fprintf(&line, " %s=%s", name, truncateBytes(sanitizeInline(value), 40))
 	}
 	return line.String()
 }
