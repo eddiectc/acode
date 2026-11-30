@@ -1,0 +1,303 @@
+package render
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"io"
+	"sync"
+)
+
+const (
+	// maxDiscoveryBytes caps the /json/version response used to resolve a
+	// browser WebSocket endpoint.
+	maxDiscoveryBytes = 64 << 10
+)
+
+// rpcError is a CDP command error.
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// rpcMessage is one CDP message in either direction.
+type rpcMessage struct {
+	ID        int64          `json:"id,omitempty"`
+	Method    string         `json:"method,omitempty"`
+	Params    jsontext.Value `json:"params,omitempty"`
+	Result    jsontext.Value `json:"result,omitempty"`
+	Error     *rpcError      `json:"error,omitempty"`
+	SessionID string         `json:"sessionId,omitempty"`
+}
+
+// cdpEvent is one protocol event.
+type cdpEvent struct {
+	Method  string
+	Session string
+	Params  jsontext.Value
+}
+
+// cdpReply is one command response.
+type cdpReply struct {
+	result jsontext.Value
+	err    error
+}
+
+// cdpClient is a browser-level CDP connection with one attached page target.
+// It is not safe for concurrent calls; the tool serializes use.
+type cdpClient struct {
+	ws *wsConn
+
+	mu      sync.Mutex
+	nextID  int64
+	pending map[int64]chan cdpReply
+	subs    map[*cdpSub]struct{}
+	closed  error
+	done    chan struct{}
+
+	targetID    string
+	sessionID   string
+	mainFrameID string
+	pageReady   bool
+	// nextSession is a session the engine attached to our page target after a
+	// navigation. Some engines re-attach instead of reusing the session, so the
+	// client adopts it before the next command rather than staying bound to a
+	// session that no longer receives events.
+	nextSession string
+	// lifecycle reports whether the engine accepted lifecycle events. When it
+	// did, only a main-frame lifecycle load completes a navigation, because
+	// loadEventFired carries no frame.
+	lifecycle bool
+}
+
+// cdpSub is one event subscription. Delivery never blocks the read loop: a
+// full buffer drops the event, which is safe because every waiter also has a
+// deadline and only needs the first matching transition.
+type cdpSub struct {
+	match func(method, session string) bool
+	ch    chan cdpEvent
+}
+
+// newCDPClient connects to the browser endpoint and starts its reader.
+func newCDPClient(ctx context.Context, ws *wsConn) *cdpClient {
+	c := &cdpClient{
+		ws:      ws,
+		pending: make(map[int64]chan cdpReply),
+		subs:    make(map[*cdpSub]struct{}),
+		done:    make(chan struct{}),
+	}
+	go c.readLoop()
+	return c
+}
+
+// readLoop dispatches responses and events until the connection fails.
+func (c *cdpClient) readLoop() {
+	for {
+		data, err := c.ws.readMessage()
+		if err != nil {
+			c.fail(err)
+			return
+		}
+		var message rpcMessage
+		if err := jsonv2.Unmarshal(data, &message); err != nil {
+			c.fail(fmt.Errorf("decode CDP message: %w", err))
+			return
+		}
+		if message.ID != 0 {
+			c.mu.Lock()
+			reply := c.pending[message.ID]
+			delete(c.pending, message.ID)
+			c.mu.Unlock()
+			if reply == nil {
+				continue
+			}
+			if message.Error != nil {
+				reply <- cdpReply{err: &cdpCommandError{code: message.Error.Code, message: message.Error.Message}}
+			} else {
+				reply <- cdpReply{result: message.Result}
+			}
+			continue
+		}
+		if message.Method == "" {
+			continue
+		}
+		if message.Method == "Target.attachedToTarget" {
+			c.noteAttachedSession(message.Params)
+		}
+		event := cdpEvent{Method: message.Method, Session: message.SessionID, Params: message.Params}
+		c.mu.Lock()
+		for sub := range c.subs {
+			if sub.match != nil && !sub.match(event.Method, event.Session) {
+				continue
+			}
+			select {
+			case sub.ch <- event:
+			default:
+			}
+		}
+		c.mu.Unlock()
+	}
+}
+
+// noteAttachedSession records a session the engine attached to the page target.
+// It runs on the read loop, so it never issues a command.
+func (c *cdpClient) noteAttachedSession(params jsontext.Value) {
+	var payload struct {
+		SessionID  string `json:"sessionId"`
+		TargetInfo struct {
+			TargetID string `json:"targetId"`
+		} `json:"targetInfo"`
+	}
+	if err := jsonv2.Unmarshal(params, &payload); err != nil {
+		return
+	}
+	if payload.SessionID == "" || payload.TargetInfo.TargetID != c.targetID {
+		return
+	}
+	c.mu.Lock()
+	if payload.SessionID != c.sessionID {
+		c.nextSession = payload.SessionID
+	}
+	c.mu.Unlock()
+}
+
+// adoptSession switches to a session the engine re-attached to the page target
+// and re-enables the domains the tool needs on it.
+func (c *cdpClient) adoptSession(ctx context.Context) error {
+	c.mu.Lock()
+	next := c.nextSession
+	c.nextSession = ""
+	c.mu.Unlock()
+	if next == "" || next == c.sessionID {
+		return nil
+	}
+	c.sessionID = next
+	if _, err := c.call(ctx, "Page.enable", nil, c.sessionID); err != nil {
+		return err
+	}
+	_, lifecycleErr := c.call(ctx, "Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}, c.sessionID)
+	c.lifecycle = lifecycleErr == nil
+	_, _ = c.call(ctx, "Accessibility.enable", nil, c.sessionID)
+	return nil
+}
+
+// cdpCommandError is a command error returned by the browser.
+type cdpCommandError struct {
+	code    int
+	message string
+}
+
+func (e *cdpCommandError) Error() string {
+	return fmt.Sprintf("CDP error %d: %s", e.code, e.message)
+}
+
+// fail records the first connection failure, wakes every waiter, and closes
+// the socket.
+func (c *cdpClient) fail(err error) {
+	if err == nil {
+		err = io.ErrUnexpectedEOF
+	}
+	c.mu.Lock()
+	if c.closed != nil {
+		c.mu.Unlock()
+		return
+	}
+	c.closed = err
+	for id, reply := range c.pending {
+		delete(c.pending, id)
+		reply <- cdpReply{err: err}
+	}
+	close(c.done)
+	c.mu.Unlock()
+	_ = c.ws.Close()
+}
+
+// Close closes the connection, failing pending commands.
+func (c *cdpClient) Close() {
+	c.fail(io.ErrClosedPipe)
+}
+
+// call sends one command and waits for its response. On context expiry the
+// whole connection is closed, because a late response can no longer be
+// correlated with a caller.
+func (c *cdpClient) call(ctx context.Context, method string, params any, session string) (jsontext.Value, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	request := struct {
+		ID        int64  `json:"id"`
+		Method    string `json:"method"`
+		Params    any    `json:"params,omitempty"`
+		SessionID string `json:"sessionId,omitempty"`
+	}{Method: method, Params: params, SessionID: session}
+
+	c.mu.Lock()
+	if c.closed != nil {
+		err := c.closed
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.nextID++
+	request.ID = c.nextID
+	reply := make(chan cdpReply, 1)
+	c.pending[request.ID] = reply
+	c.mu.Unlock()
+
+	data, err := jsonv2.Marshal(request)
+	if err != nil {
+		c.removePending(request.ID)
+		return nil, fmt.Errorf("encode %s: %w", method, err)
+	}
+	if err := c.ws.writeText(data); err != nil {
+		c.removePending(request.ID)
+		c.fail(err)
+		return nil, err
+	}
+
+	select {
+	case r := <-reply:
+		return r.result, r.err
+	case <-c.done:
+		c.mu.Lock()
+		err := c.closed
+		c.mu.Unlock()
+		if err == nil {
+			err = io.ErrClosedPipe
+		}
+		return nil, err
+	case <-ctx.Done():
+		c.fail(ctx.Err())
+		return nil, ctx.Err()
+	}
+}
+
+// removePending forgets one unanswered command.
+func (c *cdpClient) removePending(id int64) {
+	c.mu.Lock()
+	delete(c.pending, id)
+	c.mu.Unlock()
+}
+
+// subscribe registers an event filter. The returned function removes it.
+func (c *cdpClient) subscribe(match func(method, session string) bool) (*cdpSub, func()) {
+	sub := &cdpSub{match: match, ch: make(chan cdpEvent, 256)}
+	c.mu.Lock()
+	c.subs[sub] = struct{}{}
+	c.mu.Unlock()
+	return sub, func() {
+		c.mu.Lock()
+		delete(c.subs, sub)
+		c.mu.Unlock()
+	}
+}
+
+// connectionError returns the first connection failure.
+func (c *cdpClient) connectionError() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed != nil {
+		return c.closed
+	}
+	return io.ErrClosedPipe
+}

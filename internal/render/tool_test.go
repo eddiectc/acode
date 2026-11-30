@@ -1,0 +1,698 @@
+package render
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/eddiectc/aharness/tools"
+)
+
+const (
+	fakePageURL = "http://127.0.0.1:8080/"
+	fakeNextURL = "http://127.0.0.1:8080/next"
+)
+
+// fakeNormalizer stands in for the registry image path.
+func fakeNormalizer(_ string, src []byte) (tools.Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(src))
+	if err != nil {
+		return tools.Image{}, err
+	}
+	sum := sha256.Sum256(src)
+	return tools.Image{
+		MediaType: "image/png",
+		Data:      src,
+		Width:     cfg.Width,
+		Height:    cfg.Height,
+		SHA256:    hex.EncodeToString(sum[:]),
+	}, nil
+}
+
+// newToolFor starts one tool against the fake browser.
+func newToolFor(t *testing.T, f *fakeCDP, timeout time.Duration) *Tool {
+	t.Helper()
+	tool, err := New(Config{
+		URL:            f.endpoint(),
+		Timeout:        timeout,
+		AllowedOrigins: []string{"http://127.0.0.1:8080"},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	tool.idle = 0
+	tool.SetImageNormalizer(fakeNormalizer)
+	return tool
+}
+
+// callTool executes one raw argument document.
+func callTool(t *testing.T, tool *Tool, raw string) tools.Result {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return tool.Run(ctx, tools.Call{}, jsontext.Value(raw))
+}
+
+// measurement builds the scripted measurement JSON.
+func measurement(groups ...map[string]any) string {
+	encoded, err := jsonv2.Marshal(map[string]any{
+		"title":    "Fake page",
+		"url":      fakePageURL,
+		"ready":    "complete",
+		"viewport": map[string]any{"w": 1440, "h": 900},
+		"document": map[string]any{"w": 1440, "h": 2000},
+		"groups":   groups,
+		"errors":   []any{},
+	})
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded)
+}
+
+func TestSnapshotFormatsMeasurement(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement(map[string]any{
+			"selector": ".card",
+			"count":    2,
+			"items": []any{map[string]any{
+				"label":   "div#a.card",
+				"rect":    map[string]any{"x": 1.4, "y": 2.6, "w": 30, "h": 40},
+				"visible": true,
+				"styles":  map[string]any{"display": "flex"},
+				"text":    "one",
+			}},
+		})
+		s.ax = []axNode{
+			{NodeID: "1", Role: axValue{Type: "role", Value: "RootWebArea"}, ChildIDs: []string{"2"}},
+			{NodeID: "2", Role: axValue{Type: "role", Value: "heading"}, Name: axValue{Type: "computedString", Value: "Title"}, Properties: []axProperty{{Name: "level", Value: axValue{Type: "integer", Value: float64(1)}}}},
+		}
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"measure the card",
+		"url":"`+fakePageURL+`",
+		"selectors":[".card"],
+		"styles":["display"],
+		"ax":true
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	for _, want := range []string{
+		"url: " + fakePageURL,
+		"title: Fake page",
+		"viewport: 1440x900",
+		"document: 1440x2000",
+		`selector ".card": 2 matches (showing 1)`,
+		"[0] div#a.card  rect=1,3 30x40 visible=yes  display=flex  text=\"one\"",
+		`heading name="Title" level=1`,
+	} {
+		if !strings.Contains(result.Output, want) {
+			t.Errorf("output missing %q:\n%s", want, result.Output)
+		}
+	}
+	var details struct {
+		FinalURL string `json:"final_url"`
+		Mode     string `json:"mode"`
+	}
+	if err := jsonv2.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("details: %v", err)
+	}
+	if details.FinalURL != fakePageURL || details.Mode != "snapshot" {
+		t.Errorf("details = %+v", details)
+	}
+	if f.count("Emulation.setDeviceMetricsOverride") != 1 || f.count("Emulation.setEmulatedMedia") != 1 {
+		t.Errorf("viewport and media were not applied")
+	}
+}
+
+func TestFinalURLIsCapped(t *testing.T) {
+	// location.href is page-controlled, so a script can make it arbitrarily
+	// long. Both the caption line and details.final_url carry a capped copy.
+	longURL := fakePageURL + "?" + strings.Repeat("a", maxURLBytes+512)
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = longURL
+		s.ignoreNavigateURL = true
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	var details struct {
+		FinalURL string `json:"final_url"`
+	}
+	if err := jsonv2.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("details: %v", err)
+	}
+	if len(details.FinalURL) > maxURLBytes {
+		t.Errorf("details.final_url is %d bytes, limit %d", len(details.FinalURL), maxURLBytes)
+	}
+	for _, line := range strings.Split(result.Output, "\n") {
+		if strings.HasPrefix(line, "url: ") && len(line) > len("url: ")+maxURLBytes {
+			t.Errorf("caption URL line is %d bytes, limit %d", len(line)-len("url: "), maxURLBytes)
+		}
+	}
+}
+
+func TestClickWaitsForTheNewDocument(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.navigateOnClick = fakeNextURL
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"follow the link",
+		"url":"`+fakePageURL+`",
+		"actions":[{"type":"click","selector":"#next"}],
+		"selectors":["#out"]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Output, "url: "+fakeNextURL) {
+		t.Errorf("final_url did not follow the click:\n%s", result.Output)
+	}
+
+	// Ordering is measured from the click itself, not from the initial load: a
+	// test keyed on Page.navigate would pass even with the click wait removed.
+	commands := f.recorded()
+	clickIndex, measureIndex := -1, -1
+	for index, command := range commands {
+		switch {
+		case command.Method == "Input.dispatchMouseEvent" && bytes.Contains(command.Params, []byte(`"mouseReleased"`)):
+			clickIndex = index
+		case command.Method == "Runtime.evaluate" && bytes.Contains(command.Params, []byte("web_render:measure")):
+			measureIndex = index
+		}
+	}
+	if clickIndex < 0 {
+		t.Fatal("no click was dispatched")
+	}
+	if measureIndex < 0 {
+		t.Fatal("no measurement ran")
+	}
+	if measureIndex < clickIndex {
+		t.Errorf("measurement at %d ran before the click at %d", measureIndex, clickIndex)
+	}
+	if got := f.documentURL(); got != fakeNextURL {
+		t.Errorf("document = %q, want the clicked target", got)
+	}
+}
+
+func TestClickNavigationWithoutALoadEventIsStillAwaited(t *testing.T) {
+	// A handler can move the document without the engine reporting a load
+	// start inside the settle window. The URL comparison must still await the
+	// new document: with no load event arriving, the call reaches its deadline
+	// instead of measuring a page that is still navigating.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.navigateOnClick = fakeNextURL
+		s.silentClickNavigation = true
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 900*time.Millisecond)
+	result := callTool(t, tool, `{
+		"intent":"click",
+		"url":"`+fakePageURL+`",
+		"actions":[{"type":"click","selector":"#next"}]
+	}`)
+	if result.Code != tools.CodeTimeout || !result.TimedOut {
+		t.Fatalf("result = %+v, want a timeout awaiting the moved document", result)
+	}
+	if got := f.documentURL(); got != fakeNextURL {
+		t.Fatalf("document = %q, want the silently moved target", got)
+	}
+	if got := f.count("Page.navigate"); got != 1 {
+		t.Errorf("Page.navigate calls = %d, want only the initial load", got)
+	}
+	// The capture must not run while the moved document is unloaded. Without
+	// the location comparison the tool returns to measure immediately.
+	commands := f.recorded()
+	clickIndex := -1
+	for index, command := range commands {
+		if command.Method == "Input.dispatchMouseEvent" && bytes.Contains(command.Params, []byte(`"mouseReleased"`)) {
+			clickIndex = index
+		}
+	}
+	if clickIndex < 0 {
+		t.Fatal("no click was dispatched")
+	}
+	for _, command := range commands[clickIndex:] {
+		if command.Method == "Runtime.evaluate" && bytes.Contains(command.Params, []byte("web_render:measure")) {
+			t.Fatal("measurement ran before the moved document loaded")
+		}
+	}
+}
+
+func TestClickNavigationOnAReattachedSessionIsAwaited(t *testing.T) {
+	// An engine may attach a fresh CDP session to the page after a navigation
+	// and deliver the new document's load there. The wait must follow the
+	// target, not the session the click started on.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.navigateOnClick = fakeNextURL
+		s.rotateSessionOnClick = true
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"follow the link",
+		"url":"`+fakePageURL+`",
+		"actions":[{"type":"click","selector":"#next"}],
+		"selectors":["#out"]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Output, "url: "+fakeNextURL) {
+		t.Errorf("the re-attached document was not observed:\n%s", result.Output)
+	}
+	// The tool re-enables the domains it needs on the adopted session.
+	commands := f.recorded()
+	enabled := false
+	for _, command := range commands {
+		if command.Method == "Page.enable" && command.Session == "session-2" {
+			enabled = true
+		}
+	}
+	if !enabled {
+		t.Errorf("Page.enable was not sent to the adopted session: %+v", commands)
+	}
+}
+
+func TestPopupOnAnUnlistedOriginIsNotNamed(t *testing.T) {
+	f := newFakeCDP(t)
+	popup := targetInfo{TargetID: "popup-2", Type: "page", URL: "http://127.0.0.1:9999/popup", OpenerID: "target-1"}
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.popupOnClick = &popup
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"open a popup",
+		"url":"`+fakePageURL+`",
+		"actions":[{"type":"click","selector":"#pop"}]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if strings.Contains(result.Output, "127.0.0.1:9999") || strings.Contains(string(result.Details), "127.0.0.1:9999") {
+		t.Fatalf("an unlisted popup URL was reported:\n%s\n%s", result.Output, result.Details)
+	}
+	if !strings.Contains(result.Output, "outside web_allowed_origins") {
+		t.Errorf("popup denial not reported:\n%s", result.Output)
+	}
+	var details struct {
+		PopupOpened bool   `json:"popup_opened"`
+		PopupDenied bool   `json:"popup_denied"`
+		PopupURL    string `json:"popup_url"`
+	}
+	if err := jsonv2.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("details: %v", err)
+	}
+	if !details.PopupOpened || !details.PopupDenied || details.PopupURL != "" {
+		t.Errorf("details = %+v", details)
+	}
+}
+
+func TestDocumentThatLeavesTheAllowlistDuringMeasurementIsDenied(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.navigateOnMeasure = "http://127.0.0.1:9999/"
+		s.measure = measurement(map[string]any{
+			"selector": ".card",
+			"count":    1,
+			"items":    []any{map[string]any{"label": "div#a", "rect": map[string]any{"x": 0, "y": 0, "w": 1, "h": 1}}},
+		})
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"measure","url":"`+fakePageURL+`","selectors":[".card"]}`)
+	if result.Code != tools.CodePermissionDenied {
+		t.Fatalf("code = %s, want permission_denied (%s)", result.Code, result.Error)
+	}
+	if result.Output != "" {
+		t.Errorf("a denied measurement returned text: %q", result.Output)
+	}
+}
+
+func TestNonHTTPSDocumentIsATransportFailure(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = "about:blank"
+		s.ignoreNavigateURL = true
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"measure","actions":[{"type":"navigate","url":"`+fakePageURL+`"}],"selectors":[".card"]}`)
+	// The fake answers the navigate but reports about:blank as the document.
+	if result.Code != tools.CodeFetchFailed {
+		t.Fatalf("code = %s, want fetch_failed (%s)", result.Code, result.Error)
+	}
+	if strings.Contains(result.Error, "web_allowed_origins") {
+		t.Errorf("a non-http document was reported as a policy denial: %q", result.Error)
+	}
+}
+
+func TestPopupIsReportedAndClosed(t *testing.T) {
+	f := newFakeCDP(t)
+	popup := targetInfo{TargetID: "popup-1", Type: "page", URL: "http://127.0.0.1:8080/popup", OpenerID: "target-1"}
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.popupOnClick = &popup
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"open the popup",
+		"url":"`+fakePageURL+`",
+		"actions":[{"type":"click","selector":"#pop"}]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Output, "popup: http://127.0.0.1:8080/popup (opened, not followed)") {
+		t.Errorf("popup was not reported:\n%s", result.Output)
+	}
+	if got := f.count("Target.attachToTarget"); got != 1 {
+		t.Errorf("attachToTarget calls = %d, want 1 (the popup must not be attached)", got)
+	}
+	if got := f.count("Target.closeTarget"); got != 1 {
+		t.Errorf("closeTarget calls = %d, want 1", got)
+	}
+	if !strings.Contains(result.Output, "url: "+fakePageURL) {
+		t.Errorf("popup replaced the document:\n%s", result.Output)
+	}
+}
+
+func TestOriginIsDeniedBeforeConnecting(t *testing.T) {
+	f := newFakeCDP(t)
+	tool := newToolFor(t, f, 5*time.Second)
+	for name, raw := range map[string]string{
+		"top-level url":   `{"intent":"x","url":"http://127.0.0.1:9999/"}`,
+		"navigate action": `{"intent":"x","actions":[{"type":"navigate","url":"http://127.0.0.1:9999/"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := callTool(t, tool, raw)
+			if result.Code != tools.CodePermissionDenied {
+				t.Fatalf("code = %s, want permission_denied (%s)", result.Code, result.Error)
+			}
+		})
+	}
+	if got := len(f.recorded()); got != 0 {
+		t.Errorf("commands = %d, want 0 (denial happens before the sidecar is contacted)", got)
+	}
+}
+
+func TestClickedNavigationOutsideTheAllowlistIsDenied(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.navigateOnClick = "http://127.0.0.1:9999/"
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"escape",
+		"url":"`+fakePageURL+`",
+		"actions":[{"type":"click","selector":"#next"}]
+	}`)
+	if result.Code != tools.CodePermissionDenied {
+		t.Fatalf("code = %s, want permission_denied (%s)", result.Code, result.Error)
+	}
+	if f.count("Runtime.evaluate") > 0 {
+		for _, command := range f.recorded() {
+			if command.Method == "Runtime.evaluate" && bytes.Contains(command.Params, []byte("web_render:measure")) {
+				t.Errorf("a denied document was measured")
+			}
+		}
+	}
+}
+
+func TestUnavailableWithoutAnEndpoint(t *testing.T) {
+	tool, err := New(Config{AllowedOrigins: []string{fakePageURL}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+	if result.Code != tools.CodeUnavailable {
+		t.Fatalf("code = %s, want unavailable", result.Code)
+	}
+	if !strings.Contains(result.Error, "web_render_url") {
+		t.Errorf("error does not name the config key: %q", result.Error)
+	}
+}
+
+func TestInvalidArguments(t *testing.T) {
+	f := newFakeCDP(t)
+	tool := newToolFor(t, f, 5*time.Second)
+	longSelectors := `[` + strings.TrimSuffix(strings.Repeat(`"a",`, 33), ",") + `]`
+	cases := map[string]string{
+		"missing intent":           `{}`,
+		"missing url":              `{"intent":"x"}`,
+		"non-http url":             `{"intent":"x","url":"ftp://example.com/"}`,
+		"userinfo url":             `{"intent":"x","url":"http://u:p@example.com/"}`,
+		"bad mode":                 `{"intent":"x","url":"http://example.com/","mode":"video"}`,
+		"small viewport":           `{"intent":"x","url":"http://example.com/","viewport":{"width":100}}`,
+		"too many selectors":       `{"intent":"x","url":"http://example.com/","selectors":` + longSelectors + `}`,
+		"unknown action":           `{"intent":"x","url":"http://example.com/","actions":[{"type":"eval"}]}`,
+		"screenshot-only field":    `{"intent":"x","url":"http://example.com/","mode":"screenshot","selectors":["a"]}`,
+		"snapshot with full_page":  `{"intent":"x","url":"http://example.com/","full_page":true}`,
+		"styles without selectors": `{"intent":"x","url":"http://example.com/","styles":["color"]}`,
+		"navigate with selector":   `{"intent":"x","url":"http://example.com/","actions":[{"type":"navigate","url":"http://example.com/","selector":"a"}]}`,
+		"scroll with both":         `{"intent":"x","url":"http://example.com/","actions":[{"type":"scroll","selector":"a","dy":10}]}`,
+		"unknown member":           `{"intent":"x","url":"http://example.com/","script":"alert(1)"}`,
+		"click with text":          `{"intent":"x","url":"http://example.com/","actions":[{"type":"click","selector":"a","text":"x"}]}`,
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			result := callTool(t, tool, raw)
+			if result.Code != tools.CodeInvalidArgs {
+				t.Fatalf("code = %s, want invalid_args (%s)", result.Code, result.Error)
+			}
+		})
+	}
+	if got := len(f.recorded()); got != 0 {
+		t.Errorf("commands = %d, want 0", got)
+	}
+}
+
+func TestNavigateFirstActionNeedsNoURL(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = "about:blank"
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","actions":[{"type":"navigate","url":"`+fakePageURL+`"}]}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Output, "url: "+fakePageURL) {
+		t.Errorf("navigate action did not load the page:\n%s", result.Output)
+	}
+}
+
+func TestWaitForSelector(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.wait = true
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","wait_for":"#ready"}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if f.count("Runtime.evaluate") == 0 {
+		t.Errorf("wait_for did not evaluate the selector")
+	}
+}
+
+func TestWaitForSelectorTimesOut(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.wait = false
+	})
+	tool := newToolFor(t, f, 400*time.Millisecond)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","wait_for":"#never"}`)
+	if result.Code != tools.CodeTimeout || !result.TimedOut {
+		t.Fatalf("result = %+v, want timeout", result)
+	}
+}
+
+func TestNavigationTimesOutWithoutLoad(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.silentNavigation = true
+	})
+	tool := newToolFor(t, f, 300*time.Millisecond)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+	if result.Code != tools.CodeTimeout || !result.TimedOut {
+		t.Fatalf("result = %+v, want timeout", result)
+	}
+}
+
+func TestScreenshotReturnsANormalizedImage(t *testing.T) {
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.screenshot = shot.Bytes()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","mode":"screenshot","clip":"#card"}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(result.Images) != 1 || result.Images[0].Width != 3 || result.Images[0].Height != 2 {
+		t.Fatalf("images = %+v", result.Images)
+	}
+	if !strings.Contains(result.Output, "image: 3x2 image/png") || !strings.Contains(result.Output, `mode: screenshot (clip "#card")`) {
+		t.Errorf("caption = %q", result.Output)
+	}
+	foundClip := false
+	for _, command := range f.recorded() {
+		if command.Method == "Page.captureScreenshot" && bytes.Contains(command.Params, []byte(`"clip"`)) {
+			foundClip = true
+		}
+	}
+	if !foundClip {
+		t.Errorf("clip was not sent to the engine")
+	}
+}
+
+func TestScreenshotMapsImageErrors(t *testing.T) {
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.screenshot = shot.Bytes()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	tool.SetImageNormalizer(func(string, []byte) (tools.Image, error) {
+		return tools.Image{}, fmt.Errorf("%w: too big", tools.ErrTooLarge)
+	})
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","mode":"screenshot"}`)
+	if result.Code != tools.CodeTooLarge {
+		t.Fatalf("code = %s, want too_large (%s)", result.Code, result.Error)
+	}
+	tool.SetImageNormalizer(func(string, []byte) (tools.Image, error) {
+		return tools.Image{}, nil
+	})
+	result = callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","mode":"screenshot"}`)
+	if !result.OK || len(result.Images) != 1 {
+		t.Fatalf("empty image result = %+v", result)
+	}
+}
+
+func TestFullPageCaptureUsesContentSize(t *testing.T) {
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.screenshot = shot.Bytes()
+		s.contentWidth = 800
+		s.contentHeight = 1500
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","mode":"screenshot","full_page":true}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	commands := f.recorded()
+	found := false
+	for _, command := range commands {
+		if command.Method != "Page.captureScreenshot" {
+			continue
+		}
+		found = true
+		for _, want := range []string{`"width":800`, `"height":1500`} {
+			if !bytes.Contains(command.Params, []byte(want)) {
+				t.Errorf("capture params missing %s: %s", want, command.Params)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no capture command")
+	}
+}
+
+func TestToolReusesOneConnection(t *testing.T) {
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement() })
+	tool := newToolFor(t, f, 5*time.Second)
+	for i := 0; i < 3; i++ {
+		result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+		if !result.OK {
+			t.Fatalf("call %d: %+v", i, result)
+		}
+	}
+	if got := f.count("Target.createTarget"); got != 1 {
+		t.Errorf("createTarget calls = %d, want 1 (the connection is reused)", got)
+	}
+}
+
+func TestCheckRequest(t *testing.T) {
+	cfg := Config{URL: "http://127.0.0.1:9222", AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	for name, test := range map[string]struct {
+		raw  string
+		want error
+	}{
+		"allowed":             {`{"url":"http://127.0.0.1:8080/x"}`, nil},
+		"denied":              {`{"url":"http://127.0.0.1:9999/"}`, &originDeniedError{}},
+		"navigate denied":     {`{"actions":[{"type":"navigate","url":"http://127.0.0.1:9999/"}]}`, &originDeniedError{}},
+		"malformed leaves it": {`{`, nil},
+		"no target":           {`{"intent":"x"}`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := cfg.CheckRequest(jsontext.Value(test.raw))
+			if test.want == nil {
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			var denied *originDeniedError
+			if !errors.As(err, &denied) {
+				t.Fatalf("err = %v, want origin denied", err)
+			}
+		})
+	}
+	unconfigured := Config{AllowedOrigins: []string{}}
+	if err := unconfigured.CheckRequest(jsontext.Value(`{"url":"http://127.0.0.1:9999/"}`)); err != nil {
+		t.Errorf("unconfigured policy denied: %v", err)
+	}
+}

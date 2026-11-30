@@ -1,0 +1,218 @@
+package render
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// rawServer starts a WebSocket server whose connection is driven by handler.
+func rawServer(t *testing.T, handler func(conn net.Conn, reader *bufio.Reader, request *http.Request)) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			t.Errorf("response writer cannot hijack")
+			return
+		}
+		conn, rw, err := hijacker.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + webSocketGUID))
+		accept := base64.StdEncoding.EncodeToString(sum[:])
+		if r.URL.Path == "/bad-accept" {
+			accept = "wrong"
+		}
+		_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n")
+		handler(conn, rw.Reader, r)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// serverWebSocketURL converts a test server URL to a ws URL.
+func serverWebSocketURL(server *httptest.Server, path string) string {
+	return "ws" + strings.TrimPrefix(server.URL, "http") + path
+}
+
+// writeServerFrame writes one unmasked frame.
+func writeServerFrame(t *testing.T, conn net.Conn, fin bool, opcode byte, payload []byte, masked bool) {
+	t.Helper()
+	first := opcode
+	if fin {
+		first |= 0x80
+	}
+	header := []byte{first}
+	length := len(payload)
+	switch {
+	case length < 126:
+		header = append(header, byte(length))
+	case length <= 0xFFFF:
+		header = append(header, 126, 0, 0)
+		binary.BigEndian.PutUint16(header[len(header)-2:], uint16(length))
+	default:
+		header = append(header, 127, 0, 0, 0, 0, 0, 0, 0, 0)
+		binary.BigEndian.PutUint64(header[len(header)-8:], uint64(length))
+	}
+	if masked {
+		header[1] |= 0x80
+		mask := []byte{1, 2, 3, 4}
+		header = append(header, mask...)
+		encoded := make([]byte, len(payload))
+		for i, b := range payload {
+			encoded[i] = b ^ mask[i%4]
+		}
+		payload = encoded
+	}
+	_, _ = conn.Write(append(header, payload...))
+}
+
+// readServerMessage reads one client message.
+func readServerMessage(t *testing.T, conn net.Conn, reader *bufio.Reader) (byte, []byte) {
+	t.Helper()
+	var first [2]byte
+	if _, err := io.ReadFull(reader, first[:]); err != nil {
+		t.Errorf("read frame: %v", err)
+		return 0, nil
+	}
+	opcode := first[0] & 0x0F
+	length := int(first[1] & 0x7F)
+	switch length {
+	case 126:
+		var ext [2]byte
+		_, _ = io.ReadFull(reader, ext[:])
+		length = int(binary.BigEndian.Uint16(ext[:]))
+	case 127:
+		var ext [8]byte
+		_, _ = io.ReadFull(reader, ext[:])
+		length = int(binary.BigEndian.Uint64(ext[:]))
+	}
+	if first[1]&0x80 == 0 {
+		t.Errorf("client frame was not masked")
+	}
+	var mask [4]byte
+	_, _ = io.ReadFull(reader, mask[:])
+	payload := make([]byte, length)
+	_, _ = io.ReadFull(reader, payload)
+	for i := range payload {
+		payload[i] ^= mask[i%4]
+	}
+	return opcode, payload
+}
+
+func TestWebSocketFragmentedMessage(t *testing.T) {
+	server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
+		writeServerFrame(t, conn, false, opText, []byte(`{"Result":`), false)
+		writeServerFrame(t, conn, true, opContinuation, []byte(`true}`), false)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = ws.Close() }()
+	message, err := ws.readMessage()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(message) != `{"Result":true}` {
+		t.Errorf("message = %q", message)
+	}
+}
+
+func TestWebSocketAnswersPing(t *testing.T) {
+	server := rawServer(t, func(conn net.Conn, reader *bufio.Reader, _ *http.Request) {
+		writeServerFrame(t, conn, true, opPing, []byte("hi"), false)
+		opcode, payload := readServerMessage(t, conn, reader)
+		if opcode != opPong || string(payload) != "hi" {
+			t.Errorf("pong = %#x %q", opcode, payload)
+		}
+		writeServerFrame(t, conn, true, opText, []byte("done"), false)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = ws.Close() }()
+	message, err := ws.readMessage()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(message) != "done" {
+		t.Errorf("message = %q", message)
+	}
+}
+
+func TestWebSocketRefusesAQueryOrFragment(t *testing.T) {
+	server := rawServer(t, func(net.Conn, *bufio.Reader, *http.Request) {})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, path := range []string{"/x?a=1", "/x#f"} {
+		if _, err := dialWebSocket(ctx, serverWebSocketURL(server, path), ""); err == nil {
+			t.Errorf("dialWebSocket(%q) accepted a query or fragment", path)
+		}
+	}
+}
+
+func TestWebSocketRejectsMaskedServerFrame(t *testing.T) {
+	server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
+		writeServerFrame(t, conn, true, opText, []byte(`{}`), true)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = ws.Close() }()
+	if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
+		t.Fatalf("err = %v, want protocol error", err)
+	}
+}
+
+func TestWebSocketRejectsBadAccept(t *testing.T) {
+	server := rawServer(t, func(net.Conn, *bufio.Reader, *http.Request) {})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := dialWebSocket(ctx, serverWebSocketURL(server, "/bad-accept"), ""); !errors.Is(err, errWebSocketProtocol) {
+		t.Fatalf("err = %v, want protocol error", err)
+	}
+}
+
+func TestWebSocketSendsBearerAndHost(t *testing.T) {
+	seen := make(chan string, 1)
+	server := rawServer(t, func(_ net.Conn, _ *bufio.Reader, request *http.Request) {
+		seen <- request.Header.Get("Authorization")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "secret-token")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = ws.Close() }()
+	select {
+	case auth := <-seen:
+		if auth != "Bearer secret-token" {
+			t.Errorf("authorization = %q", auth)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not observe the upgrade")
+	}
+}

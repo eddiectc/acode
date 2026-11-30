@@ -1,0 +1,78 @@
+package render
+
+import (
+	"encoding/json/jsontext"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// FuzzParseArgs drives the model-supplied trust boundary: every byte the model
+// can put in web_render arguments must either be rejected or produce a
+// prepared call with bounded fields.
+func FuzzParseArgs(f *testing.F) {
+	seeds := []string{
+		`{}`,
+		`{"intent":"x","url":"http://127.0.0.1:8888/"}`,
+		`{"intent":"x","url":"http://127.0.0.1:8888/","selectors":[".a"],"styles":["color"],"ax":true}`,
+		`{"intent":"x","actions":[{"type":"navigate","url":"http://example.com/"}]}`,
+		`{"intent":"x","url":"http://example.com/","actions":[{"type":"click","selector":"#a"}]}`,
+		`{"intent":"x","url":"http://example.com/","mode":"screenshot","full_page":true}`,
+		`{"intent":"` + strings.Repeat("a", 300) + `","url":"http://example.com/"}`,
+		`{"intent":"x","url":"http://example.com/","viewport":{"width":3840,"height":320}}`,
+		`{"intent":"x","url":"javascript:alert(1)"}`,
+		`{"intent":"x","url":"http://example.com/","selectors":["\u2028\"]"]}`,
+	}
+	for _, seed := range seeds {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 64<<10 {
+			return
+		}
+		prepared, err := parseArgs(jsontext.Value(data))
+		if err != nil {
+			return
+		}
+		if prepared.intent == "" || !utf8.ValidString(prepared.intent) {
+			t.Fatalf("accepted an empty or invalid intent")
+		}
+		if len(prepared.intent) > 200 {
+			t.Fatalf("accepted intent of %d bytes", len(prepared.intent))
+		}
+		if prepared.mode != ModeSnapshot && prepared.mode != ModeScreenshot {
+			t.Fatalf("accepted mode %q", prepared.mode)
+		}
+		if prepared.viewport.Width < minViewportEdge || prepared.viewport.Width > maxViewportEdge ||
+			prepared.viewport.Height < minViewportEdge || prepared.viewport.Height > maxViewportEdge {
+			t.Fatalf("accepted viewport %+v", prepared.viewport)
+		}
+		if len(prepared.selectors) > maxSelectors || len(prepared.styles) > maxStyles || len(prepared.actions) > maxActions {
+			t.Fatalf("accepted an oversized list")
+		}
+		if len(prepared.url) > maxURLBytes {
+			t.Fatalf("accepted url of %d bytes", len(prepared.url))
+		}
+		if prepared.url != "" && !strings.HasPrefix(prepared.url, "http://") && !strings.HasPrefix(prepared.url, "https://") {
+			t.Fatalf("accepted url %q", prepared.url)
+		}
+		for _, selector := range prepared.selectors {
+			if len(selector) > maxSelectorLen {
+				t.Fatalf("accepted selector of %d bytes", len(selector))
+			}
+		}
+		for _, style := range prepared.styles {
+			if len(style) > maxStyleNameLen {
+				t.Fatalf("accepted style name of %d bytes", len(style))
+			}
+		}
+		for _, action := range prepared.actions {
+			if action.Text != nil && len(*action.Text) > maxTextBytes {
+				t.Fatalf("accepted action text of %d bytes", len(*action.Text))
+			}
+			if len(action.URL) > maxURLBytes || len(action.Selector) > maxSelectorLen {
+				t.Fatalf("accepted an oversized action field")
+			}
+		}
+	})
+}
