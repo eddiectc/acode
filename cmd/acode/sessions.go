@@ -102,26 +102,23 @@ func (h *tuiHost) rebuildModelsLocked() {
 // or effort needs it, then apply the resume/fork defaults and the task rules.
 // It returns the exit code the same failure would produce at startup and the
 // failure itself; the caller decides whether to print or surface it.
-func tuiSessionPolicy(ctx context.Context, cfg *config, id string, warn func(string)) (model.CatalogSource, int, error) {
+func tuiSessionPolicy(ctx context.Context, cfg *config, id string, warn func(string)) (model.CatalogSource, bool, int, error) {
 	snapshot, err := engine.Inspect(ctx, cfg.StateDir, id)
 	if err != nil {
-		return nil, engineExitCode(err), err
+		return nil, false, engineExitCode(err), err
 	}
 	state := snapshot.State
-	if len(state.CustomTools) > 0 {
-		return nil, exitConfig, fmt.Errorf("session %s records caller-defined tools; the TUI cannot provide their implementations", id)
-	}
 	source, err := sessionCatalogSource(*cfg)
 	if err != nil {
-		return nil, exitConfig, err
+		return nil, false, exitConfig, err
 	}
 	if err := applySessionDefaults(ctx, cfg, state, source, warn); err != nil {
-		return nil, catalogExitCode(err), err
+		return nil, false, catalogExitCode(err), err
 	}
 	if err := validateSessionRules(cfg, state); err != nil {
-		return nil, exitConfig, err
+		return nil, false, exitConfig, err
 	}
-	return source, 0, nil
+	return source, recordsWebRender(state.CustomTools), 0, nil
 }
 
 // sessionSnapshotLocked installs a freshly opened engine host as the active
@@ -226,7 +223,7 @@ func (h *tuiHost) NewSession(opts tui.RunOptions) (tui.SessionSnapshot, error) {
 	cfg.PromptVersion = agent.PromptVersion
 	cfg.ToolsetVersion = tools.Version
 	cfg.Agent = ""
-	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeNew, "", instructions, h.agents))
+	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeNew, "", instructions, h.agents, false))
 	if err != nil {
 		h.next, h.info = previousNext, previousInfo
 		return tui.SessionSnapshot{}, err
@@ -272,10 +269,11 @@ func (h *tuiHost) ResumeSession(id string) (tui.SessionSnapshot, error) {
 	cfg.workspaceSet = true
 	var warnings []string
 	warn := func(text string) { warnings = append(warnings, text) }
-	if _, _, err := tuiSessionPolicy(context.Background(), &cfg, canonical, warn); err != nil {
+	_, recordedCustom, _, err := tuiSessionPolicy(context.Background(), &cfg, canonical, warn)
+	if err != nil {
 		return tui.SessionSnapshot{}, err
 	}
-	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeResume, canonical, "", h.agents))
+	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeResume, canonical, "", h.agents, recordedCustom))
 	if err != nil {
 		return tui.SessionSnapshot{}, err
 	}

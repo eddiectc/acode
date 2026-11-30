@@ -14,7 +14,8 @@ host composition, modes, and exit codes are in
 [docs/architecture.md](docs/architecture.md); the flag/env/config layers are in
 [docs/configuration.md](docs/configuration.md); the TUI and protocol are in
 [docs/tui.md](docs/tui.md) and [docs/commands.md](docs/commands.md); caps live
-in [docs/limits.md](docs/limits.md); the testing strategy is in
+in [docs/limits.md](docs/limits.md); the host tool is in
+[docs/web-render.md](docs/web-render.md); the testing strategy is in
 [docs/testing-strategy.md](docs/testing-strategy.md); the execution boundary and
 the container image are in [docs/isolation.md](docs/isolation.md) and
 [docs/container.md](docs/container.md); the branch, commit, and release process
@@ -33,7 +34,11 @@ Non-negotiables:
   application framework, a theme system, another markdown/chart library, a CLI
   framework, or a UUID/JSON Schema/retry library.
 - `cmd/acode` is wiring and I/O only. `internal/tui` is display-only. Do not
-  implement a loop, projection, tool, provider adapter, or session schema here.
+  implement a loop, projection, built-in tool, provider adapter, or session
+  schema here. A host-owned tool registered through `engine.Spec.CustomTools`
+  is the one exception: it belongs here when it needs an operator endpoint or
+  per-call approval, and its schema is a recorded session contract
+  ([web-render.md](docs/web-render.md)).
 - Never work around aharness. The SDK is owned by the same author and open to
   suggestions, so a missing capability, wrong contract, or awkward API is fixed
   there, not here. Propose the change upstream; do not add app-side shims,
@@ -58,7 +63,8 @@ Non-negotiables:
   ([review.md](docs/review.md)).
 - TUI tests use the fake host and Bubble Tea fake input/output; integration
   tests use fake provider/catalog/search servers and `t.TempDir`. No real
-  network or `time.Sleep`-based waiting.
+  network or `time.Sleep`-based waiting. A test that needs an operator-provided
+  service MUST skip unless an environment variable names it.
 
 Prose follows [docs/writing-standard.md](docs/writing-standard.md). Where prose
 disagrees with the code or its tests, the code wins, and the doc is fixed or

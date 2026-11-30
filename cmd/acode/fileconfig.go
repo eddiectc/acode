@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/eddiectc/acode/internal/render"
 	"github.com/eddiectc/acode/internal/tui"
 	"github.com/eddiectc/aharness/agent"
 	"github.com/eddiectc/aharness/tools"
@@ -43,6 +44,9 @@ type fileConfig struct {
 	WebFetchURL       *string                      `json:"web_fetch_url,omitzero"`
 	WebFetchKey       *string                      `json:"web_fetch_key,omitzero"`
 	WebAllowedOrigins *[]string                    `json:"web_allowed_origins,omitzero"`
+	WebRenderURL      *string                      `json:"web_render_url,omitzero"`
+	WebRenderKey      *string                      `json:"web_render_key,omitzero"`
+	WebRenderTimeout  *configDuration              `json:"web_render_timeout,omitzero"`
 	ThinkingEffort    *string                      `json:"thinking_effort,omitzero"`
 	MaxTurns          *int                         `json:"max_turns,omitzero"`
 	MaxTotalTokens    *int                         `json:"max_total_tokens,omitzero"`
@@ -236,6 +240,22 @@ func (c fileConfig) validate(path string) error {
 		value := time.Duration(*c.WebTimeout)
 		if value <= 0 || value > tools.WebTimeoutMax {
 			return fail("web_timeout must be positive and at most %s, got %s", tools.WebTimeoutMax, value)
+		}
+	}
+	if c.WebRenderURL != nil && *c.WebRenderURL != "" {
+		if _, err := render.ValidateEndpointURL(*c.WebRenderURL); err != nil {
+			return fail("web_render_url: %v", err)
+		}
+	}
+	if c.WebRenderKey != nil {
+		if err := render.ValidateKey(*c.WebRenderKey); err != nil {
+			return fail("web_render_key: %v", err)
+		}
+	}
+	if c.WebRenderTimeout != nil {
+		value := time.Duration(*c.WebRenderTimeout)
+		if value <= 0 || value > render.MaxTimeout {
+			return fail("web_render_timeout must be positive and at most %s, got %s", render.MaxTimeout, value)
 		}
 	}
 	for _, timeout := range []struct {

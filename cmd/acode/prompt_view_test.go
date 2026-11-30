@@ -401,7 +401,7 @@ func TestTUIHostPromptReplaysResumedAndForkedRecording(t *testing.T) {
 
 	resumeCfg := testSessionConfig(t, stateDir, workspace, "deepseek-v4.1-flash")
 	resumeCfg.ResumeID = parentID
-	resumeHost, err := engine.Open(context.Background(), tuiEngineSpec(resumeCfg, engine.ModeResume, parentID, "", nil))
+	resumeHost, err := engine.Open(context.Background(), tuiEngineSpec(resumeCfg, engine.ModeResume, parentID, "", nil, false))
 	if err != nil {
 		t.Fatalf("engine.Open resume: %v", err)
 	}
@@ -425,7 +425,7 @@ func TestTUIHostPromptReplaysResumedAndForkedRecording(t *testing.T) {
 	// must read the fork's log rather than the parent's.
 	forkCfg := testSessionConfig(t, stateDir, workspace, "deepseek-v4.1-flash")
 	forkCfg.ForkID = parentID
-	forkHost, err := engine.Open(context.Background(), tuiEngineSpec(forkCfg, engine.ModeFork, parentID, "", nil))
+	forkHost, err := engine.Open(context.Background(), tuiEngineSpec(forkCfg, engine.ModeFork, parentID, "", nil, false))
 	if err != nil {
 		t.Fatalf("engine.Open fork: %v", err)
 	}
@@ -450,7 +450,7 @@ func TestTUIHostPromptReplaysResumedAndForkedRecording(t *testing.T) {
 func TestTUIHostPromptFollowsSessionSwitch(t *testing.T) {
 	stateDir, workspace := t.TempDir(), t.TempDir()
 	cfg := testSessionConfig(t, stateDir, workspace, "deepseek-v4.1-flash")
-	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeNew, "", "", nil))
+	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeNew, "", "", nil, false))
 	if err != nil {
 		t.Fatalf("engine.Open: %v", err)
 	}

@@ -149,7 +149,7 @@ func executeNew(cfg config, stdin io.Reader, stdout, stderr io.Writer, logger *s
 		_, _ = fmt.Fprintf(stderr, "acode: %v\n", sanitizeText(err.Error()))
 		return exitConfig
 	}
-	spec, err := batchEngineSpec(cfg, engine.ModeNew, "", instructions, nil, logger)
+	spec, err := batchEngineSpec(cfg, engine.ModeNew, "", instructions, nil, false, logger)
 	if err != nil {
 		return engineFailure(err, stderr)
 	}
@@ -167,10 +167,6 @@ func executeResume(cfg config, stdin io.Reader, stdout, stderr io.Writer, logger
 		return engineFailure(err, stderr)
 	}
 	state := snapshot.State
-	if len(state.CustomTools) > 0 {
-		_, _ = fmt.Fprintf(stderr, "acode: session %s records caller-defined tools; the CLI cannot provide their implementations\n", sanitizeText(cfg.ResumeID))
-		return exitConfig
-	}
 	source, err := sessionCatalogSource(cfg)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "acode: %v\n", sanitizeText(err.Error()))
@@ -186,7 +182,7 @@ func executeResume(cfg config, stdin io.Reader, stdout, stderr io.Writer, logger
 		_, _ = fmt.Fprintf(stderr, "acode: %v\n", sanitizeText(err.Error()))
 		return exitConfig
 	}
-	spec, err := batchEngineSpec(cfg, engine.ModeResume, cfg.ResumeID, "", nil, logger)
+	spec, err := batchEngineSpec(cfg, engine.ModeResume, cfg.ResumeID, "", nil, recordsWebRender(state.CustomTools), logger)
 	if err != nil {
 		return engineFailure(err, stderr)
 	}
@@ -204,10 +200,6 @@ func executeFork(cfg config, stdin io.Reader, stdout, stderr io.Writer, logger *
 		return engineFailure(err, stderr)
 	}
 	state := snapshot.State
-	if len(state.CustomTools) > 0 {
-		_, _ = fmt.Fprintf(stderr, "acode: session %s records caller-defined tools; the CLI cannot provide their implementations\n", sanitizeText(cfg.ForkID))
-		return exitConfig
-	}
 	catSource, err := sessionCatalogSource(cfg)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "acode: %v\n", sanitizeText(err.Error()))
@@ -223,7 +215,7 @@ func executeFork(cfg config, stdin io.Reader, stdout, stderr io.Writer, logger *
 		_, _ = fmt.Fprintf(stderr, "acode: %v\n", sanitizeText(err.Error()))
 		return exitConfig
 	}
-	spec, err := batchEngineSpec(cfg, engine.ModeFork, cfg.ForkID, "", state.Tools, logger)
+	spec, err := batchEngineSpec(cfg, engine.ModeFork, cfg.ForkID, "", state.Tools, recordsWebRender(state.CustomTools), logger)
 	if err != nil {
 		return engineFailure(err, stderr)
 	}
@@ -241,7 +233,7 @@ func executeFork(cfg config, stdin io.Reader, stdout, stderr io.Writer, logger *
 // session records the toolset's full grant and narrows only the root, so the
 // recorded contract stays complete while the session can never delegate.
 // recorded is the parent's recorded grant when forking, nil otherwise.
-func batchEngineSpec(cfg config, mode engine.Mode, sessionID, instructions string, recorded []string, logger *slog.Logger) (engine.Spec, error) {
+func batchEngineSpec(cfg config, mode engine.Mode, sessionID, instructions string, recorded []string, recordedCustom bool, logger *slog.Logger) (engine.Spec, error) {
 	effort := cfg.ThinkingEffort
 	spec := engine.Spec{
 		Workspace:      cfg.Workspace,
@@ -274,15 +266,21 @@ func batchEngineSpec(cfg config, mode engine.Mode, sessionID, instructions strin
 			return newCompleterFor(dialect, baseURL, cfg.Token, cfg.HTTPTimeout, acodeUserAgent(cfg.HarnessVersion), sessionID)
 		},
 	}
+	registerRender := registerWebRender(mode, recordedCustom)
+	if registerRender {
+		spec.CustomTools = webRenderCustomTools()
+		spec.CustomToolsSet = true
+		spec.NewRegistry = newToolRegistry(cfg)
+		spec.ToolPolicy = webRenderPolicy(cfg, true)
+	}
 	switch mode {
 	case engine.ModeNew, engine.ModeFork:
-		root, err := batchRootGrant(recorded, toolsetVersionOf(cfg))
+		root, err := batchRootGrant(recorded, toolsetVersionOf(cfg), registerRender)
 		if err != nil {
 			return engine.Spec{}, fmt.Errorf("tool grant: %w", err)
 		}
 		spec.RootGrant = root
 		if mode == engine.ModeNew {
-			spec.CustomToolsSet = true
 			spec.AppendPrompt = instructions
 			spec.AppendPromptSet = instructions != ""
 		}
@@ -311,6 +309,12 @@ func executeEngineRun(cfg config, host *engine.Host, stdin io.Reader, stdout, st
 		"web_fetch_provider", cfg.WebFetchProvider,
 		"web_fetch_host", webFetchHost(cfg.WebFetchURL),
 		"web_allowed_origins", len(cfg.WebAllowedOrigins),
+		"web_render_configured", cfg.WebRenderURL != "",
+		"web_render_host", webRenderHost(cfg.WebRenderURL),
+		"web_render_timeout_ms", cfg.WebRenderTimeout.Milliseconds(),
+		// A batch run reaches web_render only when this invocation named the
+		// origins; see webRenderPolicy.
+		"web_render_approved", cfg.WebAllowedOriginsFlagged,
 		"config", configState(cfg.ConfigPath),
 	)
 	if cfg.Token == "" && !baseURLIsLoopback(cfg.BaseURL) {

@@ -943,7 +943,7 @@ func (h *tuiHost) summary() (tui.Info, agent.StopReason, string) {
 // choice is a RunSpec. ModeNew carries the workspace instructions through
 // AppendPrompt so the engine folds, caps, records, and propagates them; resume
 // and fork replay what the session recorded.
-func tuiEngineSpec(cfg config, mode engine.Mode, sessionID, instructions string, definitions *agent.AgentCatalog) engine.Spec {
+func tuiEngineSpec(cfg config, mode engine.Mode, sessionID, instructions string, definitions *agent.AgentCatalog, recordedCustom bool) engine.Spec {
 	effort := cfg.ThinkingEffort
 	spec := engine.Spec{
 		Workspace:      cfg.Workspace,
@@ -979,6 +979,13 @@ func tuiEngineSpec(cfg config, mode engine.Mode, sessionID, instructions string,
 	if definitions != nil {
 		spec.Definitions = definitions.Agents
 	}
+	registerRender := registerWebRender(mode, recordedCustom)
+	if registerRender {
+		spec.CustomTools = webRenderCustomTools()
+		spec.CustomToolsSet = true
+		spec.NewRegistry = newToolRegistry(cfg)
+		spec.ToolPolicy = webRenderPolicy(cfg, false)
+	}
 	if mode == engine.ModeNew {
 		spec.AppendPrompt = instructions
 		spec.AppendPromptSet = instructions != ""
@@ -1005,7 +1012,7 @@ func openTUIHost(cfg config, stderr io.Writer) (*tuiHost, int) {
 		_, _ = fmt.Fprintf(stderr, "acode: %v\n", tui.SanitizeLine(defErr.Error()))
 		return nil, exitConfig
 	}
-	baseDefinitions := agent.LoadAgents(defaults, cfg.StateDir)
+	baseDefinitions := agent.LoadAgentsWithTools(defaults, cfg.StateDir, acodeCustomToolNames())
 	definitions, overrideErr := agent.ApplyAgentOverrides(baseDefinitions, cfg.AgentOverrides)
 	if overrideErr != nil {
 		prefix := "acode: agent overrides: "
@@ -1022,26 +1029,27 @@ func openTUIHost(cfg config, stderr io.Writer) (*tuiHost, int) {
 
 	ctx := context.Background()
 	var (
-		catalogSource model.CatalogSource
-		mode          engine.Mode
-		sessionID     string
-		instructions  string
+		catalogSource  model.CatalogSource
+		mode           engine.Mode
+		sessionID      string
+		instructions   string
+		recordedCustom bool
 	)
 	switch {
 	case cfg.ResumeID != "":
-		source, code, err := tuiSessionPolicy(ctx, &cfg, cfg.ResumeID, warn)
+		source, recorded, code, err := tuiSessionPolicy(ctx, &cfg, cfg.ResumeID, warn)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "acode: %v\n", tui.SanitizeLine(err.Error()))
 			return nil, code
 		}
-		catalogSource, mode, sessionID = source, engine.ModeResume, cfg.ResumeID
+		catalogSource, recordedCustom, mode, sessionID = source, recorded, engine.ModeResume, cfg.ResumeID
 	case cfg.ForkID != "":
-		source, code, err := tuiSessionPolicy(ctx, &cfg, cfg.ForkID, warn)
+		source, recorded, code, err := tuiSessionPolicy(ctx, &cfg, cfg.ForkID, warn)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "acode: %v\n", tui.SanitizeLine(err.Error()))
 			return nil, code
 		}
-		catalogSource, mode, sessionID = source, engine.ModeFork, cfg.ForkID
+		catalogSource, recordedCustom, mode, sessionID = source, recorded, engine.ModeFork, cfg.ForkID
 	default:
 		source, err := newCatalogSource(cfg)
 		if err != nil {
@@ -1061,7 +1069,7 @@ func openTUIHost(cfg config, stderr io.Writer) (*tuiHost, int) {
 		mode = engine.ModeNew
 	}
 
-	host, err := engine.Open(ctx, tuiEngineSpec(cfg, mode, sessionID, instructions, definitions))
+	host, err := engine.Open(ctx, tuiEngineSpec(cfg, mode, sessionID, instructions, definitions, recordedCustom))
 	if err != nil {
 		return nil, engineFailure(err, stderr)
 	}
