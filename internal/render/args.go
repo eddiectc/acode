@@ -28,6 +28,7 @@ const (
 	maxStyles       = 32
 	maxActions      = 8
 	maxURLBytes     = 4096
+	maxKeyBytes     = 4096
 	maxSelectorLen  = 512
 	maxStyleNameLen = 64
 	maxTextBytes    = 2048
@@ -47,6 +48,7 @@ const (
 	maxAXPropertyBytes    = 40
 	maxReadyBytes         = 32
 	maxErrorBytes         = 512
+	maxIntentChars        = 200
 )
 
 // Mode is the capture mode.
@@ -261,21 +263,20 @@ func parseArgs(raw jsontext.Value) (preparedArgs, error) {
 			return preparedArgs{}, err
 		}
 		prepared.styles = styles
-		if len(prepared.styles) > 0 && len(prepared.selectors) == 0 {
-			return preparedArgs{}, invalidArgs("styles requires selectors")
-		}
 	}
 	return prepared, nil
 }
 
-// validateIntent enforces the built-in single-line intent rule.
+// validateIntent enforces the built-in single-line intent rule. The cap counts
+// characters, the unit the recorded schema's maxLength uses; counting bytes
+// would reject a legal non-Latin intent.
 func validateIntent(intent string) error {
 	trimmed := strings.TrimSpace(intent)
 	if trimmed == "" {
 		return invalidArgs("intent is required")
 	}
-	if len(trimmed) > 200 {
-		return invalidArgs("intent is %d bytes, limit 200", len(trimmed))
+	if count := utf8.RuneCountInString(trimmed); count > maxIntentChars {
+		return invalidArgs("intent is %d characters, limit %d", count, maxIntentChars)
 	}
 	if !utf8.ValidString(trimmed) {
 		return invalidArgs("intent is not valid UTF-8")

@@ -78,6 +78,9 @@ type fakeState struct {
 	// announceAttachFirst sends the announcement before the attach reply, which
 	// is the order that reaches the read loop while the target is still unbound.
 	announceAttachFirst bool
+	// failLayoutMetrics reports a command error for Page.getLayoutMetrics, which
+	// is how an engine without the command answers.
+	failLayoutMetrics bool
 }
 
 // newFakeCDP starts a fake browser.
@@ -302,6 +305,10 @@ func (f *fakeCDP) handleCommand(c *fakeConn, request rpcMessage) {
 			}
 		}
 	case "Page.getLayoutMetrics":
+		if state.failLayoutMetrics {
+			c.respondError(request.ID, "Page.getLayoutMetrics is not available")
+			return
+		}
 		c.respond(request.ID, map[string]any{
 			"cssContentSize":    map[string]any{"width": state.contentWidth, "height": state.contentHeight},
 			"cssLayoutViewport": map[string]any{"clientWidth": state.viewWidth, "clientHeight": state.viewHeight},

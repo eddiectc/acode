@@ -425,6 +425,84 @@ func TestSessionAnnouncedBeforeTheAttachReplyIsAdopted(t *testing.T) {
 	}
 }
 
+func TestSnapshotOutputStaysWithinTheCap(t *testing.T) {
+	// The truncation marker is part of the result, so a capped snapshot must
+	// still be at most MaxSnapshotBytes, as limits.md states.
+	items := make([]any, 0, 200)
+	for range 200 {
+		items = append(items, map[string]any{
+			"label":   strings.Repeat("l", maxLabelBytes),
+			"rect":    map[string]any{"x": 0, "y": 0, "w": 1, "h": 1},
+			"visible": true,
+			"text":    strings.Repeat("t", maxElementTextBytes),
+		})
+	}
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement(map[string]any{"selector": "#big", "count": len(items), "items": items})
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","selectors":["#big"]}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !result.Truncated || !strings.Contains(result.Output, "truncated: snapshot exceeded") {
+		t.Fatalf("snapshot was not truncated (%d bytes)", len(result.Output))
+	}
+	if len(result.Output) > MaxSnapshotBytes {
+		t.Errorf("snapshot is %d bytes, limit %d", len(result.Output), MaxSnapshotBytes)
+	}
+}
+
+func TestScreenshotCaptionReportsTheMeasuredViewport(t *testing.T) {
+	// An engine can clamp the emulated viewport. The caption reports what was
+	// measured, not what was requested, so the two cannot disagree silently.
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.screenshot = shot.Bytes()
+		s.viewWidth = 1000
+		s.viewHeight = 700
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","mode":"screenshot","viewport":{"width":800,"height":600}}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Output, "viewport: 1000x700") {
+		t.Errorf("caption did not report the measured viewport:\n%s", result.Output)
+	}
+}
+
+func TestScreenshotFallsBackWhenLayoutMetricsAreUnavailable(t *testing.T) {
+	// A viewport or clip capture does not need the layout metrics; only the
+	// caption does, so an engine without the command still captures and the
+	// caption names the requested size.
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.screenshot = shot.Bytes()
+		s.failLayoutMetrics = true
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","mode":"screenshot","viewport":{"width":800,"height":600}}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(result.Output, "viewport: 800x600") {
+		t.Errorf("caption did not fall back to the request:\n%s", result.Output)
+	}
+}
+
 func TestPopupOnAnUnlistedOriginIsNotNamed(t *testing.T) {
 	f := newFakeCDP(t)
 	popup := targetInfo{TargetID: "popup-2", Type: "page", URL: "http://127.0.0.1:9999/popup", OpenerID: "target-1"}

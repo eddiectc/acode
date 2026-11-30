@@ -115,8 +115,8 @@ func ValidateEndpointURL(raw string) (string, error) {
 
 // ValidateKey enforces the bearer-token shape without ever echoing the token.
 func ValidateKey(key string) error {
-	if len(key) > 4096 {
-		return fmt.Errorf("web render key is %d bytes, limit 4096", len(key))
+	if len(key) > maxKeyBytes {
+		return fmt.Errorf("web render key is %d bytes, limit %d", len(key), maxKeyBytes)
 	}
 	if !utf8.ValidString(key) {
 		return errors.New("web render key is not valid UTF-8")

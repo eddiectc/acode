@@ -54,7 +54,22 @@ func (t *Tool) screenshot(ctx context.Context, client *cdpClient, prepared prepa
 		modeLine = "viewport"
 	}
 
-	data, err := client.captureScreenshot(ctx, clip, prepared.fullPage)
+	// The caption reports the measured layout viewport, not the requested one:
+	// an engine that clamps the override must not read as measured. An engine
+	// without layout metrics still captures unless the whole document was
+	// requested, which needs its size.
+	content, layout, metricsErr := client.layoutMetrics(ctx)
+	if metricsErr != nil && prepared.fullPage {
+		return tools.Result{}, metricsErr
+	}
+	if layout.Width <= 0 || layout.Height <= 0 {
+		layout = prepared.viewport
+	}
+	var page *contentSize
+	if prepared.fullPage {
+		page = &content
+	}
+	data, err := client.captureScreenshot(ctx, clip, page)
 	if err != nil {
 		return tools.Result{}, err
 	}
@@ -71,7 +86,7 @@ func (t *Tool) screenshot(ctx context.Context, client *cdpClient, prepared prepa
 	if title, err := client.evalString(ctx, "document.title"); err == nil && title != "" {
 		builder.add("title: " + truncateBytes(sanitizeInline(title), maxElementTextBytes))
 	}
-	_, _ = fmt.Fprintf(&builder, "viewport: %dx%d\n", prepared.viewport.Width, prepared.viewport.Height)
+	_, _ = fmt.Fprintf(&builder, "viewport: %dx%d\n", layout.Width, layout.Height)
 	_, _ = fmt.Fprintf(&builder, "image: %dx%d %s, %d bytes\n", image.Width, image.Height, image.MediaType, len(image.Data))
 	builder.add("mode: screenshot (" + modeLine + ")")
 	if line := popupLine(popup); line != "" {
@@ -88,32 +103,30 @@ func (t *Tool) screenshot(ctx context.Context, client *cdpClient, prepared prepa
 	return result, nil
 }
 
-// captureScreenshot captures the page or one clip as PNG bytes.
-func (c *cdpClient) captureScreenshot(ctx context.Context, clip *screenshotClip, fullPage bool) ([]byte, error) {
+// captureScreenshot captures the page or one clip as PNG bytes. A non-nil page
+// size captures the whole document.
+func (c *cdpClient) captureScreenshot(ctx context.Context, clip *screenshotClip, page *contentSize) ([]byte, error) {
 	if err := c.ensurePage(ctx); err != nil {
 		return nil, err
 	}
 	params := map[string]any{"format": "png", "fromSurface": true}
-	if clip != nil {
+	switch {
+	case clip != nil:
 		params["clip"] = map[string]any{
 			"x": clip.x, "y": clip.y, "width": clip.width, "height": clip.height, "scale": 1,
 		}
 		params["captureBeyondViewport"] = true
-	} else if fullPage {
-		size, _, err := c.layoutMetrics(ctx)
-		if err != nil {
-			return nil, err
-		}
-		width, height := size.Width, size.Height
+	case page != nil:
+		width, height := page.Width, page.Height
 		if width <= 0 || height <= 0 {
 			return nil, errors.New("document has no content size")
 		}
 		params["clip"] = map[string]any{"x": 0, "y": 0, "width": width, "height": height, "scale": 1}
 		params["captureBeyondViewport"] = true
-	} else {
+	default:
 		params["captureBeyondViewport"] = false
 	}
-	raw, err := c.call(ctx, "Page.captureScreenshot", params, c.sessionID)
+	raw, err := c.call(ctx, "Page.captureScreenshot", params, c.pageSession())
 	if err != nil {
 		return nil, err
 	}

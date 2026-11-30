@@ -133,6 +133,33 @@ func TestNormalizedOrigin(t *testing.T) {
 	}
 }
 
+func TestValidateIntentCountsCharacters(t *testing.T) {
+	// The recorded schema caps intent at 200 characters. Counting bytes would
+	// refuse a legal non-Latin intent of the same length.
+	if err := validateIntent(strings.Repeat("測", maxIntentChars)); err != nil {
+		t.Errorf("%d characters rejected: %v", maxIntentChars, err)
+	}
+	if err := validateIntent(strings.Repeat("測", maxIntentChars+1)); err == nil {
+		t.Errorf("%d characters accepted", maxIntentChars+1)
+	}
+	if err := validateIntent("two\nlines"); err == nil {
+		t.Error("a control character was accepted")
+	}
+}
+
+func TestStylesWithoutSelectorsAreAccepted(t *testing.T) {
+	// The recorded schema allows styles on their own and is the only surface the
+	// model sees, so the decoder must not refuse them. With no selector, no
+	// match reports them.
+	prepared, err := parseArgs(jsontext.Value(`{"intent":"x","url":"http://example.com/","styles":["color"]}`))
+	if err != nil {
+		t.Fatalf("parseArgs: %v", err)
+	}
+	if len(prepared.selectors) != 0 || len(prepared.styles) != 1 {
+		t.Errorf("prepared = %+v", prepared)
+	}
+}
+
 func TestValidateStyles(t *testing.T) {
 	if _, err := validateStyles([]string{"display", "margin-top", "--brand"}); err != nil {
 		t.Errorf("valid styles rejected: %v", err)

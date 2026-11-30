@@ -105,7 +105,14 @@ func (t *Tool) snapshot(ctx context.Context, client *cdpClient, prepared prepare
 	text := sanitizeMultiline(builder.String())
 	truncated := false
 	if len(text) > MaxSnapshotBytes {
-		text = truncateAtLine(text, MaxSnapshotBytes) + "[truncated: snapshot exceeded " + strconv.Itoa(MaxSnapshotBytes) + " bytes]\n"
+		// The marker is part of the result, so the cut reserves room for it and
+		// for the newline that separates it from the last kept line.
+		marker := fmt.Sprintf("[truncated: snapshot exceeded %d bytes]\n", MaxSnapshotBytes)
+		cut := truncateAtLine(text, MaxSnapshotBytes-len(marker)-1)
+		if !strings.HasSuffix(cut, "\n") {
+			cut += "\n"
+		}
+		text = cut + marker
 		truncated = true
 	}
 	return tools.Result{
