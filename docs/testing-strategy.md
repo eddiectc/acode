@@ -37,8 +37,9 @@ environment variable names it.
   configuration-class session opens;
 - `internal/render` against a fake CDP WebSocket server: the handshake, frame
   fragmentation and control frames, fixed-script evaluation, the action set,
-  click navigation and `final_url`, popup reporting, origin denial, timeouts,
-  screenshot normalization, and recorded-schema verification;
+  click navigation and `final_url`, popup reporting, origin denial, session
+  re-attachment, timeouts, screenshot normalization, and recorded-schema
+  verification at the binary layer below;
 - the usage-line drift test: every `model.Usage` field is set to a unique value
   and must appear in the marshaled `-ui-json` line, so a new SDK field fails
   until the protocol is updated;

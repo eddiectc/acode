@@ -31,9 +31,9 @@ terminal I/O, presentation, exit codes, and all user-facing behavior. There is
 no loop, projection, built-in tool, provider wire format, or session
 schema in this repository; those change in aharness and arrive through the
 module dependency. The one host-owned tool is `web_render` (`internal/render`),
-registered through the SDK's custom-tool contract because it needs an operator
-endpoint and per-call approval; its schema is a recorded session contract
-([web-render.md](web-render.md)).
+registered through the SDK's custom-tool contract because it needs both an
+operator endpoint and per-call approval; its schema is a recorded session
+contract ([web-render.md](web-render.md)).
 
 Two prompt surfaces are product content and live here, because the SDK ships
 them for no host: the five role definitions in `cmd/acode/agents/` are the base

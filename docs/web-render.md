@@ -47,6 +47,12 @@ that span keys.
   every call is `permission_denied` naming the flag. The tool stays in the root
   grant, because omitting it would record a narrowed grant that resume
   inherits and the next interactive run would lose it.
+- **Declared unconditionally.** Every new session records the tool whether or
+  not an endpoint is set, so the declaration costs about 3.6 KiB of schema on
+  each projected request and a call without an endpoint answers `unavailable`.
+  Registering only when configured would keep sessions resumable too — such a
+  session would record no custom tool — but it could never gain the tool later,
+  so the recorded contract is declared once and stays.
 - **Endpoint shapes.** `ws://`, `wss://`, `http://`, and `https://` are
   accepted with no userinfo, query, or fragment. An `http(s)` endpoint names
   the CDP server root and is resolved through `/json/version`; a `ws(s)` URL
@@ -64,7 +70,7 @@ that span keys.
 | `wait_for` | string | both | CSS selector awaited after the actions and before capture. |
 | `media` | object | both | `{scheme: light\|dark, reduced_motion: bool}`. |
 | `selectors` | []string | snapshot | Each match reports a rect and the computed-style set. |
-| `styles` | []string | snapshot | CSS property names; a fixed default set applies otherwise. |
+| `styles` | []string | snapshot | CSS property names; a fixed default set applies otherwise, and a set without `selectors` reports nothing. |
 | `ax` | bool | snapshot | Include roles, names, levels, and state. |
 | `actions` | []object | both | Up to 8, in order. |
 | `full_page` | bool | screenshot | Capture the whole document instead of the viewport. |
@@ -109,7 +115,9 @@ overflow, alignment, opacity, and z-index.
 
 A screenshot returns a PNG image through the SDK's image path — sniffed,
 downscaled, and capped exactly as `read_image` — with a caption naming the final
-URL, dimensions, bytes, and capture mode.
+URL, the measured viewport, dimensions, bytes, and capture mode. The viewport is
+what the engine reported, falling back to the request when it reports none, so
+an engine that clamps the emulated size cannot read as measured.
 
 Every successful result carries `final_url`, the document location after the
 last action, and the same value in `details.final_url`. A popup adds
@@ -141,8 +149,9 @@ policy denial.
   for the duration of a run, and closes them after an idle window. Cookies and
   storage survive calls within that run, so a login rendered with `actions` can
   be followed by an audit in the same run. They do not survive a new run; an
-  explicit session verb is not shipped. Enabling `log_requests` writes
-  model-visible page text and screenshot bytes to the session log.
+  explicit session verb is not shipped. Every tool result is recorded in the
+  session log, including the snapshot text and the screenshot's base64 bytes;
+  `log_requests` additionally records each projected request.
 - **No model code.** There is no `eval` action, no script parameter, and no
   `--allow-file-access`; the sidecar answers a fixed command set.
 
@@ -150,10 +159,10 @@ policy denial.
 
 `internal/render` tests use a fake CDP WebSocket server: the protocol handshake,
 fixed-script evaluation, actions, click navigation, `final_url`, popup
-reporting, origin denial, timeouts, screenshot normalization, the recorded
-schema, and argument fuzzing. `cmd/acode` integration tests run the real binary
-through a fake provider and assert the tool is offered, dispatched, recorded,
-resumable, and refused after the recorded schema changes.
+reporting, origin denial, session re-attachment, timeouts, screenshot
+normalization, and argument fuzzing. `cmd/acode` integration tests run the real
+binary through a fake provider and assert the tool is offered, dispatched,
+recorded, resumable, and refused after the recorded schema changes.
 
 A real-sidecar layer is gated by `ACODE_RENDER_SMOKE_URL`. It was run against
 obscura 0.2.7 over loopback for snapshot geometry, computed styles, the

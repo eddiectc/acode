@@ -92,7 +92,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `http_timeout` | duration | `-http-timeout` / `ACODE_HTTP_TIMEOUT` | Must be positive; default 15m. |
 | `catalog_timeout` | duration | `-catalog-timeout` / `ACODE_CATALOG_TIMEOUT` | Must be positive; default 15s. |
 | `require_usage` | boolean | `-require-usage` / `ACODE_REQUIRE_USAGE` | Per-run; not inherited. |
-| `log_requests` | boolean | `-log-requests` / `ACODE_LOG_REQUESTS` | Records each projected model request as a debug event; `/request` reads it. Enabling it writes model-visible content, including tool results, to the session log. A saved change applies at the next startup. |
+| `log_requests` | boolean | `-log-requests` / `ACODE_LOG_REQUESTS` | Records each projected model request as a debug event; `/request` reads it. Every tool result is recorded in the session log regardless; enabling this adds the projected request that carried the conversation. A saved change applies at the next startup. |
 | `ui_rich` | boolean | none | TUI initial assistant rendering: `true` is rich markdown, `false` is raw source. Default `true`. Display-only; no session event records it. |
 | `ui_expand_all` | boolean | none | TUI initial block fold mode: `true` expands thinking and tool blocks, `false` folds them. Default `false`. `F3` still toggles only the current process. |
 | `ui_theme` | string | none | TUI palette: `acode` (default), `solarized-dark`, or `solarized-light`. The Solarized palettes paint the full frame background; `acode` leaves the terminal background alone. Display-only; no session event records it. |

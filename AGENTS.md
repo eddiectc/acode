@@ -36,8 +36,8 @@ Non-negotiables:
 - `cmd/acode` is wiring and I/O only. `internal/tui` is display-only. Do not
   implement a loop, projection, built-in tool, provider adapter, or session
   schema here. A host-owned tool registered through `engine.Spec.CustomTools`
-  is the one exception: it belongs here when it needs an operator endpoint or
-  per-call approval, and its schema is a recorded session contract
+  is the one exception: it belongs here only when it needs an operator endpoint
+  and per-call approval, and its schema is a recorded session contract
   ([web-render.md](docs/web-render.md)).
 - Never work around aharness. The SDK is owned by the same author and open to
   suggestions, so a missing capability, wrong contract, or awkward API is fixed
