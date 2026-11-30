@@ -507,35 +507,40 @@ func fatalForConnection(err error) bool {
 	return true
 }
 
-// failureFrom maps one tool error onto the SDK result vocabulary.
+// failureFrom maps one tool error onto the SDK result vocabulary. Every
+// message is page- or engine-controlled, so each is sanitized and capped here
+// rather than at each error site.
 func failureFrom(err error, timeout time.Duration) tools.Result {
+	message := func(text string) string {
+		return truncateBytes(sanitizeInline(text), maxErrorBytes)
+	}
 	var invalid *invalidArgsError
 	if errors.As(err, &invalid) {
-		return tools.Failure(tools.CodeInvalidArgs, sanitizeInline(invalid.message))
+		return tools.Failure(tools.CodeInvalidArgs, message(invalid.message))
 	}
 	var denied *originDeniedError
 	if errors.As(err, &denied) {
-		return tools.Failure(tools.CodePermissionDenied, denied.Error())
+		return tools.Failure(tools.CodePermissionDenied, message(denied.Error()))
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		message := "web_render timed out"
+		text := "web_render timed out"
 		if timeout > 0 {
-			message = fmt.Sprintf("web_render timed out after %s", timeout)
+			text = fmt.Sprintf("web_render timed out after %s", timeout)
 		}
-		return tools.Result{OK: false, Code: tools.CodeTimeout, Error: message, TimedOut: true}
+		return tools.Result{OK: false, Code: tools.CodeTimeout, Error: text, TimedOut: true}
 	case errors.Is(err, context.Canceled):
 		return tools.Failure(tools.CodeCanceled, "web_render was canceled")
 	case errors.Is(err, errSelectorTimeout):
-		return tools.Result{OK: false, Code: tools.CodeTimeout, Error: sanitizeInline(err.Error()), TimedOut: true}
+		return tools.Result{OK: false, Code: tools.CodeTimeout, Error: message(err.Error()), TimedOut: true}
 	case errors.Is(err, tools.ErrTooLarge), errors.Is(err, errImageTooLarge):
-		return tools.Failure(tools.CodeTooLarge, sanitizeInline(err.Error()))
+		return tools.Failure(tools.CodeTooLarge, message(err.Error()))
 	case errors.Is(err, tools.ErrInvalidImage):
-		return tools.Failure(tools.CodeInvalidImage, sanitizeInline(err.Error()))
+		return tools.Failure(tools.CodeInvalidImage, message(err.Error()))
 	case errors.Is(err, tools.ErrNoImageSupport):
-		return tools.Failure(tools.CodeUnavailable, sanitizeInline(err.Error()))
+		return tools.Failure(tools.CodeUnavailable, message(err.Error()))
 	default:
-		return tools.Failure(tools.CodeFetchFailed, sanitizeInline(err.Error()))
+		return tools.Failure(tools.CodeFetchFailed, message(err.Error()))
 	}
 }
 

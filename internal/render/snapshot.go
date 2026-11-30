@@ -84,7 +84,7 @@ func (t *Tool) snapshot(ctx context.Context, client *cdpClient, prepared prepare
 	var builder lineBuilder
 	builder.add("url: " + truncateBytes(sanitizeInline(finalURL), maxURLBytes))
 	builder.add("title: " + truncateBytes(sanitizeInline(measured.Title), maxElementTextBytes))
-	builder.add("ready: " + sanitizeInline(measured.Ready))
+	builder.add("ready: " + truncateBytes(sanitizeInline(measured.Ready), maxReadyBytes))
 	_, _ = fmt.Fprintf(&builder, "viewport: %dx%d\n", round(measured.Viewport.Width), round(measured.Viewport.Height))
 	_, _ = fmt.Fprintf(&builder, "document: %dx%d\n", round(measured.Document.Width), round(measured.Document.Height))
 	if line := popupLine(popup); line != "" {
@@ -176,7 +176,7 @@ return JSON.stringify(out);})()`
 
 // formatGroup writes one selector's matches.
 func formatGroup(builder *lineBuilder, group measuredGroup, styles []string) {
-	selector := sanitizeInline(group.Selector)
+	selector := truncateBytes(sanitizeInline(group.Selector), maxSelectorLen)
 	if group.Count == 0 {
 		builder.add(fmt.Sprintf("selector %q: 0 matches", selector))
 		return
@@ -308,7 +308,7 @@ func formatAXNode(node *axNode, depth int) string {
 		if !ok || value == "" || value == "false" {
 			continue
 		}
-		_, _ = fmt.Fprintf(&line, " %s=%s", name, truncateBytes(sanitizeInline(value), 40))
+		_, _ = fmt.Fprintf(&line, " %s=%s", name, truncateBytes(sanitizeInline(value), maxAXPropertyBytes))
 	}
 	return line.String()
 }

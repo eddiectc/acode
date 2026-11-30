@@ -66,11 +66,14 @@ Fixed, not configurable. They bound one recorded call and its transcript; see
 | Viewport per axis | 320–3840 CSS pixels |
 | Selectors / styles / actions | 32 / 32 / 8 |
 | Selector length / action text | 512 bytes / 2 KiB |
+| Final and popup URL | 4 KiB, after sanitization |
+| Document ready state | 32 bytes |
 | Scroll offset | ±100,000 pixels per axis |
 | Snapshot output | 32 KiB, cut at a line boundary |
 | Selector matches | 20 per selector, 200 per call |
 | Accessibility nodes | 200 |
-| Element label / text, style value, AX name | 120 / 120 / 200 / 120 bytes |
+| Element label / text, style value, AX name / property | 120 / 120 / 200 / 120 / 40 bytes |
+| Tool error message | 512 bytes |
 | Screenshot base64 before decode | 48 MiB |
 | Delivered screenshot | SDK image caps: 2048 px edge, 2 MP, 512 KiB ([SDK limits](https://github.com/eddiectc/aharness/blob/main/docs/limits.md)) |
 | Assembled / written CDP message | 64 MiB / 8 MiB |

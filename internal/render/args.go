@@ -44,6 +44,9 @@ const (
 	maxElementTextBytes   = 120
 	maxStyleValueBytes    = 200
 	maxAXNameBytes        = 120
+	maxAXPropertyBytes    = 40
+	maxReadyBytes         = 32
+	maxErrorBytes         = 512
 )
 
 // Mode is the capture mode.

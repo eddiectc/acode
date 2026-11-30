@@ -139,6 +139,20 @@ func TestSnapshotFormatsMeasurement(t *testing.T) {
 	}
 }
 
+func TestFailureMessageIsCapped(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", maxErrorBytes+256)
+	for name, err := range map[string]error{
+		"fetch_failed": errors.New(long),
+		"invalid_args": invalidArgs("%s", long),
+	} {
+		result := failureFrom(err, 0)
+		if len(result.Error) > maxErrorBytes {
+			t.Errorf("%s message is %d bytes, limit %d", name, len(result.Error), maxErrorBytes)
+		}
+	}
+}
+
 func TestFinalURLIsCapped(t *testing.T) {
 	// location.href is page-controlled, so a script can make it arbitrarily
 	// long. Both the caption line and details.final_url carry a capped copy in
