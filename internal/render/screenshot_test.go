@@ -2,9 +2,38 @@ package render
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
+	"math"
 	"strings"
 	"testing"
 )
+
+func TestCheckCaptureArea(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		width, height float64
+		wantErr       bool
+	}{
+		"at the pixel cap":   {width: 8000, height: 5000},
+		"over the pixel cap": {width: 8000, height: 5001, wantErr: true},
+		"at the edge cap":    {width: maxCaptureEdge, height: 1},
+		"over the edge cap":  {width: maxCaptureEdge + 1, height: 1, wantErr: true},
+		"nan":                {width: math.NaN(), height: 10, wantErr: true},
+		"infinite":           {width: math.Inf(1), height: 10, wantErr: true},
+		"negative":           {width: -10, height: 10, wantErr: true},
+		"zero":               {width: 0, height: 10, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := checkCaptureArea("the area", test.width, test.height)
+			if got := err != nil; got != test.wantErr {
+				t.Fatalf("checkCaptureArea(%v, %v) = %v, want error %v", test.width, test.height, err, test.wantErr)
+			}
+			if err != nil && !errors.Is(err, errCaptureTooLarge) {
+				t.Fatalf("err = %v, want errCaptureTooLarge", err)
+			}
+		})
+	}
+}
 
 func TestResultDetailsSanitizesAndCapsURLs(t *testing.T) {
 	t.Parallel()

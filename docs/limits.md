@@ -48,7 +48,7 @@ names which sources exist for that row.
 | Web provider endpoint | 8 KiB | flag, `ACODE_WEB_FETCH_URL`, `web_fetch_url` | Empty for builtin; required for crawl4ai. Absolute http(s), no userinfo or fragment; loopback and private hosts are allowed because it is the operator's service. |
 | Web provider key | 4 KiB | flag, `ACODE_WEB_FETCH_KEY`, `web_fetch_key` | Optional bearer token, sent only to the provider and never logged. Control characters are rejected. |
 | Web render endpoint | 4 KiB | flag, `ACODE_WEB_RENDER_URL`, `web_render_url` | CDP endpoint for `web_render`: `ws`, `wss`, `http`, or `https`, with no userinfo, query, or fragment. Empty keeps the tool registered and it returns `unavailable`. An endpoint with an empty origin list starts and denies every target. |
-| Web render key | 4 KiB | flag, `ACODE_WEB_RENDER_KEY`, `web_render_key` | Optional bearer token for the CDP upgrade; control characters are rejected; never logged. A key requires an endpoint. |
+| Web render key | 4 KiB | flag, `ACODE_WEB_RENDER_KEY`, `web_render_key` | Optional bearer token for the CDP discovery and upgrade requests; control characters are rejected; never logged. A key requires an endpoint. |
 | Web render timeout | 30 seconds, max 120 | flag, `ACODE_WEB_RENDER_TIMEOUT`, `web_render_timeout` | Whole-call bound: discovery, connection, navigation, actions, `wait_for`, and capture. Must be positive in every layer. |
 | Unattended render approval | — | flag only | A `-batch` or `-ui-json` run calls `web_render` only when `-web-allowed-origins` named the list on that invocation; an environment or config-file list is not approval, and every call is `permission_denied` naming the flag. An unconfigured endpoint still answers `unavailable` first. |
 | Web fetch allowed origins | SDK origin caps | flag, `ACODE_WEB_ALLOWED_ORIGINS`, `web_allowed_origins` | Empty by default, so loopback, private, and shared addresses are refused. Exact `scheme://host:port` entries only, normalized and deduplicated. The builtin provider rechecks every hop and never fetches subresources; metadata, link-local, unspecified, multicast, documentation, benchmarking, reserved, and IPv4-mapped/NAT64-wrapped addresses stay refused even for a listed origin. A non-empty list with `crawl4ai` is a config error because that provider cannot enforce it. The entry count and size caps are the SDK's ([SDK limits](https://github.com/eddiectc/aharness/blob/main/docs/limits.md)) and are not restated here. |
@@ -72,9 +72,10 @@ Fixed, not configurable. They bound one recorded call and its transcript; see
 | Scroll offset | ±100,000 pixels per axis |
 | Snapshot output | 32 KiB including the truncation marker, cut at a line boundary |
 | Selector matches | 20 per selector, 200 per call |
-| Accessibility nodes | 200 |
+| Accessibility nodes | 200 named, 2,000 visited; 16 levels of indent |
 | Element label / text, style value, AX name / property | 120 / 120 / 200 / 120 / 40 bytes |
 | Tool error message | 512 bytes |
+| Screenshot request area | 16,384 CSS pixels per axis and 40 megapixels per capture, checked before the command |
 | Screenshot base64 before decode | 48 MiB |
 | Delivered screenshot | SDK image caps: 2048 px edge, 2 MP, 512 KiB ([SDK limits](https://github.com/eddiectc/aharness/blob/main/docs/limits.md)) |
 | Assembled / written CDP message | 64 MiB / 8 MiB |

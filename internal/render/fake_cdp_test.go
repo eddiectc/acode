@@ -81,6 +81,12 @@ type fakeState struct {
 	// failLayoutMetrics reports a command error for Page.getLayoutMetrics, which
 	// is how an engine without the command answers.
 	failLayoutMetrics bool
+	// failFrameTree reports a command error for Page.getFrameTree, so a test can
+	// drive the failure path of preparing a freshly created page target.
+	failFrameTree bool
+	// failAttach reports a command error for Target.attachToTarget, which leaves
+	// a created target bound to nothing.
+	failAttach bool
 }
 
 // newFakeCDP starts a fake browser.
@@ -273,6 +279,10 @@ func (f *fakeCDP) handleCommand(c *fakeConn, request rpcMessage) {
 	case "Target.createTarget":
 		c.respond(request.ID, map[string]any{"targetId": "target-1"})
 	case "Target.attachToTarget":
+		if state.failAttach {
+			c.respondError(request.ID, "Target.attachToTarget is not available")
+			return
+		}
 		if state.announceAttach != "" && state.announceAttachFirst {
 			// An auto-attaching engine can announce the session before the attach
 			// reply is written, so the tool learns of it while still unbound.
@@ -286,6 +296,10 @@ func (f *fakeCDP) handleCommand(c *fakeConn, request rpcMessage) {
 		"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia":
 		c.respond(request.ID, map[string]any{})
 	case "Page.getFrameTree":
+		if state.failFrameTree {
+			c.respondError(request.ID, "Page.getFrameTree is not available")
+			return
+		}
 		c.respond(request.ID, map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "frame-1"}}})
 	case "Page.navigate":
 		var params struct {

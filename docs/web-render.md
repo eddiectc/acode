@@ -54,10 +54,12 @@ that span keys.
   session would record no custom tool — but it could never gain the tool later,
   so the recorded contract is declared once and stays.
 - **Endpoint shapes.** `ws://`, `wss://`, `http://`, and `https://` are
-  accepted with no userinfo, query, or fragment. An `http(s)` endpoint names
-  the CDP server root and is resolved through `/json/version`; a `ws(s)` URL
-  with a path is used directly as the browser WebSocket endpoint. The bearer
-  token is sent in the upgrade request and is never logged.
+  accepted with no userinfo, query, or fragment. A missing port takes the
+  scheme's default (80 for `ws` and `http`, 443 for `wss` and `https`). An
+  `http(s)` endpoint names the CDP server root and is resolved through
+  `/json/version`; a `ws(s)` URL with a path is used directly as the browser
+  WebSocket endpoint. The bearer token is sent in the discovery request and in
+  the upgrade request, and is never logged.
 
 ## 2. The call
 
@@ -117,7 +119,10 @@ A screenshot returns a PNG image through the SDK's image path — sniffed,
 downscaled, and capped exactly as `read_image` — with a caption naming the final
 URL, the measured viewport, dimensions, bytes, and capture mode. The viewport is
 what the engine reported, falling back to the request when it reports none, so
-an engine that clamps the emulated size cannot read as measured.
+an engine that clamps the emulated size cannot read as measured. The surface is
+bounded before the request, because the page controls both the document size and
+a clip's rect: at most 16,384 CSS pixels per axis and 40 megapixels, and a larger
+one is `too_large` without a capture.
 
 Every successful result carries `final_url`, the document location after the
 last action, and the same value in `details.final_url`. A popup adds
@@ -146,12 +151,16 @@ policy denial.
 - **Secret handling.** The bearer token is never logged, returned, or echoed in
   an error; startup logs the endpoint host only.
 - **State lifetime.** One tool instance keeps one CDP connection and one page
-  for the duration of a run, and closes them after an idle window. Cookies and
-  storage survive calls within that run, so a login rendered with `actions` can
-  be followed by an audit in the same run. They do not survive a new run; an
-  explicit session verb is not shipped. Every tool result is recorded in the
-  session log, including the snapshot text and the screenshot's base64 bytes;
-  `log_requests` additionally records each projected request.
+  for the duration of a run, and closes the page target and the connection after
+  an idle window. A page that fails to prepare, and a connection dropped while
+  its socket still works, close their target too; a connection that already
+  failed cannot be commanded, so a call that ends on a timeout or a cancel may
+  leave its target to the engine. Cookies and storage survive calls within that
+  run, so a login rendered with `actions` can be followed by an audit in the same
+  run. They do not survive a new run; an explicit session verb is not shipped.
+  Every tool result is recorded in the session log, including the snapshot text
+  and the screenshot's base64 bytes; `log_requests` additionally records each
+  projected request.
 - **No model code.** There is no `eval` action, no script parameter, and no
   `--allow-file-access`; the sidecar answers a fixed command set.
 
@@ -160,15 +169,17 @@ policy denial.
 `internal/render` tests use a fake CDP WebSocket server: the protocol handshake,
 fixed-script evaluation, actions, click navigation, `final_url`, popup
 reporting, origin denial, session re-attachment, timeouts, screenshot
-normalization, and argument fuzzing. `cmd/acode` integration tests run the real
-binary through a fake provider and assert the tool is offered, dispatched,
-recorded, resumable, and refused after the recorded schema changes.
+normalization, the capture-area bound, the page-target close, and argument
+fuzzing. `cmd/acode` integration tests run the real binary through a fake
+provider and assert the tool is offered, dispatched, recorded, resumable, and
+refused after the recorded schema changes.
 
-A real-sidecar layer is gated by `ACODE_RENDER_SMOKE_URL`. It was run against
-obscura 0.2.7 over loopback for snapshot geometry, computed styles, the
-accessibility tree, viewport and media emulation, typed input, click
-navigation, full-page and clipped screenshots, the CDP bearer, and the whole
-binary path. CI skips it because CI carries no browser.
+A real-sidecar layer is gated by `ACODE_RENDER_SMOKE_URL`. It was run on the
+revision before the deployment split, against obscura 0.2.7 over loopback, for
+snapshot geometry, computed styles, the accessibility tree, viewport and media
+emulation, typed input, click navigation, full-page and clipped screenshots, the
+CDP bearer, and the whole binary path. It has not been rerun since the split. CI
+skips it because CI carries no browser.
 
 Pending, and not claimed as verified:
 

@@ -78,7 +78,7 @@ func configSettingDefs() []configSettingDef {
 		{key: "web_allowed_origins", label: "web allowed origins", kind: tui.SettingText,
 			hint: "comma-separated; also gates every web_render target"},
 		{key: "web_render_url", label: "web render URL", kind: tui.SettingText,
-			hint: "CDP endpoint (ws, wss, http, https); empty disables web_render"},
+			hint: "CDP endpoint (ws, wss, http, https); empty answers unavailable"},
 		{key: "web_render_timeout", label: "web render timeout", kind: tui.SettingDuration,
 			hint: "positive, at most 120s"},
 		{key: "web_render_key", label: "web render key", kind: tui.SettingSecret,

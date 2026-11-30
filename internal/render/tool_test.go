@@ -181,6 +181,30 @@ func TestAccessibilityFieldsAreSanitizedAndCapped(t *testing.T) {
 	}
 }
 
+func TestAccessibilityWalkIsBoundedByVisitedNodes(t *testing.T) {
+	// A chain of skipped wrappers prints nothing, so the printed-node cap cannot
+	// stop the walk and the depth guard never fires. The visit count bounds it.
+	const chain = maxAXVisited * 2
+	nodes := make([]axNode, 0, chain+1)
+	nodes = append(nodes, axNode{NodeID: "0", Role: axValue{Value: "RootWebArea"}, ChildIDs: []string{"1"}})
+	for index := 1; index <= chain; index++ {
+		node := axNode{NodeID: fmt.Sprintf("%d", index), Role: axValue{Value: "generic"}}
+		if index < chain {
+			node.ChildIDs = []string{fmt.Sprintf("%d", index+1)}
+		}
+		nodes = append(nodes, node)
+	}
+	var builder lineBuilder
+	formatAccessibility(&builder, nodes)
+	output := builder.String()
+	if !strings.Contains(output, "visited nodes") {
+		t.Errorf("the walk was not bounded:\n%s", output)
+	}
+	if !strings.Contains(output, "RootWebArea") {
+		t.Errorf("the root was not printed:\n%s", output)
+	}
+}
+
 func TestFailureMessageIsCapped(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", maxErrorBytes+256)
@@ -713,7 +737,9 @@ func TestInvalidArguments(t *testing.T) {
 	tool := newToolFor(t, f, 5*time.Second)
 	longSelectors := `[` + strings.TrimSuffix(strings.Repeat(`"a",`, 33), ",") + `]`
 	cases := map[string]string{
-		"missing intent":          `{}`,
+		// The url is valid so this case fails only on the missing intent; with
+		// `{}` it would still pass if validateIntent were deleted.
+		"missing intent":          `{"url":"` + fakePageURL + `"}`,
 		"missing url":             `{"intent":"x"}`,
 		"non-http url":            `{"intent":"x","url":"ftp://example.com/"}`,
 		"userinfo url":            `{"intent":"x","url":"http://u:p@example.com/"}`,
@@ -894,6 +920,46 @@ func TestFullPageCaptureUsesContentSize(t *testing.T) {
 	}
 }
 
+func TestCaptureAreaIsBoundedBeforeTheRequest(t *testing.T) {
+	// A page controls the document size and a clip rect, so a request that asks
+	// for a gigapixel surface is refused before the engine is asked to build it.
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		args   string
+		mutate func(*fakeState)
+	}{
+		"full page": {
+			`{"intent":"x","url":"` + fakePageURL + `","mode":"screenshot","full_page":true}`,
+			func(s *fakeState) { s.contentHeight = 1_000_000 },
+		},
+		"clip": {
+			`{"intent":"x","url":"` + fakePageURL + `","mode":"screenshot","clip":"#huge"}`,
+			func(s *fakeState) { s.clipRect = `{"x":0,"y":0,"width":20000,"height":10}` },
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeCDP(t)
+			f.setState(func(s *fakeState) {
+				s.url = fakePageURL
+				s.screenshot = shot.Bytes()
+				test.mutate(s)
+			})
+			tool := newToolFor(t, f, 5*time.Second)
+			result := callTool(t, tool, test.args)
+			if result.Code != tools.CodeTooLarge {
+				t.Fatalf("code = %s, want too_large (%s)", result.Code, result.Error)
+			}
+			if got := f.count("Page.captureScreenshot"); got != 0 {
+				t.Errorf("capture commands = %d, want 0 (the area is checked first)", got)
+			}
+		})
+	}
+}
+
 func TestToolReusesOneConnection(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement() })
@@ -906,6 +972,66 @@ func TestToolReusesOneConnection(t *testing.T) {
 	}
 	if got := f.count("Target.createTarget"); got != 1 {
 		t.Errorf("createTarget calls = %d, want 1 (the connection is reused)", got)
+	}
+}
+
+// closedTarget reports whether the tool asked the engine to close one target.
+func closedTarget(f *fakeCDP, target string) bool {
+	for _, command := range f.recorded() {
+		if command.Method == "Target.closeTarget" && bytes.Contains(command.Params, []byte(`"`+target+`"`)) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDroppingTheConnectionClosesThePageTarget(t *testing.T) {
+	// A target is browser-side state that outlives the socket, so dropping an
+	// idle or failed connection closes the page instead of abandoning it.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement() })
+	tool := newToolFor(t, f, 5*time.Second)
+	if result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`); !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	tool.mu.Lock()
+	tool.dropClientLocked()
+	tool.mu.Unlock()
+	if !closedTarget(f, "target-1") {
+		t.Errorf("the page target was not closed: %+v", f.recorded())
+	}
+}
+
+func TestAPageThatFailsToPrepareIsClosed(t *testing.T) {
+	// The same is true of a page that never finished preparing; the next call
+	// creates its own target, so the failed one must not be left behind.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) { s.url = fakePageURL; s.failFrameTree = true })
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+	if result.Code != tools.CodeFetchFailed {
+		t.Fatalf("code = %s, want fetch_failed (%s)", result.Code, result.Error)
+	}
+	if got := f.count("Target.closeTarget"); got != 1 {
+		t.Fatalf("closeTarget calls = %d, want the failed page only", got)
+	}
+	if !closedTarget(f, "target-1") {
+		t.Errorf("the failed target was not the one closed: %+v", f.recorded())
+	}
+}
+
+func TestAPageThatFailsToAttachIsClosed(t *testing.T) {
+	// The target exists as soon as createTarget answers, so an attach that fails
+	// must close it even though the client never bound a session.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) { s.url = fakePageURL; s.failAttach = true })
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+	if result.Code != tools.CodeFetchFailed {
+		t.Fatalf("code = %s, want fetch_failed (%s)", result.Code, result.Error)
+	}
+	if !closedTarget(f, "target-1") {
+		t.Errorf("the created target was not closed: %+v", f.recorded())
 	}
 }
 

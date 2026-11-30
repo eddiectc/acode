@@ -54,6 +54,14 @@ var errWebSocketProtocol = errors.New("websocket protocol error")
 // wsConn is a client-side RFC 6455 connection. It owns the socket and both
 // directions of the frame codec; concurrent writes are serialized, and a
 // single reader drives readMessage.
+//
+// The codec implements the subset one trusted local CDP peer needs. It verifies
+// the accept key (the security-relevant check) and refuses a masked server
+// frame, reserved bits, a fragmented or over-long control frame, a one-byte
+// close payload, an assembled message over the cap, and non-UTF-8 text. It does
+// not re-check the response's `Upgrade`/`Connection` headers: a peer that
+// answered the handshake it was sent is the only one this client talks to, and a
+// full conformance pass is not worth the code for that peer.
 type wsConn struct {
 	conn net.Conn
 	br   *bufio.Reader
@@ -94,9 +102,13 @@ func dialWebSocket(ctx context.Context, rawURL, bearer string) (*wsConn, error) 
 	dialCtx, cancel := context.WithTimeout(ctx, webSocketHandshakeTimeout)
 	defer cancel()
 	dialer := &net.Dialer{}
-	conn, err := dialer.DialContext(dialCtx, "tcp", u.Host)
+	address, err := webSocketAddress(u)
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", u.Host, err)
+		return nil, err
+	}
+	conn, err := dialer.DialContext(dialCtx, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("dial %s: %w", address, err)
 	}
 	if u.Scheme == "wss" {
 		tlsConn := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12})
@@ -164,6 +176,24 @@ func dialWebSocket(ctx context.Context, rawURL, bearer string) (*wsConn, error) 
 	return &wsConn{conn: conn, br: br}, nil
 }
 
+// webSocketAddress returns the host:port to dial for one WebSocket URL. A URL
+// that names no port is valid (an operator endpoint can be a bare host), so the
+// scheme's default port fills in rather than reaching the dialer as an address
+// it cannot resolve.
+func webSocketAddress(u *url.URL) (string, error) {
+	if u.Port() != "" {
+		return u.Host, nil
+	}
+	switch u.Scheme {
+	case "ws":
+		return net.JoinHostPort(u.Hostname(), "80"), nil
+	case "wss":
+		return net.JoinHostPort(u.Hostname(), "443"), nil
+	default:
+		return "", fmt.Errorf("websocket URL must use ws or wss, got %q", u.Scheme)
+	}
+}
+
 // verifyWebSocketAccept checks the server's Sec-WebSocket-Accept value.
 func verifyWebSocketAccept(got, key string) error {
 	sum := sha1.Sum([]byte(key + webSocketGUID))
@@ -197,6 +227,12 @@ func (c *wsConn) readMessage() ([]byte, error) {
 		case opPong:
 			continue
 		case opClose:
+			// RFC 6455 §5.5.1: a close frame carries no payload or at least two
+			// bytes, so a one-byte payload is a protocol error rather than an
+			// empty reason to echo back.
+			if len(payload) == 1 {
+				return nil, fmt.Errorf("%w: close frame payload is one byte", errWebSocketProtocol)
+			}
 			_ = c.writeFrame(opClose, payload)
 			c.closeSocket()
 			return nil, io.EOF

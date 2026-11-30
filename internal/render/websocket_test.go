@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,50 @@ func readServerMessage(t *testing.T, conn net.Conn, reader *bufio.Reader) (byte,
 		payload[i] ^= mask[i%4]
 	}
 	return opcode, payload
+}
+
+func TestWebSocketAddressDefaultsThePort(t *testing.T) {
+	// ValidateEndpointURL accepts a ws(s) URL with no port, so the dialer fills in
+	// the scheme default instead of failing with "missing port in address".
+	for raw, want := range map[string]string{
+		"ws://sidecar/devtools/browser":        "sidecar:80",
+		"wss://sidecar/devtools/browser":       "sidecar:443",
+		"ws://127.0.0.1:9222/devtools/browser": "127.0.0.1:9222",
+		"wss://[::1]/devtools/browser":         "[::1]:443",
+	} {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		got, err := webSocketAddress(parsed)
+		if err != nil {
+			t.Fatalf("webSocketAddress(%q): %v", raw, err)
+		}
+		if got != want {
+			t.Errorf("webSocketAddress(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	if _, err := webSocketAddress(&url.URL{Scheme: "http", Host: "sidecar"}); err == nil {
+		t.Error("an http scheme was accepted as a dial address")
+	}
+}
+
+func TestWebSocketRejectsAOneByteClose(t *testing.T) {
+	// RFC 6455 §5.5.1 forbids a one-byte close payload; echoing it would report
+	// a protocol violation as a clean end of stream.
+	server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
+		writeServerFrame(t, conn, true, opClose, []byte{0x03}, false)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = ws.Close() }()
+	if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
+		t.Fatalf("err = %v, want protocol error", err)
+	}
 }
 
 func TestWebSocketFragmentedMessage(t *testing.T) {

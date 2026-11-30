@@ -40,15 +40,20 @@ const (
 
 	maxMatchesPerSelector = 20
 	maxMatchesTotal       = 200
-	maxAXNodes            = 200
-	maxLabelBytes         = 120
-	maxElementTextBytes   = 120
-	maxStyleValueBytes    = 200
-	maxAXNameBytes        = 120
-	maxAXPropertyBytes    = 40
-	maxReadyBytes         = 32
-	maxErrorBytes         = 512
-	maxIntentChars        = 200
+	// The accessibility tree is bounded three ways: the printed nodes, the walk
+	// itself (a chain of skipped wrappers prints nothing), and the indent depth.
+	maxAXNodes   = 200
+	maxAXVisited = 2_000
+	maxAXDepth   = 16
+
+	maxLabelBytes       = 120
+	maxElementTextBytes = 120
+	maxStyleValueBytes  = 200
+	maxAXNameBytes      = 120
+	maxAXPropertyBytes  = 40
+	maxReadyBytes       = 32
+	maxErrorBytes       = 512
+	maxIntentChars      = 200
 )
 
 // Mode is the capture mode.

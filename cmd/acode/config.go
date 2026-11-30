@@ -580,7 +580,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 			webOrigins = value
 			return nil
 		})
-	fs.StringVar(&webRenderURL, "web-render-url", env.webRenderURL, "CDP endpoint for web_render: ws, wss, http, or https (default: ACODE_WEB_RENDER_URL, then the config file; empty disables rendering)")
+	fs.StringVar(&webRenderURL, "web-render-url", env.webRenderURL, "CDP endpoint for web_render: ws, wss, http, or https (default: ACODE_WEB_RENDER_URL, then the config file; empty keeps the tool registered and it answers unavailable)")
 	// The key default stays empty so -h and flag-error text never echo the
 	// environment secret; resolution below still prefers an explicit flag.
 	fs.StringVar(&webRenderKey, "web-render-key", "", "CDP bearer token for web_render (default: ACODE_WEB_RENDER_KEY, then the config file; never logged)")

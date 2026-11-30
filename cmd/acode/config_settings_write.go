@@ -261,8 +261,10 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 		return validateWebRenderPairForWrite(h.cfg, *file, key)
 	case "web_render_key":
 		if value == "" {
+			// Removing a key cannot leave a pair invalid, so it is never gated;
+			// ResetSetting clears the same way.
 			file.WebRenderKey = nil
-			return validateWebRenderPairForWrite(h.cfg, *file, key)
+			return nil
 		}
 		if err := render.ValidateKey(value); err != nil {
 			return err
@@ -537,11 +539,9 @@ func clearConfigSetting(cfg config, file *fileConfig, key string) (bool, error) 
 	case "web_fetch_key":
 		return clearString(&file.WebFetchKey)
 	case "web_allowed_origins":
-		changed, err := clearStringList(&file.WebAllowedOrigins)
-		if err != nil || !changed {
-			return changed, err
-		}
-		return true, validateWebRenderPairForWrite(cfg, *file, key)
+		// An empty list cannot make either pair invalid, so clearing it is never
+		// gated; SetSetting clears the same way.
+		return clearStringList(&file.WebAllowedOrigins)
 	case "web_render_url":
 		changed, err := clearString(&file.WebRenderURL)
 		if err != nil || !changed {

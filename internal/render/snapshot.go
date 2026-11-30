@@ -133,6 +133,7 @@ func measure(ctx context.Context, client *cdpClient, prepared preparedArgs) (mea
 		"total":     maxMatchesTotal,
 		"text":      maxElementTextBytes,
 		"label":     maxLabelBytes,
+		"style":     maxStyleValueBytes,
 	}
 	expression := `/*web_render:measure*/(()=>{const cfg=` + jsData(cfg) + `;
 const out={title:document.title,url:location.href,ready:document.readyState,
@@ -152,7 +153,7 @@ for(let i=0;i<cfg.selectors.length;i++){
   const rect=el.getBoundingClientRect();
   const cs=getComputedStyle(el);
   const styles={};
-  for(const name of cfg.styles){const value=cs.getPropertyValue(name);if(value)styles[name]=value;}
+  for(const name of cfg.styles){const value=cs.getPropertyValue(name);if(value)styles[name]=value.slice(0,cfg.style);}
   const tag=el.tagName?el.tagName.toLowerCase():"";
   let label=tag;
   if(el.id)label+="#"+el.id;
@@ -248,11 +249,17 @@ func formatAccessibility(builder *lineBuilder, nodes []axNode) {
 	builder.add("accessibility:")
 
 	written := 0
-	truncated := false
+	truncatedBy := ""
 	visited := make(map[string]bool, len(nodes))
 	var walk func(id string, depth int)
 	walk = func(id string, depth int) {
-		if truncated || depth > 16 {
+		if truncatedBy != "" || depth > maxAXDepth {
+			return
+		}
+		// The depth guard bounds the printed indent only, so the walk itself is
+		// bounded by visited nodes; a chain of skipped wrappers reaches neither.
+		if len(visited) >= maxAXVisited {
+			truncatedBy = fmt.Sprintf("accessibility tree exceeds %d visited nodes", maxAXVisited)
 			return
 		}
 		node := byID[id]
@@ -263,7 +270,7 @@ func formatAccessibility(builder *lineBuilder, nodes []axNode) {
 		nextDepth := depth
 		if !axSkipped(node) {
 			if written >= maxAXNodes {
-				truncated = true
+				truncatedBy = fmt.Sprintf("accessibility tree exceeds %d named nodes", maxAXNodes)
 				return
 			}
 			builder.add(formatAXNode(node, depth))
@@ -280,8 +287,8 @@ func formatAccessibility(builder *lineBuilder, nodes []axNode) {
 	if written == 0 {
 		builder.add("accessibility: (no named nodes)")
 	}
-	if truncated {
-		builder.add(fmt.Sprintf("[truncated: accessibility tree exceeds %d nodes]", maxAXNodes))
+	if truncatedBy != "" {
+		builder.add("[truncated: " + truncatedBy + "]")
 	}
 }
 

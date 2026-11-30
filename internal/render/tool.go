@@ -23,6 +23,11 @@ const (
 	// short idle window still covers the login-then-audit flow inside one run
 	// without holding a socket open for the whole session.
 	defaultIdleTimeout = 60 * time.Second
+
+	// pageCloseTimeout bounds the best-effort Target.closeTarget sent while a
+	// connection is dropped. It runs under the tool lock, so it is short enough
+	// not to delay the next call.
+	pageCloseTimeout = 2 * time.Second
 )
 
 // Config is the operator configuration for one web_render tool.
@@ -30,8 +35,8 @@ type Config struct {
 	// URL is the CDP endpoint: ws, wss, http, or https. Empty disables
 	// rendering; the tool stays registered and returns unavailable.
 	URL string
-	// Key is the bearer token sent in the WebSocket upgrade. It is never
-	// logged or returned.
+	// Key is the bearer token sent in the CDP discovery and WebSocket upgrade
+	// requests. It is never logged or returned.
 	Key string
 	// Timeout bounds one call. Zero selects DefaultTimeout.
 	Timeout time.Duration
@@ -297,7 +302,7 @@ func (t *Tool) ensureClient(ctx context.Context) (*cdpClient, error) {
 	}
 	client := newCDPClient(ctx, ws)
 	if err := client.ensurePage(ctx); err != nil {
-		client.Close()
+		client.Close(ctx)
 		return nil, err
 	}
 	t.client = client
@@ -323,14 +328,20 @@ func (t *Tool) touchLocked() {
 	})
 }
 
-// dropClientLocked closes the connection and forgets it. The caller holds mu.
+// dropClientLocked closes the connection and its page target and forgets both.
+// The caller holds mu.
 func (t *Tool) dropClientLocked() {
 	if t.timer != nil {
 		t.timer.Stop()
 		t.timer = nil
 	}
 	if t.client != nil {
-		t.client.Close()
+		// The socket may already be dead, and the close runs under the tool lock,
+		// so it carries its own short deadline rather than whatever is left of the
+		// call that failed.
+		ctx, cancel := context.WithTimeout(context.Background(), pageCloseTimeout)
+		defer cancel()
+		t.client.Close(ctx)
 		t.client = nil
 	}
 }
@@ -533,7 +544,7 @@ func failureFrom(err error, timeout time.Duration) tools.Result {
 		return tools.Failure(tools.CodeCanceled, "web_render was canceled")
 	case errors.Is(err, errSelectorTimeout):
 		return tools.Result{OK: false, Code: tools.CodeTimeout, Error: message(err.Error()), TimedOut: true}
-	case errors.Is(err, tools.ErrTooLarge), errors.Is(err, errImageTooLarge):
+	case errors.Is(err, tools.ErrTooLarge), errors.Is(err, errImageTooLarge), errors.Is(err, errCaptureTooLarge):
 		return tools.Failure(tools.CodeTooLarge, message(err.Error()))
 	case errors.Is(err, tools.ErrInvalidImage):
 		return tools.Failure(tools.CodeInvalidImage, message(err.Error()))

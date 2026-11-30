@@ -17,10 +17,20 @@ const (
 	// The delivered image is far smaller; this only stops a runaway capture
 	// from exhausting memory.
 	maxCaptureBase64 = 48 << 20
+
+	// maxCaptureEdge and maxCapturePixels bound the surface one capture asks the
+	// engine to rasterize. Both are checked before the command, because
+	// maxCaptureBase64 only sees the payload after the engine has produced it
+	// and the page supplies both the document size and the clip rect.
+	maxCaptureEdge   = 16_384
+	maxCapturePixels = 40_000_000
 )
 
 // errImageTooLarge marks a capture that exceeded the pre-decode cap.
 var errImageTooLarge = errors.New("screenshot is too large to deliver")
+
+// errCaptureTooLarge marks a capture request whose surface exceeds the caps.
+var errCaptureTooLarge = errors.New("screenshot area is too large to request")
 
 // screenshotClip is one page-coordinate capture area.
 type screenshotClip struct {
@@ -112,6 +122,9 @@ func (c *cdpClient) captureScreenshot(ctx context.Context, clip *screenshotClip,
 	params := map[string]any{"format": "png", "fromSurface": true}
 	switch {
 	case clip != nil:
+		if err := checkCaptureArea("the clip", clip.width, clip.height); err != nil {
+			return nil, err
+		}
 		params["clip"] = map[string]any{
 			"x": clip.x, "y": clip.y, "width": clip.width, "height": clip.height, "scale": 1,
 		}
@@ -120,6 +133,9 @@ func (c *cdpClient) captureScreenshot(ctx context.Context, clip *screenshotClip,
 		width, height := page.Width, page.Height
 		if width <= 0 || height <= 0 {
 			return nil, errors.New("document has no content size")
+		}
+		if err := checkCaptureArea("the document", width, height); err != nil {
+			return nil, err
 		}
 		params["clip"] = map[string]any{"x": 0, "y": 0, "width": width, "height": height, "scale": 1}
 		params["captureBeyondViewport"] = true
@@ -147,6 +163,20 @@ func (c *cdpClient) captureScreenshot(ctx context.Context, clip *screenshotClip,
 		return nil, fmt.Errorf("decode screenshot bytes: %w", err)
 	}
 	return data, nil
+}
+
+// checkCaptureArea bounds one requested capture surface before the command is
+// sent. The page supplies both the document size and an element's rect, so an
+// unbounded request can ask the engine for a surface far larger than anything
+// the delivered image keeps. The validity check is part of the bound so a
+// non-finite or negative size cannot slip past a comparison with NaN.
+func checkCaptureArea(what string, width, height float64) error {
+	if !(width > 0 && height > 0) || width > maxCaptureEdge || height > maxCaptureEdge ||
+		width*height > maxCapturePixels {
+		return fmt.Errorf("%w: %s is %.0fx%.0f CSS pixels, limit %d per axis and %d pixels",
+			errCaptureTooLarge, what, width, height, maxCaptureEdge, maxCapturePixels)
+	}
+	return nil
 }
 
 // elementPageRect returns one element's rect in page coordinates.

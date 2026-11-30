@@ -246,9 +246,33 @@ func (c *cdpClient) fail(err error) {
 	_ = c.ws.Close()
 }
 
-// Close closes the connection, failing pending commands.
-func (c *cdpClient) Close() {
+// Close closes the page target and the connection, failing pending commands.
+// The context bounds the target close, which is best effort: a target is
+// browser-side state that outlives the socket, so it is closed explicitly
+// rather than left to an engine that may keep the tab open.
+func (c *cdpClient) Close(ctx context.Context) {
+	c.closePageTarget(ctx)
 	c.fail(io.ErrClosedPipe)
+}
+
+// closeTarget asks the browser to close one page target. It is best effort and
+// goes to the browser session, because a target is closed by the browser rather
+// than by the session that attached it.
+func (c *cdpClient) closeTarget(ctx context.Context, target string) {
+	if target == "" {
+		return
+	}
+	_, _ = c.call(ctx, "Target.closeTarget", map[string]any{"targetId": target}, "")
+}
+
+// closePageTarget closes the bound page target and forgets it.
+func (c *cdpClient) closePageTarget(ctx context.Context) {
+	target := c.pageTarget()
+	if target == "" {
+		return
+	}
+	c.closeTarget(ctx, target)
+	c.bindPage("", "")
 }
 
 // call sends one command and waits for its response. On context expiry the

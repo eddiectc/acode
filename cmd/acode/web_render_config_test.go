@@ -241,6 +241,40 @@ func TestTUIHostSetsWebRenderSettings(t *testing.T) {
 	}
 }
 
+func TestRemovingTheRenderEndpointUnderAHigherLayerKeyIsRefused(t *testing.T) {
+	t.Parallel()
+	// Clearing a key or the origin list cannot invalidate a pair, so neither is
+	// gated and no test can distinguish a gate from its absence. Removing the
+	// endpoint can: a key from a higher layer still needs it, and the next
+	// startup would refuse the mix, so both spellings of the clear are refused.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{
+		"web_render_url": "ws://127.0.0.1:9222",
+		"web_render_key": "secret-token"
+	}`), 0o600); err != nil {
+		t.Fatalf("seed render config: %v", err)
+	}
+	host := settingsHost(t, path, dir)
+	host.cfg.WebRenderKey = "secret-token"
+	host.cfg.SettingSources = map[string]string{"web_render_key": "environment ACODE_WEB_RENDER_KEY"}
+	for name, clear := range map[string]func() error{
+		"SetSetting":   func() error { return host.SetSetting("web_render_url", "") },
+		"ResetSetting": func() error { return host.ResetSetting("web_render_url") },
+	} {
+		if err := clear(); err == nil || !strings.Contains(err.Error(), "web_render_url") {
+			t.Fatalf("%s(web_render_url) = %v, want a refusal naming the key", name, err)
+		}
+	}
+	loaded, err := loadFileConfig(path, true)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if loaded.WebRenderURL == nil {
+		t.Fatal("a refused clear removed the endpoint")
+	}
+}
+
 func TestAgentDefinitionsMayGrantWebRender(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()

@@ -32,28 +32,60 @@ func (c *cdpClient) ensurePage(ctx context.Context) error {
 	if c.pageReady {
 		return c.adoptSession(ctx)
 	}
+	target, err := c.createPage(ctx)
+	if err != nil {
+		return err
+	}
+	// A created target is browser-side state and outlives this socket, so every
+	// later failure closes it instead of leaving it behind; the next call
+	// creates its own.
+	if err := c.attachPage(ctx, target); err != nil {
+		c.closeTarget(ctx, target)
+		return err
+	}
+	if err := c.enablePage(ctx); err != nil {
+		c.closeTarget(ctx, target)
+		c.bindPage("", "")
+		return err
+	}
+	c.pageReady = true
+	return nil
+}
+
+// createPage creates one page target.
+func (c *cdpClient) createPage(ctx context.Context) (string, error) {
 	var created struct {
 		TargetID string `json:"targetId"`
 	}
 	raw, err := c.call(ctx, "Target.createTarget", map[string]any{"url": "about:blank"}, "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := jsonv2.Unmarshal(raw, &created); err != nil || created.TargetID == "" {
-		return errors.New("sidecar did not return a page target")
+		return "", errors.New("sidecar did not return a page target")
 	}
+	return created.TargetID, nil
+}
+
+// attachPage attaches one page target and binds the session it was given.
+func (c *cdpClient) attachPage(ctx context.Context, target string) error {
 	var attached struct {
 		SessionID string `json:"sessionId"`
 	}
-	raw, err = c.call(ctx, "Target.attachToTarget", map[string]any{"targetId": created.TargetID, "flatten": true}, "")
+	raw, err := c.call(ctx, "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true}, "")
 	if err != nil {
 		return err
 	}
 	if err := jsonv2.Unmarshal(raw, &attached); err != nil || attached.SessionID == "" {
 		return errors.New("sidecar did not attach the page target")
 	}
-	c.bindPage(created.TargetID, attached.SessionID)
+	c.bindPage(target, attached.SessionID)
+	return nil
+}
 
+// enablePage enables the domains the tool needs on the attached page and
+// records its main frame.
+func (c *cdpClient) enablePage(ctx context.Context) error {
 	if _, err := c.call(ctx, "Page.enable", nil, c.pageSession()); err != nil {
 		return err
 	}
@@ -73,7 +105,7 @@ func (c *cdpClient) ensurePage(ctx context.Context) error {
 			} `json:"frame"`
 		} `json:"frameTree"`
 	}
-	raw, err = c.call(ctx, "Page.getFrameTree", nil, c.pageSession())
+	raw, err := c.call(ctx, "Page.getFrameTree", nil, c.pageSession())
 	if err != nil {
 		return err
 	}
@@ -81,7 +113,6 @@ func (c *cdpClient) ensurePage(ctx context.Context) error {
 		return fmt.Errorf("decode frame tree: %w", err)
 	}
 	c.mainFrameID = tree.FrameTree.Frame.ID
-	c.pageReady = true
 	return nil
 }
 
