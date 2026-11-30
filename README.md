@@ -87,11 +87,11 @@ says where a fact belongs; SDK contracts are documented in
 ## Contributing
 
 Follow [AGENTS.md](AGENTS.md), the [coding standard](docs/coding-standard.md),
-and the [definition of done](docs/definition-of-done.md); `make dod` is the
-gate. Keep SDK changes in aharness. `main` is protected: work on a short-lived
-branch, keep history linear, and merge only with `make dod` green. A release is
-an annotated `vX.Y.Z` tag on a green `main` commit
-([release.md](docs/release.md)).
+the [review rules](docs/review.md), and the
+[definition of done](docs/definition-of-done.md); `make dod` is the gate. Keep
+SDK changes in aharness. `main` is protected: work on a short-lived branch, keep
+history linear, and merge only with `make dod` green. A release is an annotated
+`vX.Y.Z` tag on a green `main` commit ([release.md](docs/release.md)).
 
 AI agents author and review much of this repository; a person is accountable for
 every merge, and the rules and gates above apply unchanged.

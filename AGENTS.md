@@ -18,7 +18,8 @@ in [docs/limits.md](docs/limits.md); the testing strategy is in
 [docs/testing-strategy.md](docs/testing-strategy.md); the execution boundary and
 the container image are in [docs/isolation.md](docs/isolation.md) and
 [docs/container.md](docs/container.md); the branch, commit, and release process
-are in [docs/release.md](docs/release.md).
+are in [docs/release.md](docs/release.md); and how a change is reviewed is in
+[docs/review.md](docs/review.md).
 Every change verifies
 against [docs/definition-of-done.md](docs/definition-of-done.md). The
 [documentation map](docs/README.md) explains where reference and research live;
@@ -52,6 +53,9 @@ Non-negotiables:
   SDK; never leave child processes behind in the app.
 - Use `encoding/json/v2` + `jsontext` for JSONL and protocol JSON; sanitize
   invalid UTF-8 before it reaches the transcript or log.
+- A change is reviewed in a context that did not write it. Do not treat a green
+  `make dod`, or your own re-reading of a diff you produced, as a review
+  ([review.md](docs/review.md)).
 - TUI tests use the fake host and Bubble Tea fake input/output; integration
   tests use fake provider/catalog/search servers and `t.TempDir`. No real
   network or `time.Sleep`-based waiting.
