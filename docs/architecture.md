@@ -28,9 +28,12 @@ acode depends on the aharness module and imports its component packages:
 The dependency direction is one-way: acode imports aharness, never the reverse.
 acode owns flags, environment and config-file parsing, mode selection, signals,
 terminal I/O, presentation, exit codes, and all user-facing behavior. There is
-no loop, projection, tool implementation, provider wire format, or session
-schema in this repository. Those change in aharness and arrive through the
-module dependency.
+no loop, projection, built-in tool, provider wire format, or session
+schema in this repository; those change in aharness and arrive through the
+module dependency. The one host-owned tool is `web_render` (`internal/render`),
+registered through the SDK's custom-tool contract because it needs an operator
+endpoint and per-call approval; its schema is a recorded session contract
+([web-render.md](web-render.md)).
 
 Two prompt surfaces are product content and live here, because the SDK ships
 them for no host: the five role definitions in `cmd/acode/agents/` are the base
@@ -89,6 +92,7 @@ cmd/acode/
   engine.go            # engine spec inputs, per-run selection, completer factory
   config.go            # flags, environment, validation, discovery resolution
   fileconfig.go        # optional JSON config file: schema, load, layered resolution
+  render.go            # web_render registry factory, policy, and grants
   config_settings.go   # /settings read/write model
   config_settings_write.go # atomic config-file editing
   control.go           # operation controller and batch signal delivery
@@ -100,6 +104,12 @@ cmd/acode/
   tui.go               # TUI host over engine.Host, -ui-json wiring, summary
   textsink.go          # streamed stdout newline handling
   version.go           # build metadata
+internal/render/
+  tool.go              # web_render call flow, actions, and result mapping
+  cdp.go               # browser-level CDP client and endpoint discovery
+  websocket.go         # RFC 6455 client subset for the CDP transport
+  snapshot.go          # fixed measurement script, AX and text formatting
+  screenshot.go        # clip/full-page capture and image normalization
 internal/tui/
   app.go               # tea.Model, Host/Run contracts, modes, keys, lifecycle
   commands.go          # slash-command parser, completion, dispatch, help
@@ -141,9 +151,10 @@ callback that writes streamed text through `textsink` and tool/notice activity
 through the batch renderer. The runner and the session store are the same ones
 the TUI uses. A new or forked batch session leaves the session grant unset,
 which the SDK reads as the full recorded toolset, and narrows only the root
-through `root_tools`: every tool of the recorded version except `delegate`.
-The root grant is inherited by resume, so a session first created by batch is
-permanently non-delegating, in batch or in the TUI. A resumed session keeps its
+through `root_tools`: every tool of the recorded version except `delegate`,
+plus a registered custom tool. The root grant is inherited by resume, so a
+session first created by batch is permanently non-delegating, in batch or in
+the TUI. A resumed session keeps its
 recorded contract, and batch configures no spawner, so `delegate` can only
 return `unavailable` even when the recorded grant offers it.
 
@@ -160,7 +171,7 @@ and the session header.
 
 Opening a session follows the batch path. `engine.Inspect` reads the recorded
 state without taking the lock, app policy runs (`applySessionDefaults`,
-`validateSessionRules`, the custom-tool refusal), and `engine.Open` validates
+`validateSessionRules`, the recorded-custom-tool check), and `engine.Open` validates
 and records the contract. A new TUI session reads the workspace-root
 `AGENTS.md` and passes it as `Spec.AppendPrompt`; the engine renders the prompt,
 folds and caps the text, records `system_prompt` and `appended_prompt`, and

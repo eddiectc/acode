@@ -77,7 +77,10 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `web_fetch_provider` | string | `-web-fetch-provider` / `ACODE_WEB_FETCH_PROVIDER` | `builtin` (default) or `crawl4ai`; selected once at startup with no fallback. |
 | `web_fetch_url` | string | `-web-fetch-url` / `ACODE_WEB_FETCH_URL` | Provider endpoint; empty for builtin and required for crawl4ai. Absolute http(s), no userinfo or fragment, at most 8 KiB; loopback and private hosts are allowed. |
 | `web_fetch_key` | string | `-web-fetch-key` / `ACODE_WEB_FETCH_KEY` | Optional provider bearer token; sent only to the provider and never logged. Prefer the environment. |
-| `web_allowed_origins` | array of strings | `-web-allowed-origins` / `ACODE_WEB_ALLOWED_ORIGINS` | Exact `scheme://host:port` origins that may resolve to loopback, private, or shared address space. Empty (default) keeps the refusal, so a local dev server is reachable only when named here. The flag and environment accept a comma-separated list; every layer is normalized and deduplicated by the SDK parser. Metadata, link-local, unspecified, multicast, documentation, benchmarking, reserved, and IPv4-mapped/NAT64-wrapped addresses stay blocked even for a listed origin. The builtin provider enforces the list on every hop; `crawl4ai` rejects a non-empty list because it cannot, so the pair is a config error. [limits](limits.md) records the row and links the SDK's entry and size caps. |
+| `web_allowed_origins` | array of strings | `-web-allowed-origins` / `ACODE_WEB_ALLOWED_ORIGINS` | Exact `scheme://host:port` origins that may resolve to loopback, private, or shared address space. Empty (default) keeps the refusal, so a local dev server is reachable only when named here. The flag and environment accept a comma-separated list; every layer is normalized and deduplicated by the SDK parser. Metadata, link-local, unspecified, multicast, documentation, benchmarking, reserved, and IPv4-mapped/NAT64-wrapped addresses stay blocked even for a listed origin. The builtin provider enforces the list on every hop; `crawl4ai` rejects a non-empty list because it cannot, so the pair is a config error. Also gates every `web_render` target. [limits](limits.md) records the row and links the SDK's entry and size caps. |
+| `web_render_url` | string | `-web-render-url` / `ACODE_WEB_RENDER_URL` | CDP endpoint for `web_render`: absolute `ws`, `wss`, `http`, or `https` with no userinfo, query, or fragment. Empty keeps the tool registered and it returns `unavailable`. With no `web_allowed_origins` entry it starts and denies every target. In `-batch` it also needs `-web-allowed-origins` on the invocation. [web-render.md](web-render.md) owns the behavior. |
+| `web_render_key` | string | `-web-render-key` / `ACODE_WEB_RENDER_KEY` | Optional CDP bearer token; sent only in the upgrade request and never logged. Requires an endpoint. Prefer the environment. |
+| `web_render_timeout` | duration | `-web-render-timeout` / `ACODE_WEB_RENDER_TIMEOUT` | One `web_render` call, from discovery through capture. Must be positive and at most 120s; default 30s. |
 | `thinking_effort` | string | `-thinking-effort` / `ACODE_THINKING_EFFORT` | `default` clears. |
 | `max_turns` | integer | `-max-turns` / `ACODE_MAX_TURNS` | 0 is unlimited; negative is invalid. |
 | `max_total_tokens` | integer | `-max-total-tokens` / `ACODE_MAX_TOTAL_TOKENS` | 0 is unlimited; negative is invalid. Child (delegated) tokens count against it. |
@@ -101,14 +104,14 @@ shows the saved value or the current effective value, the winning layer (`file`,
 `flag`, `env`, or `current`), and validates the file's own values before each
 atomic 0600 replacement. A saved value applies at the next startup; `ui_rich`,
 `ui_expand_all`, and `ui_theme` also apply to the current process immediately.
-`web_fetch_key` is never displayed, prefilled, or echoed; the row reports
-whether it is set, and an incomplete `web_fetch` provider/endpoint pair is
-reported as a warning because either key can be entered first.
+`web_fetch_key` and `web_render_key` are never displayed, prefilled, or echoed;
+each row reports whether it is set, and an incomplete pair is a warning, not a
+refusal, because either key can be entered first.
 `web_allowed_origins` is edited as a comma-separated list; a non-empty list with
 `crawl4ai` is refused, including when a flag or environment layer supplies the
-other half of the pair, because that provider cannot enforce it. The browser
-also warns when an already-saved pair would be invalid at the next startup.
-Clearing the key is never gated.
+other half, because that provider cannot enforce it. A `web_render_key` with no
+endpoint is refused; an endpoint with no origin is accepted, as at startup, and
+the tool then denies every target. Clearing a key is never gated.
 See [commands.md § `/settings`](commands.md#settings).
 
 Deliberately **not** configurable in the file:
@@ -220,6 +223,9 @@ browsers report that settings cannot be saved.
 | `ACODE_WEB_FETCH_URL` | `-web-fetch-url` |
 | `ACODE_WEB_FETCH_KEY` | `-web-fetch-key` |
 | `ACODE_WEB_ALLOWED_ORIGINS` | `-web-allowed-origins` |
+| `ACODE_WEB_RENDER_URL` | `-web-render-url` |
+| `ACODE_WEB_RENDER_KEY` | `-web-render-key` |
+| `ACODE_WEB_RENDER_TIMEOUT` | `-web-render-timeout` |
 | `ACODE_THINKING_EFFORT` | `-thinking-effort` |
 | `ACODE_MAX_TURNS` | `-max-turns` |
 | `ACODE_MAX_TOTAL_TOKENS` | `-max-total-tokens` |
@@ -258,6 +264,7 @@ deployment, the provider plan, or the task:
 | **Web request timeout** (30s) | A web fetch is not a model generation; the 15-minute provider timeout is wrong for it. The 120s ceiling keeps a single tool call bounded. | flag, env, config |
 | **Web fetch provider** (`builtin`) | A JavaScript-heavy page needs an operator-run renderer. `builtin` keeps everything in-process; `crawl4ai` delegates rendering and moves the target egress boundary to the provider. | flag, env, config |
 | **Web provider endpoint/key** (unset) | The Crawl4AI host and token differ per deployment; the endpoint is required only for that provider, and the key belongs in the environment where possible. | flag, env, config |
+| **Web render endpoint/key/timeout** (unset, unset, 30s) | The sidecar address, its token, and the call bound are deployment facts, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
 | **Web fetch allowed origins** (none) | A local dev server needs its exact origin named by the operator, while the default refusal of loopback, private, and shared addresses stays in force. The list is never widened by model input or fetched content. | flag, env, config |
 | **Model / provider / base URL / workspace** | The everyday selectors. | flag, env, config |
 

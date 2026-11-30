@@ -1,0 +1,169 @@
+# web_render
+
+- **Date:** 2026-11-28
+- **Status:** current for acode.
+- **Related:** [configuration](configuration.md) for the keys,
+  [limits](limits.md) for the caps, [architecture](architecture.md) for the
+  host boundary, and the aharness custom-tool contract in
+  [tool.go](https://github.com/eddiectc/aharness/blob/main/tool.go).
+- **Agent entry point:** [AGENTS.md](../AGENTS.md)
+
+`web_render` is acode's host-owned observation tool. It drives an
+operator-provided CDP sidecar and returns either measured text — document
+geometry, a bounding rect and computed styles per selector, the accessibility
+tree — or a PNG screenshot. A new session records it in
+`session_start.custom_tools`; the tool stays registered when no endpoint is
+configured and answers `unavailable`, so the recorded contract survives an
+operator who has not provisioned a sidecar yet. A resumed or forked session
+keeps its recorded contract: a log written before the tool existed is not
+widened.
+
+acode ships no renderer and starts no browser. The sidecar is deployment, not a
+dependency of the binary or the published image.
+
+## 1. Configuration
+
+The endpoint, bearer token, and call timeout are ordinary layered settings:
+`web_render_url`, `web_render_key`, and `web_render_timeout`, with
+`-web-render-*` flags and `ACODE_WEB_RENDER_*` variables. Their defaults,
+bounds, and flag spellings live in [configuration.md](configuration.md) and the
+numeric caps in [limits.md](limits.md); this section records only the rules
+that span keys.
+
+- **Targets are operator-named.** Every target origin must appear in
+  `web_allowed_origins`, the same exact `scheme://host:port` list `web_fetch`
+  uses. There is no public-web default: a page is renderable only when its
+  origin is named. A key without an endpoint is a startup error; an endpoint
+  with an empty list starts and denies every target, because the list is shared
+  and an operator switching `web_fetch` to `crawl4ai` must clear it.
+- **The list is shared, not duplicated.** Because `web_allowed_origins`
+  currently requires the builtin `web_fetch` provider, `web_render` inherits
+  that pairing: a `crawl4ai` configuration cannot name a render origin. This is
+  a known coupling, not a second policy, and the follow-up is an SDK change
+  rather than a second list here.
+- **Batch needs the flag.** A `-batch` run has nobody to approve reaching a
+  local origin, so the operator's `-web-allowed-origins` on that invocation is
+  the approval. A list from the environment or the config file is not, and
+  every call is `permission_denied` naming the flag. The tool stays in the root
+  grant, because omitting it would record a narrowed grant that resume
+  inherits and the next interactive run would lose it.
+- **Endpoint shapes.** `ws://`, `wss://`, `http://`, and `https://` are
+  accepted with no userinfo, query, or fragment. An `http(s)` endpoint names
+  the CDP server root and is resolved through `/json/version`; a `ws(s)` URL
+  with a path is used directly as the browser WebSocket endpoint. The bearer
+  token is sent in the upgrade request and is never logged.
+
+## 2. The call
+
+| Parameter | Type | Mode | Notes |
+|---|---|---|---|
+| `intent` | string | both | Required; one line. |
+| `url` | string | both | Starting page. Optional only when the first action is `navigate`. |
+| `mode` | string | both | `snapshot` (default) or `screenshot`. |
+| `viewport` | object | both | `{width, height}` in CSS pixels; default 1440×900. |
+| `wait_for` | string | both | CSS selector awaited after the actions and before capture. |
+| `media` | object | both | `{scheme: light\|dark, reduced_motion: bool}`. |
+| `selectors` | []string | snapshot | Each match reports a rect and the computed-style set. |
+| `styles` | []string | snapshot | CSS property names; a fixed default set applies otherwise. |
+| `ax` | bool | snapshot | Include roles, names, levels, and state. |
+| `actions` | []object | both | Up to 8, in order. |
+| `full_page` | bool | screenshot | Capture the whole document instead of the viewport. |
+| `clip` | string | screenshot | CSS selector to crop to. |
+
+An action is one of `navigate` (`url`), `click`, `hover`, `focus` (`selector`),
+`scroll` (a `selector` to bring into view, or `dx`/`dy` pixels), and `type`
+(`selector`, `text`). The enum is closed: there is no JavaScript action, and no
+model-supplied code runs. Selectors, style names, and text reach fixed scripts
+as JSON-encoded data.
+
+Navigation is ordered. A `navigate`, and a `click` that starts a document load
+while the click settles, both wait for the main frame's load event — or for a
+same-document transition — before the next action or capture runs. A click whose
+handler moves the document without the engine reporting a load start is caught
+by comparing the location before and after; a navigation a page schedules later
+than that window is not awaited, which is why the origin is re-checked before a
+result is returned. A popup target is closed, never attached: following a popup
+is a session decision, not part of one call.
+
+## 3. Output
+
+A snapshot is text, capped and sanitized for the transcript:
+
+```text
+url: http://127.0.0.1:8888/dashboard
+title: Dashboard
+ready: complete
+viewport: 1440x900
+document: 1440x2610
+selector "#card": 3 matches
+  [0] div#card.card  rect=12,120 328x88 visible=yes  display=flex  color=rgb(0, 0, 0) ...
+accessibility:
+  RootWebArea
+    heading name="Overview" level=1
+```
+
+Computed styles use longhands because shorthand resolution differs between
+engines. The default set covers display, position, color, background, font,
+line height, the four margins, the four paddings, the four border widths,
+overflow, alignment, opacity, and z-index.
+
+A screenshot returns a PNG image through the SDK's image path — sniffed,
+downscaled, and capped exactly as `read_image` — with a caption naming the final
+URL, dimensions, bytes, and capture mode.
+
+Every successful result carries `final_url`, the document location after the
+last action, and the same value in `details.final_url`. A popup adds
+`details.popup_opened` and, when its origin is allowed, `details.popup_url`; a
+popup on an excluded origin is reported as opened and left unnamed
+(`details.popup_denied`), because naming it would hand the model a URL the
+operator excluded. Result codes reuse the SDK vocabulary: `ok`,
+`invalid_args`, `permission_denied`, `unavailable`, `timeout`, `canceled`,
+`too_large`, `invalid_image`, and `fetch_failed`. A rendered document that is
+not an http(s) page — `about:blank` or a failed load — is `fetch_failed`, not a
+policy denial.
+
+## 4. Safety and state
+
+- **Origin containment.** The top-level URL, every `navigate` action, and the
+  document after a click are checked against `web_allowed_origins` before any
+  measurement is reported, and the document is checked once more after the
+  capture. A document that moves outside the list is `permission_denied` and its
+  text or bytes are discarded. The check happens after the sidecar has already
+  made the request, and it does not bound subresources the page itself fetches:
+  the allowlist is a document policy, not a network boundary, and the engine's
+  own address policy is outside acode's control.
+- **Untrusted content.** Page text, names, and CSS values are untrusted data,
+  sanitized as invalid UTF-8 and control characters, and capped. They never
+  become instructions to the tool.
+- **Secret handling.** The bearer token is never logged, returned, or echoed in
+  an error; startup logs the endpoint host only.
+- **State lifetime.** One tool instance keeps one CDP connection and one page
+  for the duration of a run, and closes them after an idle window. Cookies and
+  storage survive calls within that run, so a login rendered with `actions` can
+  be followed by an audit in the same run. They do not survive a new run; an
+  explicit session verb is not shipped. Enabling `log_requests` writes
+  model-visible page text and screenshot bytes to the session log.
+- **No model code.** There is no `eval` action, no script parameter, and no
+  `--allow-file-access`; the sidecar answers a fixed command set.
+
+## 5. Verification
+
+`internal/render` tests use a fake CDP WebSocket server: the protocol handshake,
+fixed-script evaluation, actions, click navigation, `final_url`, popup
+reporting, origin denial, timeouts, screenshot normalization, the recorded
+schema, and argument fuzzing. `cmd/acode` integration tests run the real binary
+through a fake provider and assert the tool is offered, dispatched, recorded,
+resumable, and refused after the recorded schema changes.
+
+A real-sidecar layer is gated by `ACODE_RENDER_SMOKE_URL`. It was run against
+obscura 0.2.7 over loopback for snapshot geometry, computed styles, the
+accessibility tree, viewport and media emulation, typed input, click
+navigation, full-page and clipped screenshots, the CDP bearer, and the whole
+binary path. CI skips it because CI carries no browser.
+
+Pending, and not claimed as verified:
+
+- A popup end to end: obscura 0.2.7 returns `null` from `window.open`, so the
+  popup path is covered by the fake CDP server, not a real engine.
+- An authenticated dashboard across a real login, a long-running dev server,
+  and any engine heavier than a fixture page.

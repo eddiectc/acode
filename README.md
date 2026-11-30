@@ -69,9 +69,12 @@ Each area links to the reference that owns its detail.
 - **Configuration** — flag > environment > config file > default, written
   through `/settings` and `/agents`
   ([configuration.md](docs/configuration.md)).
-- **Web tools** — operator-configured SearXNG search, a native HTML fetch, and
-  an opt-in allowlist for named loopback, private, or shared origins
-  ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md)).
+- **Web tools** — operator-configured SearXNG search, a native HTML fetch, an
+  opt-in allowlist for named loopback, private, or shared origins, and
+  `web_render` geometry, computed styles, accessibility trees, and PNG
+  screenshots through an operator-provided CDP sidecar
+  ([configuration.md](docs/configuration.md), [web-render.md](docs/web-render.md),
+  [limits.md](docs/limits.md)).
 - **Isolation** — no built-in sandbox and no approvals: run acode under
   bubblewrap, a container, or a VM ([isolation.md](docs/isolation.md)).
 - **Limits and exit codes** — every cap and the status-to-code mapping
