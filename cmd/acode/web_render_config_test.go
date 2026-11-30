@@ -180,8 +180,8 @@ func TestTUIHostSetsWebRenderSettings(t *testing.T) {
 	path := dir + "/config.json"
 	host := settingsHost(t, path, dir)
 
-	// A key without an endpoint and an endpoint without an origin are both
-	// refused, so the editor cannot save a configuration startup would reject.
+	// A key without an endpoint is refused; an endpoint without an origin is
+	// accepted, as it is at startup.
 	if err := host.SetSetting("web_render_key", "secret-token"); err == nil {
 		t.Fatal("a key without an endpoint was saved")
 	}
