@@ -52,10 +52,9 @@ func (c *cdpClient) ensurePage(ctx context.Context) error {
 	if err := jsonv2.Unmarshal(raw, &attached); err != nil || attached.SessionID == "" {
 		return errors.New("sidecar did not attach the page target")
 	}
-	c.targetID = created.TargetID
-	c.sessionID = attached.SessionID
+	c.bindPage(created.TargetID, attached.SessionID)
 
-	if _, err := c.call(ctx, "Page.enable", nil, c.sessionID); err != nil {
+	if _, err := c.call(ctx, "Page.enable", nil, c.pageSession()); err != nil {
 		return err
 	}
 	// Discovery is best effort: an engine that does not implement target
@@ -64,7 +63,7 @@ func (c *cdpClient) ensurePage(ctx context.Context) error {
 	// Lifecycle events name the frame that loaded; loadEventFired alone is
 	// ambiguous when a subframe finishes first. Not every engine implements
 	// the enable switch, so a failure falls back to loadEventFired.
-	_, lifecycleErr := c.call(ctx, "Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}, c.sessionID)
+	_, lifecycleErr := c.call(ctx, "Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}, c.pageSession())
 	c.lifecycle = lifecycleErr == nil
 
 	var tree struct {
@@ -74,7 +73,7 @@ func (c *cdpClient) ensurePage(ctx context.Context) error {
 			} `json:"frame"`
 		} `json:"frameTree"`
 	}
-	raw, err = c.call(ctx, "Page.getFrameTree", nil, c.sessionID)
+	raw, err = c.call(ctx, "Page.getFrameTree", nil, c.pageSession())
 	if err != nil {
 		return err
 	}
@@ -100,7 +99,7 @@ func (c *cdpClient) navigate(ctx context.Context, rawURL string) error {
 		LoaderID  string `json:"loaderId"`
 		ErrorText string `json:"errorText"`
 	}
-	raw, err := c.call(ctx, "Page.navigate", map[string]any{"url": rawURL}, c.sessionID)
+	raw, err := c.call(ctx, "Page.navigate", map[string]any{"url": rawURL}, c.pageSession())
 	if err != nil {
 		return err
 	}
@@ -238,7 +237,7 @@ func (c *cdpClient) evalValue(ctx context.Context, expression string) (jsontext.
 		"returnByValue": true,
 		"awaitPromise":  true,
 	}
-	raw, err := c.call(ctx, "Runtime.evaluate", request, c.sessionID)
+	raw, err := c.call(ctx, "Runtime.evaluate", request, c.pageSession())
 	if err != nil {
 		return nil, err
 	}

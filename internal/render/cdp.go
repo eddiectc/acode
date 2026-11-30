@@ -56,6 +56,9 @@ type cdpClient struct {
 	closed  error
 	done    chan struct{}
 
+	// targetID and sessionID bind the client to the page target and are read by
+	// the read loop, which matches an announced attach against them, so both go
+	// through mu (TestInitialAttachAnnouncementIsNotAdopted).
 	targetID    string
 	sessionID   string
 	mainFrameID string
@@ -152,14 +155,43 @@ func (c *cdpClient) noteAttachedSession(params jsontext.Value) {
 	if err := jsonv2.Unmarshal(params, &payload); err != nil {
 		return
 	}
-	if payload.SessionID == "" || payload.TargetInfo.TargetID != c.targetID {
+	if payload.SessionID == "" || payload.TargetInfo.TargetID == "" {
 		return
 	}
+	// The tool goroutine binds the target and session while this goroutine reads
+	// them, so both go under mu. An unbound client keeps an announcement: it
+	// attaches one target and has issued no other attach for it to belong to.
 	c.mu.Lock()
-	if payload.SessionID != c.sessionID {
-		c.nextSession = payload.SessionID
+	defer c.mu.Unlock()
+	if c.targetID != "" && payload.TargetInfo.TargetID != c.targetID {
+		return
 	}
-	c.mu.Unlock()
+	if payload.SessionID == c.sessionID {
+		return
+	}
+	c.nextSession = payload.SessionID
+}
+
+// pageTarget returns the attached page target.
+func (c *cdpClient) pageTarget() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.targetID
+}
+
+// pageSession returns the session the client commands.
+func (c *cdpClient) pageSession() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sessionID
+}
+
+// bindPage records the page target and the session the engine attached to it.
+func (c *cdpClient) bindPage(targetID, sessionID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.targetID = targetID
+	c.sessionID = sessionID
 }
 
 // adoptSession switches to a session the engine re-attached to the page target
@@ -168,17 +200,18 @@ func (c *cdpClient) adoptSession(ctx context.Context) error {
 	c.mu.Lock()
 	next := c.nextSession
 	c.nextSession = ""
-	c.mu.Unlock()
 	if next == "" || next == c.sessionID {
+		c.mu.Unlock()
 		return nil
 	}
 	c.sessionID = next
-	if _, err := c.call(ctx, "Page.enable", nil, c.sessionID); err != nil {
+	c.mu.Unlock()
+	if _, err := c.call(ctx, "Page.enable", nil, next); err != nil {
 		return err
 	}
-	_, lifecycleErr := c.call(ctx, "Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}, c.sessionID)
+	_, lifecycleErr := c.call(ctx, "Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}, next)
 	c.lifecycle = lifecycleErr == nil
-	_, _ = c.call(ctx, "Accessibility.enable", nil, c.sessionID)
+	_, _ = c.call(ctx, "Accessibility.enable", nil, next)
 	return nil
 }
 

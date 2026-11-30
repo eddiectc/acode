@@ -71,6 +71,13 @@ type fakeState struct {
 	// rotateSessionOnClick models an engine that attaches a new CDP session to
 	// the page after a navigation and delivers the new document's events there.
 	rotateSessionOnClick bool
+	// announceAttach names a session the engine announces for the page target in
+	// reply to Target.attachToTarget. Engines that auto-attach do this, and the
+	// announcement races the tool binding the target unless both are guarded.
+	announceAttach string
+	// announceAttachFirst sends the announcement before the attach reply, which
+	// is the order that reaches the read loop while the target is still unbound.
+	announceAttachFirst bool
 }
 
 // newFakeCDP starts a fake browser.
@@ -263,7 +270,15 @@ func (f *fakeCDP) handleCommand(c *fakeConn, request rpcMessage) {
 	case "Target.createTarget":
 		c.respond(request.ID, map[string]any{"targetId": "target-1"})
 	case "Target.attachToTarget":
+		if state.announceAttach != "" && state.announceAttachFirst {
+			// An auto-attaching engine can announce the session before the attach
+			// reply is written, so the tool learns of it while still unbound.
+			c.announceAttach(state.announceAttach)
+		}
 		c.respond(request.ID, map[string]any{"sessionId": "session-1"})
+		if state.announceAttach != "" && !state.announceAttachFirst {
+			c.announceAttach(state.announceAttach)
+		}
 	case "Page.enable", "Page.setLifecycleEventsEnabled", "Target.setDiscoverTargets", "Accessibility.enable",
 		"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia":
 		c.respond(request.ID, map[string]any{})
@@ -387,15 +402,20 @@ func valueType(value any) string {
 	}
 }
 
+// announceAttach reports a session the engine bound to the page target.
+func (c *fakeConn) announceAttach(session string) {
+	c.send("Target.attachedToTarget", map[string]any{
+		"sessionId":  session,
+		"targetInfo": map[string]any{"targetId": "target-1", "type": "page"},
+	}, "")
+}
+
 // handleClick runs the scripted consequence of a click.
 func (f *fakeCDP) handleClick(c *fakeConn, state fakeState) {
 	if state.rotateSessionOnClick && state.navigateOnClick != "" {
 		// The new session is announced first, exactly as a re-attaching engine
 		// does, and every later event for the document arrives on it.
-		c.send("Target.attachedToTarget", map[string]any{
-			"sessionId":  "session-2",
-			"targetInfo": map[string]any{"targetId": "target-1", "type": "page"},
-		}, "")
+		c.announceAttach("session-2")
 	}
 	if state.popupOnClick != nil {
 		popup := *state.popupOnClick

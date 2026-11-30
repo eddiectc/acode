@@ -93,12 +93,13 @@ func (c *cdpClient) click(ctx context.Context, at point) (string, bool, error) {
 
 	popup := popupState{}
 	navigating := false
+	target := c.pageTarget()
 	timer := time.NewTimer(clickNavigationGrace)
 	defer timer.Stop()
 	for {
 		select {
 		case event := <-sub.ch:
-			popup.observe(c.targetID, event)
+			popup.observe(target, event)
 			done, started, err := c.classifyClickEvent(event)
 			if err != nil {
 				return popup.url, false, err
@@ -244,8 +245,9 @@ func (p *popupState) findInTargets(ctx context.Context, c *cdpClient) {
 	if err := jsonv2.Unmarshal(raw, &targets); err != nil {
 		return
 	}
+	target := c.pageTarget()
 	for _, info := range targets.TargetInfos {
-		if info.OpenerID != c.targetID || info.TargetID == c.targetID {
+		if info.OpenerID != target || info.TargetID == target {
 			continue
 		}
 		if info.Type != "" && info.Type != "page" {
@@ -296,7 +298,7 @@ func (c *cdpClient) insertText(ctx context.Context, selector, text string) error
 	if _, err := c.focusScript(ctx, selector, true); err != nil {
 		return err
 	}
-	_, err := c.call(ctx, "Input.insertText", map[string]any{"text": text}, c.sessionID)
+	_, err := c.call(ctx, "Input.insertText", map[string]any{"text": text}, c.pageSession())
 	return err
 }
 
@@ -363,6 +365,6 @@ func (c *cdpClient) dispatchMouse(ctx context.Context, kind string, at point, bu
 	if buttons != 0 {
 		params["buttons"] = buttons
 	}
-	_, err := c.call(ctx, "Input.dispatchMouseEvent", params, c.sessionID)
+	_, err := c.call(ctx, "Input.dispatchMouseEvent", params, c.pageSession())
 	return err
 }

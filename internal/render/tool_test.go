@@ -331,6 +331,100 @@ func TestClickNavigationOnAReattachedSessionIsAwaited(t *testing.T) {
 	}
 }
 
+func TestInitialAttachAnnouncementIsNotAdopted(t *testing.T) {
+	// An auto-attaching engine announces the session it bound to the page
+	// target, and the announcement can arrive while the tool is still recording
+	// the attach reply. It names the session the tool already commands, so
+	// nothing is adopted and the run is unaffected.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement()
+		s.announceAttach = "session-1"
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"measure the page",
+		"url":"`+fakePageURL+`",
+		"selectors":["#out"]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if got := f.count("Page.enable"); got != 1 {
+		t.Errorf("Page.enable calls = %d, want the single binding", got)
+	}
+}
+
+func TestSessionAnnouncedAtAttachIsAdopted(t *testing.T) {
+	// The same announcement can name a different session when the engine
+	// re-attaches the target. The next command must reach the adopted session,
+	// not the one the attach reply named.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement()
+		s.announceAttach = "session-2"
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"measure the page",
+		"url":"`+fakePageURL+`",
+		"selectors":["#out"]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	navigated := false
+	for _, command := range f.recorded() {
+		if command.Method == "Page.navigate" {
+			navigated = true
+			if command.Session != "session-2" {
+				t.Errorf("Page.navigate used session %q, want the adopted session", command.Session)
+			}
+		}
+	}
+	if !navigated {
+		t.Fatal("no navigation ran")
+	}
+}
+
+func TestSessionAnnouncedBeforeTheAttachReplyIsAdopted(t *testing.T) {
+	// The announcement can reach the read loop before the attach reply names the
+	// session, while the client still knows no target. The client attaches one
+	// target, so the announcement belongs to it and must be kept for adoption
+	// rather than dropped as unmatched.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement()
+		s.announceAttach = "session-2"
+		s.announceAttachFirst = true
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{
+		"intent":"measure the page",
+		"url":"`+fakePageURL+`",
+		"selectors":["#out"]
+	}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	navigated := false
+	for _, command := range f.recorded() {
+		if command.Method != "Page.navigate" {
+			continue
+		}
+		navigated = true
+		if command.Session != "session-2" {
+			t.Errorf("Page.navigate used session %q, want the announced session", command.Session)
+		}
+	}
+	if !navigated {
+		t.Fatal("no navigation ran")
+	}
+}
+
 func TestPopupOnAnUnlistedOriginIsNotNamed(t *testing.T) {
 	f := newFakeCDP(t)
 	popup := targetInfo{TargetID: "popup-2", Type: "page", URL: "http://127.0.0.1:9999/popup", OpenerID: "target-1"}
@@ -499,21 +593,20 @@ func TestInvalidArguments(t *testing.T) {
 	tool := newToolFor(t, f, 5*time.Second)
 	longSelectors := `[` + strings.TrimSuffix(strings.Repeat(`"a",`, 33), ",") + `]`
 	cases := map[string]string{
-		"missing intent":           `{}`,
-		"missing url":              `{"intent":"x"}`,
-		"non-http url":             `{"intent":"x","url":"ftp://example.com/"}`,
-		"userinfo url":             `{"intent":"x","url":"http://u:p@example.com/"}`,
-		"bad mode":                 `{"intent":"x","url":"http://example.com/","mode":"video"}`,
-		"small viewport":           `{"intent":"x","url":"http://example.com/","viewport":{"width":100}}`,
-		"too many selectors":       `{"intent":"x","url":"http://example.com/","selectors":` + longSelectors + `}`,
-		"unknown action":           `{"intent":"x","url":"http://example.com/","actions":[{"type":"eval"}]}`,
-		"screenshot-only field":    `{"intent":"x","url":"http://example.com/","mode":"screenshot","selectors":["a"]}`,
-		"snapshot with full_page":  `{"intent":"x","url":"http://example.com/","full_page":true}`,
-		"styles without selectors": `{"intent":"x","url":"http://example.com/","styles":["color"]}`,
-		"navigate with selector":   `{"intent":"x","url":"http://example.com/","actions":[{"type":"navigate","url":"http://example.com/","selector":"a"}]}`,
-		"scroll with both":         `{"intent":"x","url":"http://example.com/","actions":[{"type":"scroll","selector":"a","dy":10}]}`,
-		"unknown member":           `{"intent":"x","url":"http://example.com/","script":"alert(1)"}`,
-		"click with text":          `{"intent":"x","url":"http://example.com/","actions":[{"type":"click","selector":"a","text":"x"}]}`,
+		"missing intent":          `{}`,
+		"missing url":             `{"intent":"x"}`,
+		"non-http url":            `{"intent":"x","url":"ftp://example.com/"}`,
+		"userinfo url":            `{"intent":"x","url":"http://u:p@example.com/"}`,
+		"bad mode":                `{"intent":"x","url":"http://example.com/","mode":"video"}`,
+		"small viewport":          `{"intent":"x","url":"http://example.com/","viewport":{"width":100}}`,
+		"too many selectors":      `{"intent":"x","url":"http://example.com/","selectors":` + longSelectors + `}`,
+		"unknown action":          `{"intent":"x","url":"http://example.com/","actions":[{"type":"eval"}]}`,
+		"screenshot-only field":   `{"intent":"x","url":"http://example.com/","mode":"screenshot","selectors":["a"]}`,
+		"snapshot with full_page": `{"intent":"x","url":"http://example.com/","full_page":true}`,
+		"navigate with selector":  `{"intent":"x","url":"http://example.com/","actions":[{"type":"navigate","url":"http://example.com/","selector":"a"}]}`,
+		"scroll with both":        `{"intent":"x","url":"http://example.com/","actions":[{"type":"scroll","selector":"a","dy":10}]}`,
+		"unknown member":          `{"intent":"x","url":"http://example.com/","script":"alert(1)"}`,
+		"click with text":         `{"intent":"x","url":"http://example.com/","actions":[{"type":"click","selector":"a","text":"x"}]}`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

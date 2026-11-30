@@ -34,10 +34,10 @@ func (c *cdpClient) accessibilityTree(ctx context.Context) ([]axNode, error) {
 		return nil, err
 	}
 	// Enabling is required by Chromium and harmless when already enabled.
-	if _, err := c.call(ctx, "Accessibility.enable", nil, c.sessionID); err != nil {
+	if _, err := c.call(ctx, "Accessibility.enable", nil, c.pageSession()); err != nil {
 		return nil, err
 	}
-	raw, err := c.call(ctx, "Accessibility.getFullAXTree", nil, c.sessionID)
+	raw, err := c.call(ctx, "Accessibility.getFullAXTree", nil, c.pageSession())
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (c *cdpClient) setViewport(ctx context.Context, vp viewport, media mediaOpt
 		"height":            vp.Height,
 		"deviceScaleFactor": 1,
 		"mobile":            false,
-	}, c.sessionID); err != nil {
+	}, c.pageSession()); err != nil {
 		return err
 	}
 	features := make([]map[string]string, 0, 2)
@@ -80,7 +80,7 @@ func (c *cdpClient) setViewport(ctx context.Context, vp viewport, media mediaOpt
 		}
 		features = append(features, map[string]string{"name": "prefers-reduced-motion", "value": value})
 	}
-	_, err := c.call(ctx, "Emulation.setEmulatedMedia", map[string]any{"media": "screen", "features": features}, c.sessionID)
+	_, err := c.call(ctx, "Emulation.setEmulatedMedia", map[string]any{"media": "screen", "features": features}, c.pageSession())
 	return err
 }
 
@@ -95,7 +95,7 @@ func (c *cdpClient) layoutMetrics(ctx context.Context) (contentSize, viewport, e
 	if err := c.ensurePage(ctx); err != nil {
 		return contentSize{}, viewport{}, err
 	}
-	raw, err := c.call(ctx, "Page.getLayoutMetrics", nil, c.sessionID)
+	raw, err := c.call(ctx, "Page.getLayoutMetrics", nil, c.pageSession())
 	if err != nil {
 		return contentSize{}, viewport{}, err
 	}
