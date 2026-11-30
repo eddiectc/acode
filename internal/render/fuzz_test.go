@@ -20,6 +20,9 @@ func FuzzParseArgs(f *testing.F) {
 		`{"intent":"x","url":"http://example.com/","actions":[{"type":"click","selector":"#a"}]}`,
 		`{"intent":"x","url":"http://example.com/","mode":"screenshot","full_page":true}`,
 		`{"intent":"` + strings.Repeat("a", 300) + `","url":"http://example.com/"}`,
+		// The schema's maxLength counts characters, so a legal at-cap non-Latin
+		// intent is legal even though it is over the cap in bytes.
+		`{"intent":"` + strings.Repeat("測", maxIntentChars) + `","url":"http://example.com/"}`,
 		`{"intent":"x","url":"http://example.com/","viewport":{"width":3840,"height":320}}`,
 		`{"intent":"x","url":"javascript:alert(1)"}`,
 		`{"intent":"x","url":"http://example.com/","selectors":["\u2028\"]"]}`,
@@ -38,8 +41,8 @@ func FuzzParseArgs(f *testing.F) {
 		if prepared.intent == "" || !utf8.ValidString(prepared.intent) {
 			t.Fatalf("accepted an empty or invalid intent")
 		}
-		if len(prepared.intent) > 200 {
-			t.Fatalf("accepted intent of %d bytes", len(prepared.intent))
+		if utf8.RuneCountInString(prepared.intent) > maxIntentChars {
+			t.Fatalf("accepted intent of %d characters", utf8.RuneCountInString(prepared.intent))
 		}
 		if prepared.mode != ModeSnapshot && prepared.mode != ModeScreenshot {
 			t.Fatalf("accepted mode %q", prepared.mode)

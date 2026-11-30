@@ -196,9 +196,10 @@ func TestWebSocketRejectsBadAccept(t *testing.T) {
 }
 
 func TestWebSocketSendsBearerAndHost(t *testing.T) {
-	seen := make(chan string, 1)
+	type upgrade struct{ auth, host string }
+	seen := make(chan upgrade, 1)
 	server := rawServer(t, func(_ net.Conn, _ *bufio.Reader, request *http.Request) {
-		seen <- request.Header.Get("Authorization")
+		seen <- upgrade{auth: request.Header.Get("Authorization"), host: request.Host}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -207,10 +208,14 @@ func TestWebSocketSendsBearerAndHost(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
+	wantHost := strings.TrimPrefix(strings.TrimSuffix(server.URL, "/"), "http://")
 	select {
-	case auth := <-seen:
-		if auth != "Bearer secret-token" {
-			t.Errorf("authorization = %q", auth)
+	case got := <-seen:
+		if got.auth != "Bearer secret-token" {
+			t.Errorf("authorization = %q", got.auth)
+		}
+		if got.host != wantHost {
+			t.Errorf("host = %q, want %q", got.host, wantHost)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not observe the upgrade")

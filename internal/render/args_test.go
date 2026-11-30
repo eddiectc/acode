@@ -160,6 +160,19 @@ func TestStylesWithoutSelectorsAreAccepted(t *testing.T) {
 	}
 }
 
+func TestStyleSetCopiesTheDefault(t *testing.T) {
+	// styleSet hands the caller a slice it may append to; returning the package
+	// value would let one call corrupt every later measurement.
+	first := styleSet(nil)
+	if len(first) == 0 {
+		t.Fatal("the default style set is empty")
+	}
+	first[0] = "mutated"
+	if second := styleSet(nil); second[0] != defaultStyles[0] {
+		t.Fatalf("styleSet returned an aliased default set: %q", second[0])
+	}
+}
+
 func TestValidateStyles(t *testing.T) {
 	if _, err := validateStyles([]string{"display", "margin-top", "--brand"}); err != nil {
 		t.Errorf("valid styles rejected: %v", err)

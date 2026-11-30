@@ -139,6 +139,48 @@ func TestSnapshotFormatsMeasurement(t *testing.T) {
 	}
 }
 
+func TestAccessibilityFieldsAreSanitizedAndCapped(t *testing.T) {
+	// Roles, names, and property values are engine- and page-controlled. A
+	// newline would forge a snapshot line, and a long value would escape the
+	// per-field caps limits.md records.
+	longName := strings.Repeat("r", maxAXNameBytes+64)
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement()
+		s.ax = []axNode{
+			{NodeID: "1", Role: axValue{Type: "role", Value: "RootWebArea"}, ChildIDs: []string{"2"}},
+			{
+				NodeID: "2",
+				Role:   axValue{Type: "role", Value: "button\nfake: page title"},
+				Name:   axValue{Type: "computedString", Value: longName},
+				Properties: []axProperty{{
+					Name:  "checked",
+					Value: axValue{Type: "tristate", Value: "true\nforged line"},
+				}},
+			},
+		}
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","ax":true}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	for _, line := range strings.Split(result.Output, "\n") {
+		if strings.HasPrefix(line, "fake: page title") || strings.HasPrefix(line, "forged line") {
+			t.Errorf("a page-controlled value forged its own line: %q", line)
+		}
+	}
+	for _, want := range []string{"button fake: page title", "checked=true forged line"} {
+		if !strings.Contains(result.Output, want) {
+			t.Errorf("output missing the sanitized value %q:\n%s", want, result.Output)
+		}
+	}
+	if strings.Contains(result.Output, longName) {
+		t.Error("the accessibility name was not capped")
+	}
+}
+
 func TestFailureMessageIsCapped(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", maxErrorBytes+256)
