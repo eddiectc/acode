@@ -6,4 +6,5 @@ Name the manual check still pending, or write "nothing".
 
 ## Who reviewed it
 
-A name, or "unreviewed".
+A reviewer and the context it used, or "unreviewed". Who counts is
+[review.md](../docs/review.md).

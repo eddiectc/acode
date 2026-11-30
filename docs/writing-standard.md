@@ -144,6 +144,7 @@ additional:
 - A pull-request template asks three prose questions: what changed and why, what
   the gate did not cover, and who reviewed it. Do not paste the definition of
   done into it; `make dod` is the gate, and a copied checklist is rubber-stamped.
+  What makes a reviewer eligible is [review.md](review.md).
 - An agent-authored issue or pull request states what was verified and what was
   not, in the same terms as the definition of done. "Tests pass" is not a claim;
   the named gate and the pending smoke are.

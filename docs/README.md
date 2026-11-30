@@ -24,6 +24,8 @@ and limits.
 
 - [coding-standard.md](coding-standard.md) wins on Go practice.
 - [writing-standard.md](writing-standard.md) wins on prose.
+- [review.md](review.md) wins on how a change is reviewed; it restates no gate,
+  completion item, or PR mechanic.
 - The current reference documents win on app structure, runtime contracts,
   numeric limits, and shipped surface: [architecture.md](architecture.md),
   [configuration.md](configuration.md), [limits.md](limits.md),
@@ -49,6 +51,7 @@ and limits.
 | [isolation.md](isolation.md) | The execution boundary, the bubblewrap launcher, and when to use a container or VM |
 | [limits.md](limits.md) | CLI, input, TUI, and `-ui-json` caps; SDK-owned caps link to aharness |
 | [release.md](release.md) | Branch model, commit wording, pull-request gating, and release tagging |
+| [review.md](review.md) | How a change is reviewed: reviewer independence, review size, what an agent review must produce, and the evidence for each rule |
 | [testing-strategy.md](testing-strategy.md) | Config, integration, TUI/headless, fuzz, and manual smoke layers |
 | [tui.md](tui.md) | Shipped TUI modes, keys, display behavior, `-ui-json` protocol, and verification status |
 | [writing-standard.md](writing-standard.md) | Normative prose: one home per fact, line budgets, code comments, commits, issues, and pull requests |

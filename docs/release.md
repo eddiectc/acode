@@ -3,8 +3,8 @@
 - **Date:** 2026-11-20
 - **Status:** current for this repository
 - **Related:** [definition of done](definition-of-done.md),
-  [coding standard](coding-standard.md), [container](container.md), and
-  [AGENTS.md](../AGENTS.md)
+  [coding standard](coding-standard.md), [review](review.md),
+  [container](container.md), and [AGENTS.md](../AGENTS.md)
 - **Enforced by:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) and
   [`.github/workflows/release.yml`](../.github/workflows/release.yml)
 
@@ -64,9 +64,11 @@ or failing `make dod` blocks the merge.
   binaries, builds the image for `linux/amd64` only, and publishes nothing. It
   proves the tree compiles; it is not a test gate, and the packaging and
   publish steps are skipped.
-- Do not force-push a branch under review unless the reviewer asked for it.
+- Do not force-push a branch under review unless the reviewer asked for it, and
+  do not carry an approval across a force-push nobody asked for.
 - Do not merge with a failing or skipped `make dod`. If a check is wrong, fix
   the check in the same change and say so in the description.
+- How the change is reviewed, and who may review it, is [review.md](review.md).
 
 Branch protection is a repository setting, not a file in this tree: nothing here
 can verify that it is on. Treat the check as required regardless.
