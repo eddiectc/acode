@@ -57,9 +57,11 @@ and limits.
 | [tui.md](tui.md) | Shipped TUI modes, keys, display behavior, `-ui-json` protocol, and verification status |
 | [writing-standard.md](writing-standard.md) | Normative prose: one home per fact, line budgets, code comments, commits, issues, and pull requests |
 
-## Link check
+## Docs check
 
 `make docs-check` verifies that relative links and image targets in repository
-Markdown files resolve. Code fences are ignored so examples are not treated as
-links. `make dod` runs this check as part of the full automated
-definition-of-done set.
+Markdown files resolve, that each documented number the checks bind matches the
+constant or computed value that defines it, and that every masked setting is
+named in the `limits.md` row that documents masking. Code fences are ignored so
+examples are not treated as links. `make dod` runs this check as part of the
+full automated definition-of-done set.
