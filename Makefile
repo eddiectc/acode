@@ -6,11 +6,14 @@ BIN := bin/acode
 DIST := dist
 INSTALL_DIR ?= $(HOME)/.local/bin
 PKGS := ./...
+# What `make review-size` measures against; the merge base, not the tip, so
+# commits that landed on the base after the branch forked do not count.
+BASE ?= main
 # The image runs linux whatever the host is, so this is not GOOS.
 IMAGE_GOOS := linux
 IMAGE_GOARCH := $(shell $(GO) env GOARCH)
 
-.PHONY: all build install test vet clean docs-check fmt-check lint vuln dod dist image
+.PHONY: all build install test vet clean docs-check review-size fmt-check lint vuln dod dist image
 
 all: build test
 
@@ -90,6 +93,27 @@ docs-check:
 	  done || status=1; \
 	done; \
 	exit $$status
+
+# The pull request's size section: changed files and lines between the merge
+# base with BASE and HEAD, with pure renames counted apart because review.md
+# does not count them. Paste the output; do not retype it.
+review-size:
+	@mb="$$(git merge-base $(BASE) HEAD)" || { \
+	  echo "no merge base with $(BASE); fetch it or set BASE=<ref>" >&2; \
+	  exit 1; \
+	}; \
+	files="$$(git diff --name-status -M "$$mb" HEAD | \
+	  awk -F'\t' '$$1 == "R100" { rename++; next } { files++ } \
+	    END { printf "%d file%s", files, files == 1 ? "" : "s"; \
+	          if (rename) printf ", %d renamed", rename }')" ; \
+	lines="$$(git diff --numstat -M "$$mb" HEAD | \
+	  awk '$$1 == "-" { binary++; next } { add += $$1; del += $$2 } \
+	    END { changed = add + del; \
+	          printf "%d changed line%s (+%d/-%d)", changed, \
+	            changed == 1 ? "" : "s", add, del; \
+	          if (binary) printf ", %d binary file%s", binary, \
+	            binary == 1 ? "" : "s" }')" ; \
+	echo "$$files, $$lines from $$(git rev-parse --short "$$mb") (merge base with $(BASE))"
 
 clean:
 	rm -rf bin $(DIST)
