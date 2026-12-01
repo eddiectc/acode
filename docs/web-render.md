@@ -164,15 +164,15 @@ policy denial.
   fails to prepare, and a connection dropped while
   its socket still works, close their target too; a connection that already
   failed cannot be commanded, so a call that ends on a timeout or a cancel may
-  leave its target to the engine. A process that exits inside that idle window
-  leaves its page as well: the host's close owns the store, the workspace, and
-  the work directory, not the tool's connection, so a sidecar that outlives the
-  run closes the page when it exits. Cookies and storage survive calls within
-  that run, so a login rendered with `actions` can be followed by an audit in
-  the same run. They do not survive a new run; an explicit session verb is not
-  shipped. Every tool result is recorded in the session log, including the
-  snapshot text and the screenshot's base64 bytes; `log_requests` additionally
-  records each projected request.
+  leave its target to the engine. An acode process that exits inside that idle
+  window leaves its page too: the host's close owns the store, the workspace,
+  and the work directory, not the tool's connection, so no close is sent and
+  the target stays the engine's to reap. Cookies and storage survive calls
+  within that run, so a login rendered with `actions` can be followed by an
+  audit in the same run. They do not survive a new run; an explicit session
+  verb is not shipped. Every tool result is recorded in the session log,
+  including the snapshot text and the screenshot's base64 bytes;
+  `log_requests` additionally records each projected request.
 - **No model code.** There is no `eval` action, no script parameter, and no
   `--allow-file-access`; the sidecar answers a fixed command set.
 

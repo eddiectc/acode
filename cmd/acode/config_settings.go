@@ -186,9 +186,10 @@ func settingsView(cfg config) tui.SettingsView {
 	return view
 }
 
-// fileSettingRaw returns one saved value. The web fetch key is never returned:
-// it is represented by the literal "set", or an empty string when explicitly
-// empty, and only its presence leaves the host.
+// fileSettingRaw returns one saved value. A secret is never returned: the web
+// fetch key and the web render key are each represented by the literal "set",
+// or an empty string when explicitly empty, and only their presence leaves the
+// host.
 func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 	switch key {
 	case "model":
@@ -348,8 +349,8 @@ func defaultSettingRaw(key string) string {
 	}
 }
 
-// effectiveSettingRaw returns the current process value for one key. The web
-// fetch key is reduced to its presence, like fileSettingRaw.
+// effectiveSettingRaw returns the current process value for one key. A secret
+// is reduced to its presence, like fileSettingRaw.
 func effectiveSettingRaw(cfg config, key string) string {
 	switch key {
 	case "model":
