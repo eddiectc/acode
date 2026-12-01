@@ -230,7 +230,7 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return nil
 		}
 		if err := tools.ValidateWebFetchKey(value); err != nil {
-			return err
+			return fmt.Errorf("web_fetch_key: %w", err)
 		}
 		file.WebFetchKey = &value
 	case "web_allowed_origins":
@@ -267,7 +267,7 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return nil
 		}
 		if err := render.ValidateKey(value); err != nil {
-			return err
+			return fmt.Errorf("web_render_key: %w", err)
 		}
 		file.WebRenderKey = &value
 		return validateWebRenderPairForWrite(h.cfg, *file, key)
