@@ -3,7 +3,6 @@ package render
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 	"time"
@@ -45,7 +44,7 @@ return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.h
 		return point{}, err
 	}
 	var box elementBox
-	if err := jsonv2.Unmarshal([]byte(raw), &box); err != nil {
+	if err := decodeEngineJSON([]byte(raw), &box); err != nil {
 		return point{}, fmt.Errorf("decode element rect: %w", err)
 	}
 	return checkedCenter(box, selector)
@@ -152,7 +151,7 @@ func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool, err 
 		var payload struct {
 			FrameID string `json:"frameId"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, false, nil
 		}
 		return false, payload.FrameID == c.mainFrameID || payload.FrameID == "", nil
@@ -163,7 +162,7 @@ func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool, err 
 				ParentID string `json:"parentId"`
 			} `json:"frame"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, false, nil
 		}
 		if payload.Frame.ID == c.mainFrameID || payload.Frame.ParentID == "" {
@@ -175,7 +174,7 @@ func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool, err 
 			Name    string `json:"name"`
 			FrameID string `json:"frameId"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, false, nil
 		}
 		return payload.Name == "load" && (payload.FrameID == c.mainFrameID || payload.FrameID == ""), false, nil
@@ -185,7 +184,7 @@ func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool, err 
 		var payload struct {
 			FrameID string `json:"frameId"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, false, nil
 		}
 		return payload.FrameID == c.mainFrameID || payload.FrameID == "", false, nil
@@ -242,7 +241,7 @@ func (p *popupState) findInTargets(ctx context.Context, c *cdpClient) {
 	var targets struct {
 		TargetInfos []targetInfo `json:"targetInfos"`
 	}
-	if err := jsonv2.Unmarshal(raw, &targets); err != nil {
+	if err := decodeEngineJSON(raw, &targets); err != nil {
 		return
 	}
 	target := c.pageTarget()
@@ -276,7 +275,7 @@ func decodeTargetInfo(params jsontext.Value) (targetInfo, bool) {
 	var payload struct {
 		TargetInfo targetInfo `json:"targetInfo"`
 	}
-	if err := jsonv2.Unmarshal(params, &payload); err != nil {
+	if err := decodeEngineJSON(params, &payload); err != nil {
 		return targetInfo{}, false
 	}
 	return payload.TargetInfo, payload.TargetInfo.TargetID != ""

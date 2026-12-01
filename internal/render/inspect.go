@@ -2,7 +2,6 @@ package render
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 )
 
@@ -44,7 +43,7 @@ func (c *cdpClient) accessibilityTree(ctx context.Context) ([]axNode, error) {
 	var tree struct {
 		Nodes []axNode `json:"nodes"`
 	}
-	if err := decodePageJSON(raw, &tree); err != nil {
+	if err := decodeEngineJSON(raw, &tree); err != nil {
 		return nil, fmt.Errorf("decode accessibility tree: %w", err)
 	}
 	return tree.Nodes, nil
@@ -117,7 +116,7 @@ func (c *cdpClient) layoutMetrics(ctx context.Context) (contentSize, viewport, e
 			ClientHeight float64 `json:"clientHeight"`
 		} `json:"layoutViewport"`
 	}
-	if err := jsonv2.Unmarshal(raw, &metrics); err != nil {
+	if err := decodeEngineJSON(raw, &metrics); err != nil {
 		return contentSize{}, viewport{}, fmt.Errorf("decode layout metrics: %w", err)
 	}
 	size := contentSize{Width: metrics.CSSContentSize.Width, Height: metrics.CSSContentSize.Height}

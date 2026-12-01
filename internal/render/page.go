@@ -3,7 +3,6 @@ package render
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -61,7 +60,7 @@ func (c *cdpClient) createPage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := jsonv2.Unmarshal(raw, &created); err != nil || created.TargetID == "" {
+	if err := decodeEngineJSON(raw, &created); err != nil || created.TargetID == "" {
 		return "", errors.New("sidecar did not return a page target")
 	}
 	return created.TargetID, nil
@@ -76,7 +75,7 @@ func (c *cdpClient) attachPage(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	if err := jsonv2.Unmarshal(raw, &attached); err != nil || attached.SessionID == "" {
+	if err := decodeEngineJSON(raw, &attached); err != nil || attached.SessionID == "" {
 		return errors.New("sidecar did not attach the page target")
 	}
 	c.bindPage(target, attached.SessionID)
@@ -109,7 +108,7 @@ func (c *cdpClient) enablePage(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := jsonv2.Unmarshal(raw, &tree); err != nil {
+	if err := decodeEngineJSON(raw, &tree); err != nil {
 		return fmt.Errorf("decode frame tree: %w", err)
 	}
 	c.mainFrameID = tree.FrameTree.Frame.ID
@@ -135,7 +134,7 @@ func (c *cdpClient) navigate(ctx context.Context, rawURL string) error {
 		return err
 	}
 	if len(raw) > 0 {
-		if err := jsonv2.Unmarshal(raw, &result); err != nil {
+		if err := decodeEngineJSON(raw, &result); err != nil {
 			return fmt.Errorf("decode navigation result: %w", err)
 		}
 	}
@@ -176,7 +175,7 @@ func (c *cdpClient) classifyDocumentEvent(event cdpEvent) (bool, error) {
 			Name    string `json:"name"`
 			FrameID string `json:"frameId"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, nil
 		}
 		return payload.Name == "load" && (payload.FrameID == c.mainFrameID || payload.FrameID == ""), nil
@@ -184,7 +183,7 @@ func (c *cdpClient) classifyDocumentEvent(event cdpEvent) (bool, error) {
 		var payload struct {
 			FrameID string `json:"frameId"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, nil
 		}
 		return payload.FrameID == c.mainFrameID || payload.FrameID == "", nil
@@ -200,7 +199,7 @@ func (c *cdpClient) classifyDocumentEvent(event cdpEvent) (bool, error) {
 				ParentID string `json:"parentId"`
 			} `json:"frame"`
 		}
-		if err := jsonv2.Unmarshal(event.Params, &payload); err != nil {
+		if err := decodeEngineJSON(event.Params, &payload); err != nil {
 			return false, nil
 		}
 		return false, nil
@@ -221,11 +220,11 @@ func (c *cdpClient) waitForSelector(ctx context.Context, selector string) error 
 		}
 		var matched bool
 		if value != nil {
-			if err := jsonv2.Unmarshal(value, &matched); err == nil && matched {
+			if err := decodeEngineJSON(value, &matched); err == nil && matched {
 				return nil
 			}
 			var text string
-			if err := jsonv2.Unmarshal(value, &text); err == nil && strings.HasPrefix(text, "error:") {
+			if err := decodeEngineJSON(value, &text); err == nil && strings.HasPrefix(text, "error:") {
 				return &invalidArgsError{message: "invalid wait_for selector: " + strings.TrimPrefix(text, "error:")}
 			}
 		}
@@ -245,13 +244,6 @@ func (c *cdpClient) waitForSelector(ctx context.Context, selector string) error 
 // errSelectorTimeout reports a wait_for selector that never matched.
 var errSelectorTimeout = errors.New("wait_for selector did not match before the timeout")
 
-// decodePageJSON decodes JSON the page produced, mangling an unpaired surrogate
-// or invalid UTF-8 to U+FFFD. Strict decoding refuses the whole value for that
-// one character, and every field is sanitized and capped again before output.
-func decodePageJSON(data []byte, out any) error {
-	return jsonv2.Unmarshal(data, out, jsontext.AllowInvalidUTF8(true))
-}
-
 // evalString evaluates a fixed expression that returns a JSON string.
 func (c *cdpClient) evalString(ctx context.Context, expression string) (string, error) {
 	value, err := c.evalValue(ctx, expression)
@@ -259,7 +251,7 @@ func (c *cdpClient) evalString(ctx context.Context, expression string) (string, 
 		return "", err
 	}
 	var text string
-	if err := decodePageJSON(value, &text); err != nil {
+	if err := decodeEngineJSON(value, &text); err != nil {
 		return "", fmt.Errorf("evaluate result is not a string: %w", err)
 	}
 	return text, nil
@@ -293,7 +285,7 @@ func (c *cdpClient) evalValue(ctx context.Context, expression string) (jsontext.
 			} `json:"exception"`
 		} `json:"exceptionDetails"`
 	}
-	if err := jsonv2.Unmarshal(raw, &result); err != nil {
+	if err := decodeEngineJSON(raw, &result); err != nil {
 		return nil, fmt.Errorf("decode evaluate result: %w", err)
 	}
 	if result.ExceptionDetails != nil {

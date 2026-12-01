@@ -95,7 +95,8 @@ func configSettingDefs() []configSettingDef {
 }
 
 // Settings reports every config-file setting with its saved or effective value
-// and the layer that supplied it. It never returns the web fetch key.
+// and the layer that supplied it. It never returns a secret: both the web fetch
+// key and the web render key are withheld from the display layer.
 func (h *tuiHost) Settings() tui.SettingsView {
 	h.mu.Lock()
 	cfg := h.effectiveConfigLocked()

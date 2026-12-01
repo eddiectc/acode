@@ -149,7 +149,7 @@ func (c *cdpClient) captureScreenshot(ctx context.Context, clip *screenshotClip,
 	var captured struct {
 		Data string `json:"data"`
 	}
-	if err := jsonv2.Unmarshal(raw, &captured); err != nil {
+	if err := decodeEngineJSON(raw, &captured); err != nil {
 		return nil, fmt.Errorf("decode screenshot: %w", err)
 	}
 	if captured.Data == "" {
@@ -190,7 +190,7 @@ return JSON.stringify({x:r.x+window.scrollX,y:r.y+window.scrollY,width:r.width,h
 		return nil, err
 	}
 	var box elementBox
-	if err := jsonv2.Unmarshal([]byte(raw), &box); err != nil {
+	if err := decodeEngineJSON([]byte(raw), &box); err != nil {
 		return nil, fmt.Errorf("decode clip rect: %w", err)
 	}
 	if box.Error != "" {

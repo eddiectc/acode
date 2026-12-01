@@ -176,7 +176,7 @@ return JSON.stringify(out);})()`
 		return measuredDocument{}, err
 	}
 	var measured measuredDocument
-	if err := decodePageJSON([]byte(encoded), &measured); err != nil {
+	if err := decodeEngineJSON([]byte(encoded), &measured); err != nil {
 		return measuredDocument{}, fmt.Errorf("decode snapshot measurements: %w", err)
 	}
 	return measured, nil

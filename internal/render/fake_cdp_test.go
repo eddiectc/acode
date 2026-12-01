@@ -58,6 +58,12 @@ type fakeState struct {
 	// axRaw replaces the accessibility answer with verbatim JSON, so a test can
 	// send a value a Go string cannot hold: an unpaired surrogate escape.
 	axRaw string
+	// urlRaw does the same for the location.href answer, which travels inside
+	// the evaluate envelope rather than as a scripted measurement.
+	urlRaw string
+	// frameRaw does the same for Page.getFrameTree, whose frame object carries
+	// the document URL the page influences.
+	frameRaw string
 
 	navigateOnClick  string
 	popupOnClick     *targetInfo
@@ -310,6 +316,10 @@ func (f *fakeCDP) handleCommand(c *fakeConn, request rpcMessage) {
 			c.respondError(request.ID, "Page.getFrameTree is not available")
 			return
 		}
+		if state.frameRaw != "" {
+			c.respondRaw(request.ID, state.frameRaw)
+			return
+		}
 		c.respond(request.ID, map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "frame-1"}}})
 	case "Page.navigate":
 		var params struct {
@@ -415,6 +425,8 @@ func (f *fakeCDP) handleEvaluate(c *fakeConn, request rpcMessage, state fakeStat
 		}
 	case strings.Contains(expression, "/*web_render:wait*/"):
 		value = state.wait
+	case expression == "location.href" && state.urlRaw != "":
+		c.respondRaw(request.ID, `{"result":{"type":"string","value":`+state.urlRaw+`}}`)
 	case expression == "location.href":
 		value = state.url
 	case expression == "document.title":

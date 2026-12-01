@@ -94,6 +94,13 @@ func newCDPClient(ws *wsConn) *cdpClient {
 	return c
 }
 
+// decodeEngineJSON decodes one JSON value the engine sent, mangling an unpaired
+// surrogate or invalid UTF-8 to U+FFFD. Strict decoding refuses the whole value
+// for one character a page can hold (TestDecodeEngineJSONManglesWhatAStringCannotCarry).
+func decodeEngineJSON(data []byte, out any) error {
+	return jsonv2.Unmarshal(data, out, jsontext.AllowInvalidUTF8(true))
+}
+
 // readLoop dispatches responses and events until the connection fails.
 func (c *cdpClient) readLoop() {
 	for {
@@ -102,11 +109,11 @@ func (c *cdpClient) readLoop() {
 			c.fail(err)
 			return
 		}
+		// The whole message, not one payload: capture validates the strings it
+		// keeps, and a page's accessibility name is enough to fail it
+		// (TestSnapshotManglesASurrogateInTheAccessibilityTree).
 		var message rpcMessage
-		// A page can put an unpaired surrogate in a string the engine reports, and
-		// one such character must not fail the connection. Output values are
-		// decoded with the same rule in decodePageJSON.
-		if err := jsonv2.Unmarshal(data, &message, jsontext.AllowInvalidUTF8(true)); err != nil {
+		if err := decodeEngineJSON(data, &message); err != nil {
 			c.fail(fmt.Errorf("decode CDP message: %w", err))
 			return
 		}
@@ -155,7 +162,7 @@ func (c *cdpClient) noteAttachedSession(params jsontext.Value) {
 			TargetID string `json:"targetId"`
 		} `json:"targetInfo"`
 	}
-	if err := jsonv2.Unmarshal(params, &payload); err != nil {
+	if err := decodeEngineJSON(params, &payload); err != nil {
 		return
 	}
 	if payload.SessionID == "" || payload.TargetInfo.TargetID == "" {

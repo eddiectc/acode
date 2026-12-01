@@ -2,7 +2,6 @@ package render
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -53,7 +52,7 @@ func resolveEndpoint(ctx context.Context, rawURL, bearer string, timeout time.Du
 	var version struct {
 		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 	}
-	if err := jsonv2.Unmarshal(body, &version); err != nil {
+	if err := decodeEngineJSON(body, &version); err != nil {
 		return "", fmt.Errorf("decode CDP version: %w", err)
 	}
 	if version.WebSocketDebuggerURL == "" {

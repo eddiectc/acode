@@ -217,7 +217,54 @@ func TestSnapshotManglesASurrogateInTheAccessibilityTree(t *testing.T) {
 	}
 }
 
-func TestDecodePageJSONManglesWhatAStringCannotCarry(t *testing.T) {
+func TestSnapshotManglesASurrogateInTheLocation(t *testing.T) {
+	// location.href is read through the evaluate envelope, and its value is the
+	// page's own string. The location is reported and checked, so a surrogate in
+	// it must reach the allowlist check mangled rather than fail every read.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.urlRaw = `"http://127.0.0.1:8080/a\ud800b"`
+		s.measure = measurement()
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if want := "url: http://127.0.0.1:8080/a\uFFFDb"; !strings.Contains(result.Output, want) {
+		t.Errorf("output missing %q:\n%s", want, result.Output)
+	}
+}
+
+func TestASurrogateInTheFrameTreeDoesNotFailTheCall(t *testing.T) {
+	// getFrameTree answers with the whole frame object, including the document
+	// URL the page influences, while the tool reads only its id. One character in
+	// a field nothing reads must not fail the setup, and the id must still be
+	// adopted: the navigation below completes only on a main-frame lifecycle load.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement()
+		s.frameRaw = `{"frameTree":{"frame":{"id":"frame-1","url":"http://127.0.0.1:8080/a\ud800b"}}}`
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","actions":[{"type":"navigate","url":"`+fakeNextURL+`"}]}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	var details struct {
+		FinalURL string `json:"final_url"`
+	}
+	if err := jsonv2.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("details: %v", err)
+	}
+	if details.FinalURL != fakeNextURL {
+		t.Errorf("final_url = %q, want %q", details.FinalURL, fakeNextURL)
+	}
+}
+
+func TestDecodeEngineJSONManglesWhatAStringCannotCarry(t *testing.T) {
 	// The rule the two snapshot tests rely on, stated once: a page string that is
 	// not valid Unicode is mangled to U+FFFD, never refused, and a valid pair
 	// survives.
@@ -234,7 +281,7 @@ func TestDecodePageJSONManglesWhatAStringCannotCarry(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			var got string
-			if err := decodePageJSON([]byte(test.in), &got); err != nil {
+			if err := decodeEngineJSON([]byte(test.in), &got); err != nil {
 				t.Fatalf("decode %q: %v", test.in, err)
 			}
 			if got != test.want {
