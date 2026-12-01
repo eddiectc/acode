@@ -171,13 +171,14 @@ and the session header.
 
 Opening a session follows the batch path. `engine.Inspect` reads the recorded
 state without taking the lock, app policy runs (`applySessionDefaults`,
-`validateSessionRules`, the recorded-custom-tool check), and `engine.Open` validates
-and records the contract. A new TUI session reads the workspace-root
-`AGENTS.md` and passes it as `Spec.AppendPrompt`; the engine renders the prompt,
-folds and caps the text, records `system_prompt` and `appended_prompt`, and
-propagates the text to fresh children. Resume and fork replay the recorded
-contract; a fork records `contract_override` when the engine finds the prompt
-or tools differ. `Spec.Identity` is `acode`, `Spec.PromptTag` stays unset under
+`validateSessionRules`, and a report of whether the recorded contract names
+`web_render`), and `engine.Open` validates and records the contract, refusing on
+resume a recorded custom tool the caller does not supply. A new TUI session
+reads the workspace-root `AGENTS.md` and passes it as `Spec.AppendPrompt`; the
+engine renders the prompt, folds and caps the text, records `system_prompt` and
+`appended_prompt`, and propagates the text to fresh children. Resume and fork
+replay the recorded contract; a fork records `contract_override` when the engine
+finds the prompt or tools differ. `Spec.Identity` is `acode`, `Spec.PromptTag` stays unset under
 tier 1, and `Spec.UserAgent` is the acode user agent.
 
 `Host.Start` builds each run with `Host.BuildRunnerWithSpawner` and an

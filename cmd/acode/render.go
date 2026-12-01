@@ -95,9 +95,10 @@ func registerWebRender(mode engine.Mode, recordedCustom bool) bool {
 }
 
 // recordsWebRender reports whether a recorded contract declares web_render.
-// acode registers no other custom tool. A resume refuses a recorded tool acode
-// cannot supply, and a fork replaces the recorded set, so a foreign entry is
-// dropped silently there; this only reports what the session recorded.
+// acode registers no other tool: on resume the engine refuses a recorded tool
+// acode cannot supply, and on fork it replaces the recorded set only when acode
+// supplies one, so a record holding only a foreign tool keeps it and fails its
+// first run.
 func recordsWebRender(custom []agent.CustomTool) bool {
 	for _, tool := range custom {
 		if tool.Schema.Name == render.ToolName {
