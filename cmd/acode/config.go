@@ -629,7 +629,11 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 			return config{}, fmt.Errorf("-web-fetch-key: %w", err)
 		}
 	}
-	if visited["web-render-url"] {
+	// An explicit empty -web-render-url clears the endpoint rather than naming a
+	// bad one, so no flag would otherwise be able to clear a lower layer. The
+	// resolution below and the file layer skip the same empty value, and
+	// -web-render-key "" clears the key the same way.
+	if visited["web-render-url"] && webRenderURL != "" {
 		normalized, err := render.ValidateEndpointURL(webRenderURL)
 		if err != nil {
 			return config{}, fmt.Errorf("-web-render-url: %w", err)

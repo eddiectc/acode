@@ -102,6 +102,19 @@ func TestConfigWebRenderPrecedence(t *testing.T) {
 			t.Fatalf("empty environment masked the file layer: %q/%s", cfg.WebRenderURL, cfg.WebRenderTimeout)
 		}
 	})
+
+	t.Run("empty flag clears", func(t *testing.T) {
+		// An explicit empty flag means "no endpoint", not a malformed one, so an
+		// operator can disable the render tool the file configures for one run.
+		cfg := cfgTestParseOK(t, append(append([]string{}, args...),
+			"-web-render-url", "", "-web-render-key", ""), nil)
+		if cfg.WebRenderURL != "" || cfg.WebRenderKey != "" {
+			t.Fatalf("render config = %q/%q, want both cleared", cfg.WebRenderURL, cfg.WebRenderKey)
+		}
+		if got := cfg.SettingSources["web_render_url"]; got != "flag -web-render-url" {
+			t.Errorf("url source = %q", got)
+		}
+	})
 }
 
 func TestConfigWebRenderValidation(t *testing.T) {
