@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eddiectc/aharness/tools"
 )
@@ -67,7 +68,6 @@ func callTool(t *testing.T, tool *Tool, raw string) tools.Result {
 func measurement(groups ...map[string]any) string {
 	encoded, err := jsonv2.Marshal(map[string]any{
 		"title":    "Fake page",
-		"url":      fakePageURL,
 		"ready":    "complete",
 		"viewport": map[string]any{"w": 1440, "h": 900},
 		"document": map[string]any{"w": 1440, "h": 2000},
@@ -136,6 +136,111 @@ func TestSnapshotFormatsMeasurement(t *testing.T) {
 	}
 	if f.count("Emulation.setDeviceMetricsOverride") != 1 || f.count("Emulation.setEmulatedMedia") != 1 {
 		t.Errorf("viewport and media were not applied")
+	}
+}
+
+// surrogateMeasurement is scripted measurement JSON that holds JSON escapes a
+// Go string cannot carry: an unpaired surrogate in the title, a label, a style
+// value, and the text, beside a valid pair that must survive.
+const surrogateMeasurement = `{
+	"title": "t\ud800",
+	"ready": "complete",
+	"viewport": {"w": 1440, "h": 900},
+	"document": {"w": 1440, "h": 2000},
+	"groups": [{
+		"selector": ".card",
+		"count": 1,
+		"items": [{
+			"label": "div\udc00#card",
+			"rect": {"x": 1, "y": 2, "w": 30, "h": 40},
+			"visible": true,
+			"styles": {"display": "fle\ud800x"},
+			"text": "smile \ud83d\ude00 lone \ud800"
+		}]
+	}],
+	"errors": []
+}`
+
+func TestSnapshotManglesASurrogateThePageCannotEncode(t *testing.T) {
+	// A JavaScript string slice at a cap, or the page itself, can leave a lone
+	// surrogate in a measured value. It is one character in one field, so it
+	// becomes U+FFFD instead of failing the whole snapshot.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = surrogateMeasurement
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","selectors":[".card"],"styles":["display"]}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !utf8.ValidString(result.Output) {
+		t.Errorf("output is not valid UTF-8:\n%q", result.Output)
+	}
+	for _, want := range []string{
+		"title: t\uFFFD",
+		"div\uFFFD#card",
+		"display=fle\uFFFDx",
+		"smile \U0001F600",
+		"lone \uFFFD",
+	} {
+		if !strings.Contains(result.Output, want) {
+			t.Errorf("output missing %q:\n%s", want, result.Output)
+		}
+	}
+}
+
+func TestSnapshotManglesASurrogateInTheAccessibilityTree(t *testing.T) {
+	// The tree is decoded from the engine's own JSON, not from a value Go built,
+	// so a name a page set to a lone surrogate reaches the decoder verbatim.
+	f := newFakeCDP(t)
+	f.setState(func(s *fakeState) {
+		s.url = fakePageURL
+		s.measure = measurement()
+		s.axRaw = `{"nodes":[
+			{"nodeId":"1","role":{"type":"role","value":"RootWebArea"},"childIds":["2"]},
+			{"nodeId":"2","role":{"type":"role","value":"heading"},
+			 "name":{"type":"computedString","value":"T\ud800itle"},"childIds":[]}
+		]}`
+	})
+	tool := newToolFor(t, f, 5*time.Second)
+	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","ax":true}`)
+	if !result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if !utf8.ValidString(result.Output) {
+		t.Errorf("output is not valid UTF-8:\n%q", result.Output)
+	}
+	if want := "name=\"T\uFFFDitle\""; !strings.Contains(result.Output, want) {
+		t.Errorf("output missing %q:\n%s", want, result.Output)
+	}
+}
+
+func TestDecodePageJSONManglesWhatAStringCannotCarry(t *testing.T) {
+	// The rule the two snapshot tests rely on, stated once: a page string that is
+	// not valid Unicode is mangled to U+FFFD, never refused, and a valid pair
+	// survives.
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"lone high surrogate", `"a\ud800b"`, "a\uFFFDb"},
+		{"lone low surrogate", `"a\udc00b"`, "a\uFFFDb"},
+		{"valid pair", `"a\ud83d\ude00b"`, "a\U0001F600b"},
+		{"invalid bytes", "\"a\xed\xa0\x80b\"", "a\uFFFD\uFFFD\uFFFDb"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var got string
+			if err := decodePageJSON([]byte(test.in), &got); err != nil {
+				t.Fatalf("decode %q: %v", test.in, err)
+			}
+			if got != test.want {
+				t.Errorf("decode %q = %q, want %q", test.in, got, test.want)
+			}
+		})
 	}
 }
 

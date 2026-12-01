@@ -55,6 +55,9 @@ type fakeState struct {
 	ax         []axNode
 	screenshot []byte
 	targets    []targetInfo
+	// axRaw replaces the accessibility answer with verbatim JSON, so a test can
+	// send a value a Go string cannot hold: an unpaired surrogate escape.
+	axRaw string
 
 	navigateOnClick  string
 	popupOnClick     *targetInfo
@@ -259,6 +262,13 @@ func (c *fakeConn) respond(id int64, result any) {
 	_ = c.writeFrame(opText, encoded)
 }
 
+// respondRaw writes one command result verbatim, for a result that carries JSON
+// a Go value cannot represent.
+func (c *fakeConn) respondRaw(id int64, result string) {
+	encoded := []byte(fmt.Sprintf(`{"id":%d,"result":%s}`, id, result))
+	_ = c.writeFrame(opText, encoded)
+}
+
 // respondError writes one command error.
 func (c *fakeConn) respondError(id int64, message string) {
 	encoded, err := jsonv2.Marshal(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": message}})
@@ -330,6 +340,10 @@ func (f *fakeCDP) handleCommand(c *fakeConn, request rpcMessage) {
 	case "Runtime.evaluate":
 		f.handleEvaluate(c, request, state)
 	case "Accessibility.getFullAXTree":
+		if state.axRaw != "" {
+			c.respondRaw(request.ID, state.axRaw)
+			return
+		}
 		c.respond(request.ID, map[string]any{"nodes": state.ax})
 	case "Input.dispatchMouseEvent":
 		var params struct {

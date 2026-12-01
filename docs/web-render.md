@@ -151,8 +151,10 @@ policy denial.
   the allowlist is a document policy, not a network boundary, and the engine's
   own address policy is outside acode's control.
 - **Untrusted content.** Page text, names, and CSS values are untrusted data,
-  sanitized as invalid UTF-8 and control characters, and capped. They never
-  become instructions to the tool.
+  sanitized to valid UTF-8, stripped of control characters, and capped. A value
+  that is not valid Unicode — a lone surrogate from a capped JavaScript slice or
+  from the page itself — decodes as U+FFFD instead of failing the call. They
+  never become instructions to the tool.
 - **Secret handling.** The bearer token is never logged, returned, or echoed in
   an error; startup logs the endpoint host only.
 - **State lifetime.** One tool instance keeps one CDP connection and one page
@@ -161,12 +163,15 @@ policy denial.
   fails to prepare, and a connection dropped while
   its socket still works, close their target too; a connection that already
   failed cannot be commanded, so a call that ends on a timeout or a cancel may
-  leave its target to the engine. Cookies and storage survive calls within that
-  run, so a login rendered with `actions` can be followed by an audit in the same
-  run. They do not survive a new run; an explicit session verb is not shipped.
-  Every tool result is recorded in the session log, including the snapshot text
-  and the screenshot's base64 bytes; `log_requests` additionally records each
-  projected request.
+  leave its target to the engine. A process that exits inside that idle window
+  leaves its page as well: the host's close owns the store, the workspace, and
+  the work directory, not the tool's connection, so a sidecar that outlives the
+  run closes the page when it exits. Cookies and storage survive calls within
+  that run, so a login rendered with `actions` can be followed by an audit in
+  the same run. They do not survive a new run; an explicit session verb is not
+  shipped. Every tool result is recorded in the session log, including the
+  snapshot text and the screenshot's base64 bytes; `log_requests` additionally
+  records each projected request.
 - **No model code.** There is no `eval` action, no script parameter, and no
   `--allow-file-access`; the sidecar answers a fixed command set.
 
@@ -175,8 +180,8 @@ policy denial.
 `internal/render` tests use a fake CDP WebSocket server: the protocol handshake
 and frame codec, fixed-script evaluation, actions, click navigation,
 `final_url`, popup reporting, origin denial, session re-attachment, timeouts,
-screenshot normalization, the capture-area bound, the page-target close, and
-argument fuzzing. `cmd/acode` integration tests run the real binary through a
+page-data decoding, screenshot normalization, the capture-area bound, the
+page-target close, and argument fuzzing. `cmd/acode` integration tests run the real binary through a
 fake provider and assert the tool is offered, dispatched, recorded, resumable,
 and refused after the recorded schema changes.
 

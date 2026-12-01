@@ -44,7 +44,7 @@ func (c *cdpClient) accessibilityTree(ctx context.Context) ([]axNode, error) {
 	var tree struct {
 		Nodes []axNode `json:"nodes"`
 	}
-	if err := jsonv2.Unmarshal(raw, &tree); err != nil {
+	if err := decodePageJSON(raw, &tree); err != nil {
 		return nil, fmt.Errorf("decode accessibility tree: %w", err)
 	}
 	return tree.Nodes, nil

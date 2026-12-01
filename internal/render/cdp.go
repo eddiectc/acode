@@ -103,7 +103,10 @@ func (c *cdpClient) readLoop() {
 			return
 		}
 		var message rpcMessage
-		if err := jsonv2.Unmarshal(data, &message); err != nil {
+		// A page can put an unpaired surrogate in a string the engine reports, and
+		// one such character must not fail the connection. Output values are
+		// decoded with the same rule in decodePageJSON.
+		if err := jsonv2.Unmarshal(data, &message, jsontext.AllowInvalidUTF8(true)); err != nil {
 			c.fail(fmt.Errorf("decode CDP message: %w", err))
 			return
 		}

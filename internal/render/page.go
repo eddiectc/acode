@@ -245,6 +245,13 @@ func (c *cdpClient) waitForSelector(ctx context.Context, selector string) error 
 // errSelectorTimeout reports a wait_for selector that never matched.
 var errSelectorTimeout = errors.New("wait_for selector did not match before the timeout")
 
+// decodePageJSON decodes JSON the page produced, mangling an unpaired surrogate
+// or invalid UTF-8 to U+FFFD. Strict decoding refuses the whole value for that
+// one character, and every field is sanitized and capped again before output.
+func decodePageJSON(data []byte, out any) error {
+	return jsonv2.Unmarshal(data, out, jsontext.AllowInvalidUTF8(true))
+}
+
 // evalString evaluates a fixed expression that returns a JSON string.
 func (c *cdpClient) evalString(ctx context.Context, expression string) (string, error) {
 	value, err := c.evalValue(ctx, expression)
@@ -252,7 +259,7 @@ func (c *cdpClient) evalString(ctx context.Context, expression string) (string, 
 		return "", err
 	}
 	var text string
-	if err := jsonv2.Unmarshal(value, &text); err != nil {
+	if err := decodePageJSON(value, &text); err != nil {
 		return "", fmt.Errorf("evaluate result is not a string: %w", err)
 	}
 	return text, nil
