@@ -2,6 +2,7 @@ package render
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
@@ -52,22 +53,7 @@ func serverWebSocketURL(server *httptest.Server, path string) string {
 // writeServerFrame writes one unmasked frame.
 func writeServerFrame(t *testing.T, conn net.Conn, fin bool, opcode byte, payload []byte, masked bool) {
 	t.Helper()
-	first := opcode
-	if fin {
-		first |= 0x80
-	}
-	header := []byte{first}
-	length := len(payload)
-	switch {
-	case length < 126:
-		header = append(header, byte(length))
-	case length <= 0xFFFF:
-		header = append(header, 126, 0, 0)
-		binary.BigEndian.PutUint16(header[len(header)-2:], uint16(length))
-	default:
-		header = append(header, 127, 0, 0, 0, 0, 0, 0, 0, 0)
-		binary.BigEndian.PutUint64(header[len(header)-8:], uint64(length))
-	}
+	header := rawFrameHeader(fin, opcode, len(payload))
 	if masked {
 		header[1] |= 0x80
 		mask := []byte{1, 2, 3, 4}
@@ -79,6 +65,27 @@ func writeServerFrame(t *testing.T, conn net.Conn, fin bool, opcode byte, payloa
 		payload = encoded
 	}
 	_, _ = conn.Write(append(header, payload...))
+}
+
+// rawFrameHeader returns one unmasked frame header for a payload of length
+// bytes.
+func rawFrameHeader(fin bool, opcode byte, length int) []byte {
+	first := opcode
+	if fin {
+		first |= 0x80
+	}
+	header := []byte{first}
+	switch {
+	case length < 126:
+		header = append(header, byte(length))
+	case length <= 0xFFFF:
+		header = append(header, 126, 0, 0)
+		binary.BigEndian.PutUint16(header[len(header)-2:], uint16(length))
+	default:
+		header = append(header, 127, 0, 0, 0, 0, 0, 0, 0, 0)
+		binary.BigEndian.PutUint64(header[len(header)-8:], uint64(length))
+	}
+	return header
 }
 
 // readServerMessage reads one client message.
@@ -264,5 +271,157 @@ func TestWebSocketSendsBearerAndHost(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not observe the upgrade")
+	}
+}
+
+// observedFrame is one client frame a test server read back.
+type observedFrame struct {
+	opcode  byte
+	payload []byte
+}
+
+func TestWebSocketRejectsInvalidFrames(t *testing.T) {
+	// Each case is a frame the codec must refuse as a protocol error rather
+	// than hand its payload to the CDP decoder.
+	cases := map[string]struct {
+		write func(t *testing.T, conn net.Conn)
+		why   string
+	}{
+		"binary message": {
+			write: func(t *testing.T, conn net.Conn) {
+				writeServerFrame(t, conn, true, opBinary, []byte{0x01, 0x02}, false)
+			},
+			why: "CDP is JSON text",
+		},
+		"reserved bits": {
+			write: func(t *testing.T, conn net.Conn) {
+				_, _ = conn.Write([]byte{0x80 | 0x40 | opText, 0x00})
+			},
+			why: "no extension was negotiated",
+		},
+		"fragmented control frame": {
+			write: func(t *testing.T, conn net.Conn) {
+				writeServerFrame(t, conn, false, opPing, nil, false)
+			},
+			why: "control frames must be final",
+		},
+		"over-long control frame": {
+			write: func(t *testing.T, conn net.Conn) {
+				writeServerFrame(t, conn, true, opPing, make([]byte, 126), false)
+			},
+			why: "control payloads are at most 125 bytes",
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
+				test.write(t, conn)
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer func() { _ = ws.Close() }()
+			if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
+				t.Fatalf("%s: err = %v, want protocol error", test.why, err)
+			}
+		})
+	}
+}
+
+func TestWebSocketEchoesAValidClose(t *testing.T) {
+	// A peer's close is acknowledged with the same payload and reported as a
+	// clean end of stream. The echo is read back, so a silent drop is caught.
+	closePayload := []byte{0x03, 0xE8}
+	seen := make(chan observedFrame, 1)
+	server := rawServer(t, func(conn net.Conn, reader *bufio.Reader, _ *http.Request) {
+		writeServerFrame(t, conn, true, opClose, closePayload, false)
+		opcode, payload := readServerMessage(t, conn, reader)
+		seen <- observedFrame{opcode: opcode, payload: payload}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = ws.Close() }()
+	if _, err := ws.readMessage(); !errors.Is(err, io.EOF) {
+		t.Fatalf("err = %v, want io.EOF", err)
+	}
+	select {
+	case got := <-seen:
+		if got.opcode != opClose || !bytes.Equal(got.payload, closePayload) {
+			t.Errorf("close echo = %#x %v, want opClose %v", got.opcode, got.payload, closePayload)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not see the close echo")
+	}
+}
+
+func TestWebSocketCloseSendsOneCloseFrame(t *testing.T) {
+	// A strict peer logs a connection dropped without a close frame, so Close
+	// sends one first; a second Close must not send another, which the EOF read
+	// after the frame proves.
+	type observation struct {
+		opcode   byte
+		payload  []byte
+		trailing error
+	}
+	seen := make(chan observation, 1)
+	server := rawServer(t, func(conn net.Conn, reader *bufio.Reader, _ *http.Request) {
+		opcode, payload := readServerMessage(t, conn, reader)
+		_, err := reader.ReadByte()
+		seen <- observation{opcode: opcode, payload: payload, trailing: err}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+	select {
+	case got := <-seen:
+		if got.opcode != opClose || len(got.payload) != 0 {
+			t.Fatalf("close frame = %#x %v, want opClose with no payload", got.opcode, got.payload)
+		}
+		if !errors.Is(got.trailing, io.EOF) {
+			t.Fatalf("another frame followed the close frame: %v", got.trailing)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not send a close frame")
+	}
+}
+
+// zeroReader yields zeros without a buffer behind them, so the assembled-cap
+// test streams its payload instead of allocating it twice.
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func TestWebSocketCapsAnAssembledMessage(t *testing.T) {
+	// A 64 MiB frame is legal on its own, so the assembled cap is reached by a
+	// continuation that takes the message over it. The frames are generated on
+	// the fly and only the reader is exercised, because the point is the size.
+	stream := io.MultiReader(
+		bytes.NewReader(rawFrameHeader(false, opText, maxWebSocketMessage)),
+		io.LimitReader(zeroReader{}, maxWebSocketMessage),
+		bytes.NewReader(rawFrameHeader(true, opContinuation, 1)),
+		bytes.NewReader([]byte{'a'}),
+	)
+	ws := &wsConn{br: bufio.NewReaderSize(stream, 32<<10)}
+	if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
+		t.Fatalf("err = %v, want protocol error", err)
 	}
 }

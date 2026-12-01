@@ -300,7 +300,7 @@ func (t *Tool) ensureClient(ctx context.Context) (*cdpClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := newCDPClient(ctx, ws)
+	client := newCDPClient(ws)
 	if err := client.ensurePage(ctx); err != nil {
 		client.Close(ctx)
 		return nil, err

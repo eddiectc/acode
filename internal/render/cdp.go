@@ -83,7 +83,7 @@ type cdpSub struct {
 }
 
 // newCDPClient connects to the browser endpoint and starts its reader.
-func newCDPClient(ctx context.Context, ws *wsConn) *cdpClient {
+func newCDPClient(ws *wsConn) *cdpClient {
 	c := &cdpClient{
 		ws:      ws,
 		pending: make(map[int64]chan cdpReply),

@@ -36,6 +36,10 @@ const (
 
 	// webSocketHandshakeTimeout bounds the dial and upgrade handshake.
 	webSocketHandshakeTimeout = 10 * time.Second
+
+	// closeFrameTimeout bounds the best-effort close frame, so a peer that
+	// stopped reading cannot hold the caller inside Close.
+	closeFrameTimeout = time.Second
 )
 
 // Frame opcodes from RFC 6455 §5.2.
@@ -66,10 +70,11 @@ type wsConn struct {
 	conn net.Conn
 	br   *bufio.Reader
 
-	writeMu sync.Mutex
-	readMu  sync.Mutex
-	closed  bool
-	closeMu sync.Mutex
+	writeMu   sync.Mutex
+	readMu    sync.Mutex
+	closeOnce sync.Once
+	closed    bool
+	closeMu   sync.Mutex
 }
 
 // dialWebSocket opens a WebSocket connection to rawURL. The optional bearer is
@@ -142,7 +147,10 @@ func dialWebSocket(ctx context.Context, rawURL, bearer string) (*wsConn, error) 
 		return nil, err
 	}
 	if deadline, ok := dialCtx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
+		if err := conn.SetDeadline(deadline); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("set websocket handshake deadline: %w", err)
+		}
 	}
 	if _, err := io.WriteString(conn, request.String()); err != nil {
 		_ = conn.Close()
@@ -171,8 +179,13 @@ func dialWebSocket(ctx context.Context, rawURL, bearer string) (*wsConn, error) 
 		return nil, err
 	}
 	// The handshake deadline covered dial and upgrade; callers bound the
-	// exchange with their own context and deadlines from here on.
-	_ = conn.SetDeadline(time.Time{})
+	// exchange with their own context and deadlines from here on. A failure to
+	// clear it would leave every later read on an expired deadline, so it drops
+	// the connection rather than handing back one that cannot be used.
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("clear websocket handshake deadline: %w", err)
+	}
 	return &wsConn{conn: conn, br: br}, nil
 }
 
@@ -387,9 +400,18 @@ func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	return err
 }
 
-// Close closes the underlying socket. It is safe to call more than once.
+// Close sends a close frame and closes the underlying socket, so a peer sees a
+// clean shutdown rather than a dropped connection. It is best-effort and safe to
+// call more than once.
 func (c *wsConn) Close() error {
-	c.closeSocket()
+	c.closeOnce.Do(func() {
+		// A peer that stopped reading must not block the caller, and a frame on
+		// an already-closed socket is expected to fail, so both steps are
+		// best-effort: the socket is closed unconditionally below.
+		_ = c.conn.SetDeadline(time.Now().Add(closeFrameTimeout))
+		_ = c.writeFrame(opClose, nil)
+		c.closeSocket()
+	})
 	return nil
 }
 
