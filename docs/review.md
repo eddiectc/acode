@@ -59,8 +59,12 @@ A large diff is not a defect on its own. An unread one is.
   build on.
 - **Say what was not covered.** An empty finding set means the reviewer found
   nothing within a stated scope, never that nothing is there.
-- **Separate a nit from a blocker.** A style preference and "this is wrong" do
-  not share a section; mark the first so it can be ignored.
+- **Label every finding, and keep the list short.** `blocking:` and `issue:`
+  prevent merge and carry the command that shows the wrong result, while
+  `suggestion:`, `question:`, and `nit:` do not; a finding whose check was not
+  run is a `question:`. A style preference is a `nit:` and never shares a
+  section with a correctness finding. Cap a review at about ten findings and
+  report the rest as one pattern with two examples.
 - The bar is that the change improves the code, not that it is perfect. A
   reviewer MAY approve with open nits and MUST NOT approve with an unaddressed
   correctness finding.
@@ -69,7 +73,10 @@ A large diff is not a defect on its own. An unread one is.
 
 The shipped reviewer role
 ([agents/reviewer.md](../cmd/acode/agents/reviewer.md)) is the agent review.
-Run it in a fresh session with read-only tools.
+Run it in a fresh session. Its grant includes the shell, so it settles a claim
+by running the narrowest check; read-only there constrains the diff, not the
+shell, and it never edits the diff, commits, pushes, rebases, force-pushes,
+resolves a thread as fixed, or approves.
 
 - **Do not spend agent review on what a rule already catches.** The gate in
   [coding standard §8](coding-standard.md#8-tooling-and-review-gates) runs the

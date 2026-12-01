@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -282,6 +283,152 @@ func TestSubagentEndToEnd(t *testing.T) {
 		if ev.Session != parentID {
 			t.Fatalf("parent log contains an event from session %s", ev.Session)
 		}
+	}
+}
+
+// chatRunCommandResponse builds a Chat Completions response that calls
+// run_command. The command prints a marker so the test can read the execution
+// back from the recorded result.
+func chatRunCommandResponse() map[string]any {
+	return map[string]any{
+		"id": "chatcmpl-run", "object": "chat.completion",
+		"choices": []any{map[string]any{
+			"index": 0,
+			"message": map[string]any{
+				"role": "assistant",
+				"tool_calls": []any{map[string]any{
+					"id": "call_run", "type": "function",
+					"function": map[string]any{
+						"name":      "run_command",
+						"arguments": `{"intent":"show that the reviewer can run a check","command":"printf reviewer-ran"}`,
+					},
+				}},
+			},
+			"finish_reason": "tool_calls",
+		}},
+		"usage": map[string]any{"prompt_tokens": 11, "completion_tokens": 7},
+	}
+}
+
+// TestSubagentReviewerRunsACommand is the end-to-end half of the reviewer
+// grant: a reviewer whose tool list omits run_command cannot verify a finding,
+// so the grant exists to stop the role describing checks it can never make. The
+// recorded tool result is the proof the command ran, not the session fields
+// alone.
+func TestSubagentReviewerRunsACommand(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	workspace := t.TempDir()
+	stateDir := t.TempDir()
+
+	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		switch call {
+		case 1:
+			writeJSON(w, 200, chatDelegateResponse("call_d1",
+				`{"intent":"review the change","tasks":[{"agent":"reviewer","task":"Review the change and run the narrowest check."}]}`))
+		case 2:
+			writeJSON(w, 200, chatRunCommandResponse())
+		case 3:
+			writeJSON(w, 200, chatFinalResponse("reviewer ran its check"))
+		case 4:
+			writeJSON(w, 200, chatFinalResponse("parent done"))
+		default:
+			writeJSON(w, 500, map[string]any{"error": "unexpected model call"})
+		}
+	})
+
+	script := strings.Join([]string{
+		`{"v":1,"type":"text","text":"review the change"}`,
+		`{"v":1,"type":"key","key":"enter"}`,
+		`{"v":1,"type":"wait","until":"idle","timeout_ms":45000}`,
+		`{"v":1,"type":"quit"}`,
+	}, "\n") + "\n"
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin,
+		"-ui-json", "-model", "deepseek-v4.1-flash",
+		"-provider-base-url", provider.url,
+		"-max-turns", "5")
+	cmd.Dir = workspace
+	env := testEnvBase()
+	env = append(env,
+		"ACODE_STATE_DIR="+stateDir,
+		"ACODE_PROVIDER_TOKEN=test-token",
+		testCatalogEnv(),
+	)
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(script)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("run harness: %v\nstderr:\n%s", err, stderr.String())
+		}
+	}
+
+	files, err := filepath.Glob(filepath.Join(stateDir, "sessions", "*.jsonl"))
+	if err != nil || len(files) != 2 {
+		t.Fatalf("session logs = %v (%v), want a parent and one child", files, err)
+	}
+	var childPath string
+	for _, path := range files {
+		events := readSessionEvents(t, path)
+		var start struct {
+			ParentCallID string `json:"parent_call_id"`
+		}
+		if err := json.Unmarshal(events[0].Data, &start); err != nil {
+			t.Fatalf("decode session_start: %v", err)
+		}
+		if start.ParentCallID != "" {
+			childPath = path
+		}
+	}
+	if childPath == "" {
+		t.Fatalf("session logs = %v, want one child", files)
+	}
+
+	childEvents := readSessionEvents(t, childPath)
+	var childStart struct {
+		Agent string   `json:"agent"`
+		Tools []string `json:"tools"`
+	}
+	if err := json.Unmarshal(childEvents[0].Data, &childStart); err != nil {
+		t.Fatalf("decode child session_start: %v", err)
+	}
+	wantGrant := []string{"read_file", "search", "run_command"}
+	if childStart.Agent != "reviewer" || !slices.Equal(childStart.Tools, wantGrant) {
+		t.Fatalf("child contract = %+v, want the reviewer grant %v", childStart, wantGrant)
+	}
+
+	ran := false
+	for _, ev := range childEvents {
+		if ev.Type != "tool_result" {
+			continue
+		}
+		var data struct {
+			Name     string `json:"name"`
+			OK       bool   `json:"ok"`
+			Code     string `json:"code"`
+			Output   string `json:"output"`
+			ExitCode *int   `json:"exit_code"`
+		}
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("decode tool_result: %v", err)
+		}
+		if data.Name != "run_command" {
+			continue
+		}
+		ran = true
+		if !data.OK || data.Code != "ok" || data.ExitCode == nil || *data.ExitCode != 0 {
+			t.Fatalf("run_command result = %+v, want a successful exit", data)
+		}
+		if !strings.Contains(data.Output, "reviewer-ran") {
+			t.Fatalf("run_command output = %q, want the command's output", data.Output)
+		}
+	}
+	if !ran {
+		t.Fatal("the child log has no run_command result; the grant did not reach the child")
 	}
 }
 
