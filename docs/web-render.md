@@ -48,18 +48,23 @@ that span keys.
   stays in the root grant, because omitting it would record a narrowed grant
   that resume inherits and the next interactive run would lose it.
 - **Declared unconditionally.** Every new session records the tool whether or
-  not an endpoint is set, so the declaration costs about 3.6 KiB of schema on
-  each projected request and a call without an endpoint answers `unavailable`.
+  not an endpoint is set, so the declaration costs about 3.6 KiB of schema
+  (3,674 bytes: parameters, description, and name) on each projected request,
+  and a call without an endpoint answers `unavailable`.
   Registering only when configured would keep sessions resumable too — such a
   session would record no custom tool — but it could never gain the tool later,
   so the recorded contract is declared once and stays.
 - **Endpoint shapes.** `ws://`, `wss://`, `http://`, and `https://` are
   accepted with no userinfo, query, or fragment. A missing port takes the
   scheme's default (80 for `ws` and `http`, 443 for `wss` and `https`). An
-  `http(s)` endpoint names the CDP server root and is resolved through
-  `/json/version`; a `ws(s)` URL with a path is used directly as the browser
-  WebSocket endpoint. The bearer token is sent in the discovery request and in
-  the upgrade request, and is never logged.
+  `http(s)` endpoint names the CDP server root — a path is refused — and is
+  resolved through `/json/version`; a `ws(s)` URL with a path is used directly
+  as the browser WebSocket endpoint. The bearer token is never logged: it
+  travels in the upgrade request, and in the discovery request when the
+  endpoint is resolved through `/json/version`.
+- **One mode per call.** A parameter outside its mode is `invalid_args`, not
+  ignored: `selectors`, `styles`, and `ax` are snapshot-only, `full_page` and
+  `clip` are screenshot-only, and `full_page` with `clip` is a pair error.
 
 ## 2. The call
 
@@ -151,8 +156,9 @@ policy denial.
 - **Secret handling.** The bearer token is never logged, returned, or echoed in
   an error; startup logs the endpoint host only.
 - **State lifetime.** One tool instance keeps one CDP connection and one page
-  for the duration of a run, and closes the page target and the connection after
-  an idle window. A page that fails to prepare, and a connection dropped while
+  for the duration of a run, and closes both after 60 seconds with no call,
+  sending the page target a 2-second best-effort close first. A page that
+  fails to prepare, and a connection dropped while
   its socket still works, close their target too; a connection that already
   failed cannot be commanded, so a call that ends on a timeout or a cancel may
   leave its target to the engine. Cookies and storage survive calls within that
@@ -166,13 +172,13 @@ policy denial.
 
 ## 5. Verification
 
-`internal/render` tests use a fake CDP WebSocket server: the protocol handshake,
-fixed-script evaluation, actions, click navigation, `final_url`, popup
-reporting, origin denial, session re-attachment, timeouts, screenshot
-normalization, the capture-area bound, the page-target close, and argument
-fuzzing. `cmd/acode` integration tests run the real binary through a fake
-provider and assert the tool is offered, dispatched, recorded, resumable, and
-refused after the recorded schema changes.
+`internal/render` tests use a fake CDP WebSocket server: the protocol handshake
+and frame codec, fixed-script evaluation, actions, click navigation,
+`final_url`, popup reporting, origin denial, session re-attachment, timeouts,
+screenshot normalization, the capture-area bound, the page-target close, and
+argument fuzzing. `cmd/acode` integration tests run the real binary through a
+fake provider and assert the tool is offered, dispatched, recorded, resumable,
+and refused after the recorded schema changes.
 
 A real-sidecar layer is gated by `ACODE_RENDER_SMOKE_URL`. It was run on the
 revision before the deployment split, against obscura 0.2.7 over loopback, for

@@ -58,8 +58,8 @@ names which sources exist for that row.
 
 ### 1.1 `web_render` tool caps
 
-Fixed, not configurable. They bound one recorded call and its transcript; see
-[web-render.md](web-render.md) for the behavior.
+Fixed, not configurable. They bound one recorded call, its transcript, and the
+connection that outlives it; the behavior is in [web-render.md](web-render.md).
 
 | Cap | Value |
 |---|---|
@@ -80,6 +80,7 @@ Fixed, not configurable. They bound one recorded call and its transcript; see
 | Delivered screenshot | SDK image caps: 2048 px edge, 2 MP, 512 KiB ([SDK limits](https://github.com/eddiectc/aharness/blob/main/docs/limits.md)) |
 | Assembled / written CDP message | 64 MiB / 8 MiB |
 | CDP discovery response (`/json/version`) | 64 KiB |
+| Idle connection | Closed after 60 seconds with no call, after a 2-second best-effort page-target close |
 
 ### 1.2 What is worth configuring
 

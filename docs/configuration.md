@@ -79,7 +79,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `web_fetch_key` | string | `-web-fetch-key` / `ACODE_WEB_FETCH_KEY` | Optional provider bearer token; sent only to the provider and never logged. Prefer the environment. |
 | `web_allowed_origins` | array of strings | `-web-allowed-origins` / `ACODE_WEB_ALLOWED_ORIGINS` | Exact `scheme://host:port` origins that may resolve to loopback, private, or shared address space. Empty (default) keeps the refusal, so a local dev server is reachable only when named here. The flag and environment accept a comma-separated list; every layer is normalized and deduplicated by the SDK parser. Metadata, link-local, unspecified, multicast, documentation, benchmarking, reserved, and IPv4-mapped/NAT64-wrapped addresses stay blocked even for a listed origin. The builtin provider enforces the list on every hop; `crawl4ai` rejects a non-empty list because it cannot, so the pair is a config error. Also gates every `web_render` target. [limits](limits.md) records the row and links the SDK's entry and size caps. |
 | `web_render_url` | string | `-web-render-url` / `ACODE_WEB_RENDER_URL` | CDP endpoint for `web_render`: absolute `ws`, `wss`, `http`, or `https` with no userinfo, query, or fragment. Empty keeps the tool registered and it returns `unavailable`. With no `web_allowed_origins` entry it starts and denies every target. In `-batch` and `-ui-json` it also needs `-web-allowed-origins` on the invocation. [web-render.md](web-render.md) owns the behavior. |
-| `web_render_key` | string | `-web-render-key` / `ACODE_WEB_RENDER_KEY` | Optional CDP bearer token; sent in the discovery request and the WebSocket upgrade and never logged. Requires an endpoint. Prefer the environment. |
+| `web_render_key` | string | `-web-render-key` / `ACODE_WEB_RENDER_KEY` | Optional CDP bearer token; sent in the WebSocket upgrade and, when the endpoint is resolved through `/json/version`, in that discovery request; never logged. Requires an endpoint. Prefer the environment. |
 | `web_render_timeout` | duration | `-web-render-timeout` / `ACODE_WEB_RENDER_TIMEOUT` | One `web_render` call, from discovery through capture. Must be positive and at most 120s; default 30s. |
 | `thinking_effort` | string | `-thinking-effort` / `ACODE_THINKING_EFFORT` | `default` clears. |
 | `max_turns` | integer | `-max-turns` / `ACODE_MAX_TURNS` | 0 is unlimited; negative is invalid. |
@@ -111,10 +111,11 @@ because either half can be entered first.
 `web_allowed_origins` is edited as a comma-separated list; a non-empty list with
 `crawl4ai` is refused, including when a flag or environment layer supplies the
 other half, because that provider cannot enforce it. A `web_render_key` with no
-endpoint is refused on the write, as it is at startup; an endpoint with no origin
-is accepted, as at startup, and the tool then denies every target. Clearing a key
-or the origin list is never gated, while removing a `web_render_url` that a key
-from a higher layer still needs is refused.
+endpoint is refused on the write, as it is at startup; an endpoint without an
+origin is accepted, as it is at startup. Clearing a key or the origin list is
+never gated; removing a `web_render_url` is refused while a key the file names,
+or a higher layer supplies, would be left with no endpoint, so the file's own
+pair is checked as well as the effective mix.
 See [commands.md § `/settings`](commands.md#settings).
 
 Deliberately **not** configurable in the file:
@@ -303,9 +304,11 @@ not.
 
 The batch startup log line records the resolved values, including
 `http_timeout_ms`, `search_configured`, the fixed `search_timeout_ms`, the
-allowlist size as `web_allowed_origins`, and `config` (the resolved path, or
-`none` when disabled). It deliberately does not log the SearXNG URL or the
-allowed origins themselves. The TUI details overlay shows the run timeouts;
+allowlist size as `web_allowed_origins`, `web_render_configured`,
+`web_render_host`, `web_render_timeout_ms`, `web_render_approved`, and `config`
+(the resolved path, or `none` when disabled). It deliberately does not log the
+SearXNG URL, the render endpoint or key, or the allowed origins themselves. The
+TUI details overlay shows the run timeouts;
 `/settings` shows every config-file key with the winning layer and edits them
 through the atomic writer; `acode -h` lists the environment variables and
 the precedence order.
