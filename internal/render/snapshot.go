@@ -21,10 +21,11 @@ func (b *lineBuilder) add(line string) {
 	b.WriteByte('\n')
 }
 
-// measuredDocument is the result of the fixed measurement script.
+// measuredDocument is the result of the fixed measurement script. The document
+// URL is not part of it: the tool reads the location itself, so the value it
+// reports and checks is the one it read, not a second copy the page controls.
 type measuredDocument struct {
 	Title    string          `json:"title"`
-	URL      string          `json:"url"`
 	Ready    string          `json:"ready"`
 	Viewport measuredSize    `json:"viewport"`
 	Document measuredSize    `json:"document"`
@@ -135,7 +136,7 @@ func measure(ctx context.Context, client *cdpClient, prepared preparedArgs) (mea
 		"style":     maxStyleValueBytes,
 	}
 	expression := `/*web_render:measure*/(()=>{const cfg=` + jsData(cfg) + `;
-const out={title:document.title,url:location.href,ready:document.readyState,
+const out={title:document.title,ready:document.readyState,
  viewport:{w:window.innerWidth,h:window.innerHeight},
  document:{w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight},
  groups:[],errors:[]};
