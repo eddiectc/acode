@@ -19,6 +19,7 @@ func FuzzParseArgs(f *testing.F) {
 		`{"intent":"x","actions":[{"type":"navigate","url":"http://example.com/"}]}`,
 		`{"intent":"x","url":"http://example.com/","actions":[{"type":"click","selector":"#a"}]}`,
 		`{"intent":"x","url":"http://example.com/","mode":"screenshot","full_page":true}`,
+		`{"intent":"x","url":"http://example.com/","mode":"screenshot","clip":"#a","wait_for":".ready"}`,
 		`{"intent":"` + strings.Repeat("a", 300) + `","url":"http://example.com/"}`,
 		// The schema's maxLength counts characters, so a legal at-cap non-Latin
 		// intent is legal even though it is over the cap in bytes.
@@ -56,6 +57,9 @@ func FuzzParseArgs(f *testing.F) {
 		}
 		if len(prepared.url) > maxURLBytes {
 			t.Fatalf("accepted url of %d bytes", len(prepared.url))
+		}
+		if len(prepared.waitFor) > maxSelectorLen || len(prepared.clip) > maxSelectorLen {
+			t.Fatalf("accepted an oversized wait_for or clip")
 		}
 		if prepared.url != "" {
 			parsed, err := url.Parse(prepared.url)
