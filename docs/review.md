@@ -44,11 +44,18 @@ handful of files; the outliers are one 42-file feature and one file split that
 moved 1,500 lines. The sources in [§6](#6-evidence) put the practical limit near
 400 changed lines and 10 files.
 
+- **The size is stated when the change opens, not discovered in review.** The
+  pull request gives the changed lines and files against the base, filled from
+  `make review-size`; the number is a copy, not a guess.
 - At 400 changed lines or 10 files, whichever comes first, the author SHOULD
   state the reading order in the pull request and the reviewer SHOULD name what
   it did not read.
 - Past roughly 1,000 lines, split the change. Splitting follows the commit rule
   in [release §2](release.md#2-commits).
+- **Ask for the split before line review, not after it.** When the change is
+  over the split threshold, the reviewer asks for the split, and the round ends
+  on that decision ([§7](#7-rounds)) rather than carrying the split as one
+  finding among many.
 - A pure move, a rename, or checked-in golden data does not count, and SHOULD be
   reviewed as one mechanical pass, apart from the behavior it carries.
 
