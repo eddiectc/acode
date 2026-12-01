@@ -14,6 +14,11 @@ cannot say whether the change is the one that was wanted. Review is the judgemen
 a gate cannot make, and this document owns how it is run. It restates no gate, no
 completion item, and no PR mechanic: those keep their homes.
 
+This document is normative for a change here. The [aharness review
+standard](https://github.com/eddiectc/aharness/blob/main/docs/review-standard.md)
+applies to changes to the SDK module only, so where the two disagree about an
+acode pull request, this one wins.
+
 ## 1. Two rules carry the rest
 
 - **A green gate is not a review.** A passing `make dod` means the checks ran.
@@ -85,6 +90,7 @@ resolves a thread as fixed, or approves.
 - **Give it the changed files and their callers, not only the diff.** A reviewer
   that sees only changed lines cannot judge cross-file or contract impact, which
   is the class of defect the gate leaves behind.
+- **A second or third round gets the input [§7](#7-rounds) defines.**
 - **A suggestion is a hypothesis.** Agent-proposed changes are adopted at a
   markedly lower rate than human ones, over half of the unadopted ones were
   wrong or fixed another way, and the adopted ones grow code more than a human
@@ -101,15 +107,16 @@ with it: replayed over seven months of agent pull requests, approval rose while
 inline comments fell and queue time grew ([§6](#6-evidence)). The countermeasure
 is a rule, not vigilance:
 
-- Re-read the diff on every push. Do not approve from the description.
+- Read before approving, and never approve from the description.
 - Treat a change to the gate itself, the agent definitions, or `go.mod` as
   higher risk than its size suggests: it can weaken every later review, so a
   person reads it and an agent review alone does not clear it.
 
 ## 6. Evidence
 
-Dated, and already summarized above; the claims are listed so they can be
-checked. Vendor posts are marked, and their numbers are associations, not causes.
+Dated, and summarized in the section that cites it; the claims are listed so
+they can be checked. Vendor posts are marked, and their numbers are
+associations, not causes.
 
 | Claim | Source |
 |---|---|
@@ -121,3 +128,28 @@ checked. Vendor posts are marked, and their numbers are associations, not causes
 | Defect detection falls past roughly 400 changed lines, and 400 lines or 10 files is the point to plan the read; AI-assisted pull requests are larger and wait longer for a first review | [CodeRabbit](https://www.coderabbit.ai/guides/code-review-best-practices-for-ai-generated-code), vendor, citing LinearB 2026 and Finster |
 | Around 100 lines is a reasonable change, around 1,000 is too large, and a reviewer may return a change for size alone | [Google engineering practices](https://google.github.io/eng-practices/review/developer/small-cls.html) |
 | Verify each finding against the code it cites before it reaches a person, and read an empty finding set as "not found", not "not there" | [AWS gated review pipeline](https://aws.amazon.com/blogs/devops/building-a-gated-review-pipeline-for-ai-coding-agents-on-aws/), 2026-11, vendor blog |
+| Capping review at three rounds and focusing later rounds on the new changes raised the share of pull requests passing after one round from 65% to 78% and cut those needing five or more from 8.9% to 1.5% | [Anthropic review process](https://www.infoq.com/news/2026/11/claude-code-review/), 2026-11, trade press |
+| Reviewers accept a repair of the reported problem while a surviving vulnerability goes unnoticed | [AFCRA](https://arxiv.org/abs/2610.05399), 2026-10 |
+
+## 7. Rounds
+
+A round is one reviewer's pass at a pull request, and it ends in a decision:
+approve, request changes, split, or close. A person makes that decision; an
+agent's round ends when it posts its findings
+([§4](#4-review-by-an-agent)). "Still looking" is not a state; a round that ends
+without a decision has spent a read and left the loop open.
+
+- **Cap a pull request at three rounds.** After the third, stop line review and
+  narrow the diff, split it, or take the design back to the issue. The cap is a
+  cost bound, not a claim that findings run out: capping at three and reading
+  only the new changes is what shortened the loop where it was measured
+  ([§6](#6-evidence)).
+- **A later round reviews the delta and the open findings.** Take the commits
+  since the last round and the `blocking:` and `issue:` findings still open, say
+  for each whether the code resolves it, and do not re-read what an earlier
+  round settled, except the callers and contracts the rewritten lines touch. A
+  fix is not a resolution: the rewritten lines are a first read, not a reply,
+  and a reply that argues without evidence is not an answer ([§6](#6-evidence)).
+- **Every round uses the labels and the ten-finding cap in
+  [§3](#3-what-a-review-must-produce)**, so a finding carries its severity where
+  it is written.
