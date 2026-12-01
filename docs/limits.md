@@ -125,7 +125,7 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | System prompt view | Whole prompt, recorded or reconstructed | `/prompt` shows the recorded text or a version-based rebuild labelled `reconstructed`; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
 | Model exchange view | 64 KiB per payload (32 KiB head + 32 KiB tail) | `/request` keeps both ends of the pretty-printed recorded payload before sanitization and inserts one `[omitted N bytes]` marker counting bytes of that payload. The session log keeps the full event. Long lines wrap. |
 | Status-line error notice | 512 bytes | A prompt or request read/format error is capped and shown as a notice; the overlay never opens partially. |
-| Config settings editor | 512 bytes | One config-file value (the origin allowlist is a comma-separated list); longer input is refused, values use the startup validation rules, and `web_fetch_key` is masked and never rendered. |
+| Config settings editor | 512 bytes | One config-file value (the origin allowlist is a comma-separated list); longer input is refused, values use the startup validation rules, and both `web_fetch_key` and `web_render_key` are masked and never rendered. |
 | Image file / dimensions | 8 MiB / 4096×4096 | Larger files are rejected with a placeholder. `image.DecodeConfig` runs first. |
 | Decoded image pixels | 16 Mi (4096×4096 max) | Larger images are rejected before full decode. |
 | Images per transcript | 32 | Oldest displayed thumbnails are dropped; the transcript item remains. |
