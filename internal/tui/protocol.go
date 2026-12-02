@@ -14,11 +14,20 @@ import (
 
 const (
 	protocolVersion = 1
-	// Headless frame bounds. They match the -ui-size flag range.
-	minUISizeWidth  = 20
-	minUISizeHeight = 5
-	maxUISizeWidth  = 500
-	maxUISizeHeight = 200
+	// MinUISizeWidth is the narrowest frame the -ui-json protocol accepts; it
+	// is also the lower bound of the -ui-size flag.
+	MinUISizeWidth = 20
+	// MinUISizeHeight is the shortest frame the -ui-json protocol accepts.
+	MinUISizeHeight = 5
+	// MaxUISizeWidth is the widest frame the -ui-json protocol accepts.
+	MaxUISizeWidth = 500
+	// MaxUISizeHeight is the tallest frame the -ui-json protocol accepts.
+	MaxUISizeHeight = 200
+
+	// defaultWaitTimeoutMS applies to a wait command that omits timeout_ms;
+	// maxWaitTimeoutMS is the largest accepted value.
+	defaultWaitTimeoutMS = 30_000
+	maxWaitTimeoutMS     = 300_000
 
 	maxCommandLine     = 1 << 20
 	maxProtocolText    = 64 << 10
@@ -60,10 +69,10 @@ func decodeCommand(line []byte) (Command, error) {
 			return Command{}, err
 		}
 	case "resize":
-		if cmd.Width < minUISizeWidth || cmd.Width > maxUISizeWidth ||
-			cmd.Height < minUISizeHeight || cmd.Height > maxUISizeHeight {
+		if cmd.Width < MinUISizeWidth || cmd.Width > MaxUISizeWidth ||
+			cmd.Height < MinUISizeHeight || cmd.Height > MaxUISizeHeight {
 			return Command{}, fmt.Errorf("resize %dx%d out of range (%dx%d-%dx%d)",
-				cmd.Width, cmd.Height, minUISizeWidth, minUISizeHeight, maxUISizeWidth, maxUISizeHeight)
+				cmd.Width, cmd.Height, MinUISizeWidth, MinUISizeHeight, MaxUISizeWidth, MaxUISizeHeight)
 		}
 	case "wait":
 		switch cmd.Until {
@@ -72,10 +81,10 @@ func decodeCommand(line []byte) (Command, error) {
 			return Command{}, fmt.Errorf("unknown wait condition %q", cmd.Until)
 		}
 		if cmd.TimeoutMS == 0 {
-			cmd.TimeoutMS = 30_000
+			cmd.TimeoutMS = defaultWaitTimeoutMS
 		}
-		if cmd.TimeoutMS < 1 || cmd.TimeoutMS > 300_000 {
-			return Command{}, fmt.Errorf("wait timeout_ms must be 1-300000, got %d", cmd.TimeoutMS)
+		if cmd.TimeoutMS < 1 || cmd.TimeoutMS > maxWaitTimeoutMS {
+			return Command{}, fmt.Errorf("wait timeout_ms must be 1-%d, got %d", maxWaitTimeoutMS, cmd.TimeoutMS)
 		}
 	case "frame":
 	case "snapshot":

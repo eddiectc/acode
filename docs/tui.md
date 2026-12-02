@@ -41,8 +41,8 @@ The composer grows to six rows and then scrolls, `Shift-Enter`/`Alt-Enter` inser
 newline, and `Up`/`Down` recall history. `F4` edits the draft in `$VISUAL`/`$EDITOR`
 while idle, and an empty transcript shows a tips block naming `F1`, `Shift`+drag,
 `Ctrl+Shift+V`, the wheel, and the pickers that disappears with the first transcript
-item. The escape timeout and the composer cap are in [limits.md](limits.md), and a
-modified sequence such as Option-`[` never interrupts.
+item. The composer cap is in [limits.md](limits.md), and a modified sequence such as
+Option-`[` never interrupts.
 
 ## Slash commands
 

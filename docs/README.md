@@ -60,8 +60,9 @@ and limits.
 ## Docs check
 
 `make docs-check` verifies that relative links and image targets in repository
-Markdown files resolve, that each documented number the checks bind matches the
-constant or computed value that defines it, and that every masked setting is
-named in the `limits.md` row that documents masking. Code fences are ignored so
-examples are not treated as links. `make dod` runs this check as part of the
-full automated definition-of-done set.
+Markdown files resolve, that every number in a `limits.md` cap row's value cell
+matches the constant or computed value that defines it, and that every masked
+setting is named in the `limits.md` row that documents masking. A value cell
+whose number the tree does not define must name why, so a new one cannot land
+unchecked. Code fences are ignored so examples are not treated as links. `make
+dod` runs this check as part of the full automated definition-of-done set.

@@ -87,11 +87,11 @@ func TestRawInputOptionBracketDoesNotInterrupt(t *testing.T) {
 	if _, err := pw.Write([]byte("\x1b[")); err != nil { // Option-[
 		t.Fatal(err)
 	}
-	if _, err := pw.Write([]byte("\x1b")); err != nil { // bare Esc after the 50 ms timeout
+	if _, err := pw.Write([]byte("\x1b")); err != nil { // bare Esc after the input decoder's 50 ms window
 		t.Fatal(err)
 	}
 	eventually(t, "bare Esc interrupt", func() bool { return run.interrupt.Load() >= 1 })
-	// Wait past the 50 ms escape timeout to prove Option-[ did not also fire.
+	// Wait past the decoder's 50 ms Esc window to prove Option-[ did not also fire.
 	time.Sleep(100 * time.Millisecond)
 	if got := run.interrupt.Load(); got != 1 {
 		t.Fatalf("interrupts = %d, want only the bare Esc", got)
