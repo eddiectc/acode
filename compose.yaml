@@ -1,6 +1,7 @@
 # acode's local stack: the agent, a LiteLLM gateway, SearXNG for web_search,
-# and Crawl4AI for web_fetch. Run it with scripts/acode-docker or
-# scripts/acode-podman from the project to edit; see docs/container.md.
+# Crawl4AI for web_fetch, and obscura for web_render. Run it with
+# scripts/acode-docker or scripts/acode-podman from the project to edit; see
+# docs/container.md.
 
 name: acode-stack
 
@@ -25,22 +26,37 @@ services:
     # $PWD, mounted at the same absolute path: resume and the recorded
     # workspace rely on it (docs/container.md section 3).
     working_dir: ${ACODE_WORKSPACE:-${PWD:?run from the directory to edit, or set ACODE_WORKSPACE}}
-    # The three services publish on 127.0.0.1, and a network-namespace join
-    # cannot work with keep-id (docs/container.md section 5).
+    # The stack's own services publish on 127.0.0.1, and a network-namespace
+    # join cannot work with keep-id (docs/container.md section 5).
     network_mode: host
     depends_on:
       - searxng
       - litellm
       - crawl4ai
+      - obscura
     environment:
       # A models.dev catalog ID that the upstream also accepts by name.
       ACODE_MODEL: ${ACODE_MODEL:-deepseek-v4.1-flash}
       ACODE_PROVIDER_BASE_URL: http://127.0.0.1:${LITELLM_PORT:-4000}/go-native/v1
       ACODE_PROVIDER_TOKEN: ${LITELLM_MASTER_KEY:-sk-acode-local}
       ACODE_SEARXNG_URL: http://127.0.0.1:${SEARXNG_PORT:-8889}
-      ACODE_WEB_FETCH_PROVIDER: crawl4ai
-      ACODE_WEB_FETCH_URL: http://127.0.0.1:${CRAWL4AI_PORT:-11235}
-      ACODE_WEB_FETCH_KEY: ${CRAWL4AI_API_TOKEN:-acode-local-crawl4ai}
+      # builtin, not crawl4ai: a non-empty web_allowed_origins with crawl4ai is
+      # a startup error, because that provider cannot enforce a per-resource
+      # list, and web_render needs the list to name a dev server. Select
+      # crawl4ai in .env together with an empty origin list
+      # (docs/container.md section 1). The `-` form, not `:-`, is required for
+      # that switch: `:-` substitutes the default on an empty value too, so the
+      # list could never be cleared from .env.
+      ACODE_WEB_FETCH_PROVIDER: ${ACODE_WEB_FETCH_PROVIDER:-builtin}
+      ACODE_WEB_FETCH_URL: ${ACODE_WEB_FETCH_URL:-}
+      ACODE_WEB_FETCH_KEY: ${ACODE_WEB_FETCH_KEY:-}
+      # web_render through the obscura sidecar below. The origins are the
+      # common dev-server ports; a project on another port adds its own.
+      # 9223 rather than 9222: Chrome's default debug port must not be mistaken
+      # for the sidecar, or acode would drive the developer's own browser.
+      ACODE_WEB_RENDER_URL: ws://127.0.0.1:${OBSCURA_PORT:-9223}
+      ACODE_WEB_RENDER_KEY: ${OBSCURA_CDP_TOKEN:?set OBSCURA_CDP_TOKEN in .env (openssl rand -hex 32)}
+      ACODE_WEB_ALLOWED_ORIGINS: ${ACODE_WEB_ALLOWED_ORIGINS-http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:8888,http://localhost:8888}
       TERM: ${TERM:-xterm-256color}
     volumes:
       # Same path on both sides; `Z` relabels for SELinux, and is ignored off it.
@@ -146,6 +162,10 @@ services:
   crawl4ai:
     image: docker.io/unclecode/crawl4ai:latest
     restart: unless-stopped
+    # Kept and depended on although web_fetch defaults to builtin: switching
+    # providers should not need a second start. The cost is a Chromium image's
+    # memory for a service nothing calls until the operator opts in, so stop it
+    # explicitly when that matters more than the switch.
     # Chromium needs shared memory; the default 64 MiB crashes renderers.
     shm_size: "1gb"
     environment:
@@ -164,6 +184,43 @@ services:
       timeout: 5s
       retries: 10
       start_period: 40s
+
+  obscura:
+    # web_render's CDP sidecar: an independent engine (Apache-2.0, distroless,
+    # ~57 MB) rather than a bundled browser, so no browser dependency enters
+    # the acode image (docs/web-render.md). Pinned: a schema or geometry change
+    # in a newer tag would silently move the numbers the agent measures.
+    image: docker.io/h4ckf0r0day/obscura:${OBSCURA_VERSION:-0.2.7}
+    restart: unless-stopped
+    # The dev server listens on the host's loopback, so the sidecar must share
+    # that namespace. The image's default command binds 0.0.0.0, which under
+    # host networking would publish CDP on every interface; override --host.
+    network_mode: host
+    command:
+      - serve
+      - --host
+      - "127.0.0.1"
+      - --port
+      - "${OBSCURA_PORT:-9223}"
+      # The engine's own private-address guard is on by default, and without
+      # this it cannot reach http://127.0.0.1:<dev server>. Containment comes
+      # from acode's web_allowed_origins gate, not from the sidecar.
+      - --allow-private-network
+    environment:
+      # Required for any non-loopback bind, and enforced on a loopback one too:
+      # without the matching ACODE_WEB_RENDER_KEY acode gets 401. At least 32
+      # bytes, or the server refuses to start. The stack ships no default: a
+      # token in git is a token every local process can use.
+      OBSCURA_CDP_TOKEN: ${OBSCURA_CDP_TOKEN:?set OBSCURA_CDP_TOKEN in .env (openssl rand -hex 32)}
+    healthcheck:
+      # The image is distroless, so there is no shell, curl, or wget; the binary
+      # is the only probe. CDP itself needs a WebSocket, which a healthcheck
+      # cannot speak.
+      test: ["CMD", "/obscura", "-V"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 networks:
   stack:

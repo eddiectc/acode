@@ -38,9 +38,10 @@ that span keys.
   and an operator switching `web_fetch` to `crawl4ai` must clear it.
 - **The list is shared, not duplicated.** Because `web_allowed_origins`
   currently requires the builtin `web_fetch` provider, `web_render` inherits
-  that pairing: a `crawl4ai` configuration cannot name a render origin. This is
-  a known coupling, not a second policy, and the follow-up is an SDK change
-  rather than a second list here.
+  that pairing: a `crawl4ai` configuration cannot name a render origin, and the
+  stack therefore defaults `web_fetch` to `builtin`. This is a known coupling,
+  not a second policy, and the follow-up is an SDK change rather than a second
+  list here.
 - **Unattended runs need the flag.** A `-batch` or `-ui-json` run has nobody to
   approve reaching a local origin, so the operator's `-web-allowed-origins` on
   that invocation is the approval. A list from the environment or the config
@@ -148,8 +149,10 @@ policy denial.
   capture. A document that moves outside the list is `permission_denied` and its
   text or bytes are discarded. The check happens after the sidecar has already
   made the request, and it does not bound subresources the page itself fetches:
-  the allowlist is a document policy, not a network boundary, and the engine's
-  own address policy is outside acode's control.
+  the allowlist is a document policy, not a network boundary. The shipped
+  sidecar is not a second boundary either: the compose service passes
+  `--allow-private-network`, so it enforces no address policy of its own, and a
+  subresource fetch is bounded by neither the allowlist nor the sidecar.
 - **Untrusted content.** Page text, names, and CSS values are untrusted data,
   sanitized to valid UTF-8, flattened so a value cannot forge a snapshot line,
   and capped. Every payload the engine sends is decoded so that a value that is
@@ -176,7 +179,39 @@ policy denial.
 - **No model code.** There is no `eval` action, no script parameter, and no
   `--allow-file-access`; the sidecar answers a fixed command set.
 
-## 5. Verification
+## 5. Deployment
+
+The endpoint is any CDP-speaking browser. A headless Chromium with
+`--remote-debugging-port` works; so does a small independent engine such as
+[obscura](https://github.com/h4ckf0r0day/obscura), which the compose stack runs
+by default because it is Apache-2.0, distroless, and speaks CDP rather than a
+private protocol. The endpoint stays a configuration value, so a fidelity doubt
+is answered by pointing at another engine rather than by changing code.
+
+The stack's service is `docker.io/h4ckf0r0day/obscura`, pinned by
+`OBSCURA_VERSION`. Three facts shape it, and each is a trap if missed:
+
+- **Host networking, loopback bind.** The dev server listens on the host's
+  loopback, so the sidecar shares that namespace. The image's default command
+  binds `0.0.0.0`, which under host networking would publish CDP on every
+  interface, so the service overrides `--host 127.0.0.1`.
+- **A token, always.** `OBSCURA_CDP_TOKEN` is required for a non-loopback bind
+  and is enforced on a loopback one too: without the matching
+  `ACODE_WEB_RENDER_KEY` the endpoint answers 401. The sidecar refuses to start
+  under 32 bytes. The stack ships no default; generate one per machine
+  (`openssl rand -hex 32`) and keep it out of git.
+- **The private-address guard.** It blocks loopback by default, so the service
+  passes `--allow-private-network`; containment is acode's origin gate. The
+  image is distroless, so the healthcheck can only be the binary itself
+  (`/obscura -V`): CDP needs a WebSocket, which a healthcheck cannot speak.
+
+The sidecar must share acode's network namespace to reach a dev server on
+loopback. An engine with its own private-address guard needs that guard relaxed
+for this one target family (`obscura serve --allow-private-network`), which is
+why acode gates the document itself rather than relying on the sidecar's
+policy. Never add a browser or a compiler to the published acode image.
+
+## 6. Verification
 
 `internal/render` tests use a fake CDP WebSocket server: the protocol handshake
 and frame codec, fixed-script evaluation, actions, click navigation,
@@ -193,8 +228,17 @@ emulation, typed input, click navigation, full-page and clipped screenshots, the
 CDP bearer, and the whole binary path. It has not been rerun since the split. CI
 skips it because CI carries no browser.
 
+The calibration test is gated by `ACODE_RENDER_CALIBRATION_A` and
+`ACODE_RENDER_CALIBRATION_B`: two CDP endpoints, compared on a fixed fixture
+page for rects, a default style set, and the AX tree, with tolerances. It was
+run with both endpoints on obscura, which exercises the comparison but proves
+nothing about fidelity; the cross-engine run against headless Chromium is the
+outstanding gate, and shipping obscura as the stack default is a decision taken
+ahead of it rather than evidence for it.
+
 Pending, and not claimed as verified:
 
+- Calibration of geometry, styles, and the AX tree against headless Chromium.
 - A popup end to end: obscura 0.2.7 returns `null` from `window.open`, so the
   popup path is covered by the fake CDP server, not a real engine.
 - An authenticated dashboard across a real login, a long-running dev server,

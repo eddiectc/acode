@@ -162,6 +162,11 @@ pending checks.
 - Web rendering: set `ACODE_RENDER_SMOKE_URL` to a real CDP sidecar and run the
   gated `TestRealSidecar*` and `TestBinaryWebRenderRealSidecar*` tests against a
   local dev server; then repeat by hand with the user's dashboard.
+- Calibration: set `ACODE_RENDER_CALIBRATION_A` and `_B` to two CDP endpoints
+  and run `TestCalibration`. It compares rects, a default style set, and the AX
+  tree on a fixture page within a one-pixel and four-channel tolerance. Running
+  it with both endpoints on one engine exercises the comparison and proves
+  nothing about fidelity; the reference-engine run is the outstanding gate.
 - Sandbox: `scripts/acode-bwrap` with the binds and `--shell` in
   [isolation.md](isolation.md).
 - Container: run `make dist` and then `make image`, then run the documented

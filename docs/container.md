@@ -23,12 +23,13 @@ the container can reach ([isolation](isolation.md)).
 
 ## 1. Quick start: the compose stack
 
-The launcher scripts start acode beside a LiteLLM gateway, SearXNG, and
-Crawl4AI, already wired to the agent, and run it against the directory you
-invoke them from:
+The launcher scripts start acode beside a LiteLLM gateway, SearXNG, Crawl4AI,
+and an obscura sidecar, already wired to the agent, and run it against the
+directory you invoke them from:
 
 ```sh
 cp .env.example .env         # once, in the stack checkout; set OPENCODE_API_KEY
+                             # and OBSCURA_CDP_TOKEN (`openssl rand -hex 32`)
 cd ~/src/project
 ~/acode/scripts/acode-docker                 # Docker; edit ~/src/project
 ~/acode/scripts/acode-podman                 # Podman; arguments identical
@@ -41,13 +42,35 @@ cd ~/src/project
 | `litellm` | Credential holder, pass-through | 4000 (`LITELLM_PORT`) |
 | `searxng` | `web_search` backend | 8889 (`SEARXNG_PORT`) |
 | `crawl4ai` | `web_fetch` renderer | 11235 (`CRAWL4AI_PORT`) |
+| `obscura` | `web_render` CDP sidecar | 9223 (`OBSCURA_PORT`) |
 
 Every port is published on `127.0.0.1` only, and each port variable moves the
-listener, the healthcheck, and the URL acode uses together. The stack image adds
-the Go toolchain, gh, and `golangci-lint` and `govulncheck` at the versions
-[ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`, `make dod`,
-and a push work on the workspace; it is built on first run. It also mounts the
-credentials of §5, always and read-only, and a machine without them still runs.
+listener, the healthcheck, and the URL acode uses together. `obscura` has no
+publish: it runs `network_mode: host` to reach a dev server on the host's
+loopback and binds `127.0.0.1` itself
+([web-render.md §5](web-render.md#5-deployment)). Its CDP endpoint requires the
+`OBSCURA_CDP_TOKEN` bearer, which acode sends as `ACODE_WEB_RENDER_KEY`; one
+variable drives both, the stack ships no default, and under 32 bytes the sidecar
+refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
+
+The stack image adds the Go toolchain, gh, and `golangci-lint` and `govulncheck`
+at the versions [ci.yml](../.github/workflows/ci.yml) pins, so `go build`,
+`go test`, `make dod`, and a push work on the workspace; it is built on first
+run. It also mounts the credentials of §5, always and read-only, and a machine
+without them still runs.
+
+`web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
+with `crawl4ai` is a startup error, and that list is what lets `web_render` name
+a dev server ([web-render.md §1](web-render.md#1-configuration)). Switching to
+Crawl4AI takes its provider, its URL, and an origin list set to an empty value:
+deleting the variable takes the stack's default dev ports, which is the error
+the switch avoids. An empty environment value means unset, so a
+`web_allowed_origins` key already saved to the config file still applies and
+must be cleared with it ([configuration.md](configuration.md)). With no key
+there, the list is empty, which still starts and makes `web_render` deny every
+target. The Crawl4AI service still starts and is still a dependency, so a
+Chromium container runs even when nothing calls it; stop it explicitly when its
+memory matters more than a one-variable switch.
 
 | Variable | Set in | Effect |
 |---|---|---|
@@ -57,6 +80,8 @@ credentials of §5, always and read-only, and a machine without them still runs.
 | `ACODE_STACK_DIR` | the shell | Where the scripts look for `compose.yaml`. |
 | `ACODE_IMAGE` | `.env` | The released image `compose/Dockerfile` copies acode out of. |
 | `ACODE_UID`, `ACODE_GID` | `.env` | The image user, when it is not 1000 (§4). |
+| `ACODE_WEB_ALLOWED_ORIGINS` | `.env` | Origins `web_render` may measure; the default names common dev ports. |
+| `OBSCURA_CDP_TOKEN` | `.env` | The sidecar's CDP bearer and acode's `web_render_key`; generate per machine. |
 
 The shell column matters: the launchers export their own `ACODE_WORKSPACE` and
 `ACODE_STACK_DIR` before calling Compose, and a shell variable beats `.env`, so
@@ -116,9 +141,11 @@ start, so the first model call may need a retry while LiteLLM boots.
 
 ## 2. The published image on its own
 
-Without the stack, run the image directly and supply the endpoints yourself.
-`-it` is required for the TUI, which is selected only when stdin and stdout are
-terminals and `TERM` is set and not `dumb`
+Without the stack, run the image directly and supply the endpoints yourself,
+including `ACODE_WEB_RENDER_URL` if you run a sidecar
+([web-render.md](web-render.md)). `-it` is required for the TUI, which is
+selected only when stdin and stdout are terminals and `TERM` is set and not
+`dumb`
 ([architecture §4](architecture.md#4-modes-and-selection)); without it acode
 falls back to batch mode and exits 2 unless a task is supplied.
 
@@ -291,13 +318,16 @@ can enforce a model allowlist. Neither replaces a spending cap at the provider.
 | A dedicated bridge network | Reaches only what is on that network | The project or its dependencies are untrusted. |
 | `--internal` network plus the gateway | Reaches only the gateway | Inference is the only egress you want. |
 
-An isolated network also stops `web_fetch`, `web_search`, and any
-`go mod download`; `web_fetch`'s private-address refusal is a policy in one tool,
-not a network boundary. `web_allowed_origins` narrows that policy for named
-origins only; it cannot reach an address the network itself blocks.
-`searxng_url` and `models_dev_url` are stricter than the provider URL — HTTP only
-for loopback hosts — so a mirror must be reachable on loopback or served over
-HTTPS.
+An isolated network also stops `web_fetch`, `web_search`, `web_render`'s sidecar,
+and any `go mod download`; `web_fetch`'s private-address refusal and
+`web_render`'s origin gate ([web-render.md](web-render.md)) are policies in one
+tool, not a network boundary. `web_allowed_origins` narrows them for named
+origins only; it cannot reach an address the network itself blocks. Because the
+dev server a sidecar must reach is on loopback, `obscura` runs with its own
+private-address guard relaxed (`--allow-private-network`), so containment is
+acode's gate rather than the sidecar's. `searxng_url` and `models_dev_url` are
+stricter than the provider URL — HTTP only for loopback hosts — so a mirror must
+be reachable on loopback or served over HTTPS.
 
 The stack itself uses `network_mode: host` for that reason: a compose service
 name is not loopback, and joining SearXNG's network namespace cannot work with
@@ -415,6 +445,9 @@ a `build:` exists from the merged config, which was checked against recorded
 `compose config` output rather than a live engine. The `setns()`/`CAP_SYS_ADMIN`
 explanation is reasoned, not observed, and so is whether host networking clears
 the `conmon bytes ""` create failure. From inside the stack, acode reaching the
-three loopback ports, the healthcheck probes, SearXNG's env override of the
-read-only `settings.yml`, the Crawl4AI token, the native pass-through path, and
-the GitHub-side workflow behaviour are unverified.
+four loopback ports, the healthcheck probes, SearXNG's env override of the
+read-only `settings.yml`, the Crawl4AI and obscura tokens, the native
+pass-through path, and the GitHub-side workflow behaviour are unverified.
+`obscura` ran from the release binary, not the image: its pinned tag, default
+`CMD`, distroless healthcheck, and compose `network_mode: host` have not been
+exercised.
