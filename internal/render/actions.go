@@ -99,10 +99,7 @@ func (c *cdpClient) click(ctx context.Context, at point) (string, bool, error) {
 		select {
 		case event := <-sub.ch:
 			popup.observe(target, event)
-			done, started, err := c.classifyClickEvent(event)
-			if err != nil {
-				return popup.url, false, err
-			}
+			done, started := c.classifyClickEvent(event)
 			if done {
 				url, err := c.finishClick(ctx, &popup)
 				return url, true, err
@@ -144,17 +141,18 @@ func (c *cdpClient) click(ctx context.Context, at point) (string, bool, error) {
 }
 
 // classifyClickEvent reports whether a click's load completed, or whether a
-// document load started.
-func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool, err error) {
+// document load started. An event payload that does not decode names no frame,
+// so it is unrelated: the click's grace timer decides, and the run goes on.
+func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool) {
 	switch event.Method {
 	case "Page.frameStartedLoading":
 		var payload struct {
 			FrameID string `json:"frameId"`
 		}
 		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, false, nil
+			return false, false
 		}
-		return false, payload.FrameID == c.mainFrameID || payload.FrameID == "", nil
+		return false, payload.FrameID == c.mainFrameID || payload.FrameID == ""
 	case "Page.frameNavigated":
 		var payload struct {
 			Frame struct {
@@ -163,33 +161,33 @@ func (c *cdpClient) classifyClickEvent(event cdpEvent) (done, started bool, err 
 			} `json:"frame"`
 		}
 		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, false, nil
+			return false, false
 		}
 		if payload.Frame.ID == c.mainFrameID || payload.Frame.ParentID == "" {
-			return false, true, nil
+			return false, true
 		}
-		return false, false, nil
+		return false, false
 	case "Page.lifecycleEvent":
 		var payload struct {
 			Name    string `json:"name"`
 			FrameID string `json:"frameId"`
 		}
 		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, false, nil
+			return false, false
 		}
-		return payload.Name == "load" && (payload.FrameID == c.mainFrameID || payload.FrameID == ""), false, nil
+		return payload.Name == "load" && (payload.FrameID == c.mainFrameID || payload.FrameID == ""), false
 	case "Page.loadEventFired":
-		return !c.lifecycle, false, nil
+		return !c.lifecycle, false
 	case "Page.navigatedWithinDocument":
 		var payload struct {
 			FrameID string `json:"frameId"`
 		}
 		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, false, nil
+			return false, false
 		}
-		return payload.FrameID == c.mainFrameID || payload.FrameID == "", false, nil
+		return payload.FrameID == c.mainFrameID || payload.FrameID == "", false
 	default:
-		return false, false, nil
+		return false, false
 	}
 }
 

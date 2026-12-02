@@ -144,22 +144,21 @@ func (c Config) CheckRequest(raw jsontext.Value) error {
 		URL     string       `json:"url"`
 		Actions []actionArgs `json:"actions"`
 	}
-	if err := jsonv2.Unmarshal(raw, &decoded); err != nil {
-		return nil
-	}
-	// A malformed target is left to the tool, which reports invalid_args; the
-	// gate exists to deny a well-formed target outside the allowlist.
-	if decoded.URL != "" {
-		if err := c.checkOrigin(decoded.URL); err != nil && !isInvalidArgs(err) {
-			return err
+	// A malformed call or target is left to the tool, which reports invalid_args;
+	// the gate exists to deny a well-formed target outside the allowlist.
+	if err := jsonv2.Unmarshal(raw, &decoded); err == nil {
+		if decoded.URL != "" {
+			if err := c.checkOrigin(decoded.URL); err != nil && !isInvalidArgs(err) {
+				return err
+			}
 		}
-	}
-	for _, action := range decoded.Actions {
-		if actionType(action.Type) != actionNavigate || action.URL == "" {
-			continue
-		}
-		if err := c.checkOrigin(action.URL); err != nil && !isInvalidArgs(err) {
-			return err
+		for _, action := range decoded.Actions {
+			if actionType(action.Type) != actionNavigate || action.URL == "" {
+				continue
+			}
+			if err := c.checkOrigin(action.URL); err != nil && !isInvalidArgs(err) {
+				return err
+			}
 		}
 	}
 	return nil

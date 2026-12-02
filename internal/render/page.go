@@ -121,7 +121,7 @@ func (c *cdpClient) navigate(ctx context.Context, rawURL string) error {
 		return err
 	}
 	sub, cancel := c.subscribe(c.anyPageMatch(
-		"Page.lifecycleEvent", "Page.loadEventFired", "Page.navigatedWithinDocument", "Page.frameNavigated"))
+		"Page.lifecycleEvent", "Page.loadEventFired", "Page.navigatedWithinDocument"))
 	defer cancel()
 
 	var result struct {
@@ -151,11 +151,7 @@ func (c *cdpClient) awaitDocument(ctx context.Context, sub *cdpSub) error {
 	for {
 		select {
 		case event := <-sub.ch:
-			done, err := c.classifyDocumentEvent(event)
-			if err != nil {
-				return err
-			}
-			if done {
+			if c.classifyDocumentEvent(event) {
 				return nil
 			}
 		case <-ctx.Done():
@@ -167,8 +163,9 @@ func (c *cdpClient) awaitDocument(ctx context.Context, sub *cdpSub) error {
 }
 
 // classifyDocumentEvent reports whether an event completes the current
-// document load.
-func (c *cdpClient) classifyDocumentEvent(event cdpEvent) (bool, error) {
+// document load. An event payload that does not decode names no frame, so it
+// cannot complete the load: it is ignored rather than failing the run.
+func (c *cdpClient) classifyDocumentEvent(event cdpEvent) bool {
 	switch event.Method {
 	case "Page.lifecycleEvent":
 		var payload struct {
@@ -176,35 +173,24 @@ func (c *cdpClient) classifyDocumentEvent(event cdpEvent) (bool, error) {
 			FrameID string `json:"frameId"`
 		}
 		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, nil
+			return false
 		}
-		return payload.Name == "load" && (payload.FrameID == c.mainFrameID || payload.FrameID == ""), nil
+		return payload.Name == "load" && (payload.FrameID == c.mainFrameID || payload.FrameID == "")
 	case "Page.navigatedWithinDocument":
 		var payload struct {
 			FrameID string `json:"frameId"`
 		}
 		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, nil
+			return false
 		}
-		return payload.FrameID == c.mainFrameID || payload.FrameID == "", nil
+		return payload.FrameID == c.mainFrameID || payload.FrameID == ""
 	case "Page.loadEventFired":
 		// A lifecycle event names the frame and is preferred. This event carries
 		// none, so it completes a load only for an engine that does not emit
 		// lifecycle events at all.
-		return !c.lifecycle, nil
-	case "Page.frameNavigated":
-		var payload struct {
-			Frame struct {
-				ID       string `json:"id"`
-				ParentID string `json:"parentId"`
-			} `json:"frame"`
-		}
-		if err := decodeEngineJSON(event.Params, &payload); err != nil {
-			return false, nil
-		}
-		return false, nil
+		return !c.lifecycle
 	default:
-		return false, nil
+		return false
 	}
 }
 
