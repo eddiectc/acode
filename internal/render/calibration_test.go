@@ -204,14 +204,28 @@ func TestCalibration(t *testing.T) {
 	}
 }
 
-// compareDocuments reports every measured difference beyond tolerance.
+// compareDocuments reports every measured difference beyond tolerance. The
+// comparison is length-aware on every axis: a group, an item, or a rejected
+// selector that only one engine reported is a difference, not a prefix to skip,
+// because the shorter result would otherwise compare as agreeing.
 func compareDocuments(a, b measuredDocument) []string {
 	var problems []string
-	if diff := math.Abs(a.Document.Width - b.Document.Width); diff > calibrationRectTolerance {
-		problems = append(problems, fmt.Sprintf("document width: A=%.1f B=%.1f", a.Document.Width, b.Document.Width))
+	for _, axis := range []struct {
+		name string
+		a, b float64
+	}{
+		{"document width", a.Document.Width, b.Document.Width},
+		{"document height", a.Document.Height, b.Document.Height},
+		{"viewport width", a.Viewport.Width, b.Viewport.Width},
+		{"viewport height", a.Viewport.Height, b.Viewport.Height},
+	} {
+		if diff := math.Abs(axis.a - axis.b); diff > calibrationRectTolerance {
+			problems = append(problems, fmt.Sprintf("%s: A=%.1f B=%.1f", axis.name, axis.a, axis.b))
+		}
 	}
-	if diff := math.Abs(a.Document.Height - b.Document.Height); diff > calibrationRectTolerance {
-		problems = append(problems, fmt.Sprintf("document height: A=%.1f B=%.1f", a.Document.Height, b.Document.Height))
+	problems = append(problems, compareMeasurementErrors(a, b)...)
+	if len(a.Groups) != len(b.Groups) {
+		problems = append(problems, fmt.Sprintf("selector groups: A=%d B=%d", len(a.Groups), len(b.Groups)))
 	}
 	for index, groupA := range a.Groups {
 		if index >= len(b.Groups) {
@@ -225,6 +239,10 @@ func compareDocuments(a, b measuredDocument) []string {
 		if groupA.Count != groupB.Count {
 			problems = append(problems, fmt.Sprintf("%s: matches A=%d B=%d", groupA.Selector, groupA.Count, groupB.Count))
 			continue
+		}
+		if len(groupA.Items) != len(groupB.Items) {
+			problems = append(problems, fmt.Sprintf("%s: shown items A=%d B=%d",
+				groupA.Selector, len(groupA.Items), len(groupB.Items)))
 		}
 		for item := 0; item < len(groupA.Items) && item < len(groupB.Items); item++ {
 			itemA, itemB := groupA.Items[item], groupB.Items[item]
@@ -251,6 +269,28 @@ func compareDocuments(a, b measuredDocument) []string {
 					problems = append(problems, fmt.Sprintf("%s %s: A=%q B=%q (%s)", label, name, valueA, valueB, detail))
 				}
 			}
+		}
+	}
+	return problems
+}
+
+// compareMeasurementErrors reports which selectors each engine rejected. The
+// message text is engine-specific and is not compared: which selectors failed
+// is what decides whether the call answers invalid_args, so a difference there
+// is a fidelity defect.
+func compareMeasurementErrors(a, b measuredDocument) []string {
+	var problems []string
+	if len(a.Errors) != len(b.Errors) {
+		problems = append(problems, fmt.Sprintf("measurement errors: A=%d B=%d", len(a.Errors), len(b.Errors)))
+	}
+	for index, errA := range a.Errors {
+		if index >= len(b.Errors) {
+			break
+		}
+		errB := b.Errors[index]
+		if errA.Index != errB.Index || errA.Selector != errB.Selector {
+			problems = append(problems, fmt.Sprintf("measurement error %d: A=%d %q B=%d %q",
+				index, errA.Index, errA.Selector, errB.Index, errB.Selector))
 		}
 	}
 	return problems
@@ -379,6 +419,7 @@ func TestCalibrationComparisonIsNotVacuous(t *testing.T) {
 	document := func(x float64) measuredDocument {
 		return measuredDocument{
 			Document: measuredSize{Width: 800, Height: 2000},
+			Viewport: measuredSize{Width: 800, Height: 600},
 			Groups:   group(x),
 		}
 	}
@@ -390,6 +431,42 @@ func TestCalibrationComparisonIsNotVacuous(t *testing.T) {
 	}
 	if problems := compareDocuments(document(10), document(10.5)); len(problems) != 0 {
 		t.Fatalf("sub-pixel rounding was reported: %v", problems)
+	}
+	// The viewport is a measurement too: a clamped height moves the layout and
+	// the caption without moving the document rects.
+	clamped := document(10)
+	clamped.Viewport.Height = 900
+	if problems := compareDocuments(document(10), clamped); len(problems) == 0 {
+		t.Fatal("a clamped viewport was accepted")
+	}
+	// Length is an axis too: an engine that reports no group, one match fewer,
+	// or a rejected selector must not compare as agreeing with the fuller
+	// result just because the loop runs out.
+	empty := document(10)
+	empty.Groups = nil
+	if problems := compareDocuments(document(10), empty); len(problems) == 0 {
+		t.Fatal("an engine that reported no selector group was accepted")
+	}
+	shorter := document(10)
+	shorter.Groups[0].Count = 2
+	longer := document(10)
+	longer.Groups[0].Count = 2
+	longer.Groups[0].Items = append(longer.Groups[0].Items, item(10))
+	if problems := compareDocuments(shorter, longer); len(problems) == 0 {
+		t.Fatal("a match one engine reported was accepted against the shorter result")
+	}
+	rejected := document(10)
+	rejected.Errors = []measuredError{{Index: 0, Selector: "#box", Message: "is not a valid selector"}}
+	if problems := compareDocuments(document(10), rejected); len(problems) == 0 {
+		t.Fatal("a selector one engine rejected was accepted")
+	}
+	// The message text is engine-specific; only which selectors failed counts.
+	wording := document(10)
+	wording.Errors = []measuredError{{Index: 0, Selector: "#box", Message: "different wording"}}
+	other := document(10)
+	other.Errors = []measuredError{{Index: 0, Selector: "#box", Message: "is not a valid selector"}}
+	if problems := compareDocuments(wording, other); len(problems) != 0 {
+		t.Fatalf("engine-specific message wording was reported: %v", problems)
 	}
 	if problems := compareAX([]string{"heading name=\"T\" level=1"}, []string{"heading name=\"T\" level=1"}); len(problems) != 0 {
 		t.Fatalf("identical trees disagreed: %v", problems)
