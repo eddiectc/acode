@@ -90,7 +90,9 @@ A release is three steps, in this order:
    which stamps the version from the tag, builds the `linux` and `darwin`
    binaries, attaches their tarballs and a `SHA256SUMS` file to the GitHub
    Release, and publishes the container image built from the same linux
-   binaries ([container §7](container.md#7-continuous-integration)).
+   binaries ([container §7](container.md#7-continuous-integration)). The
+   annotated tag message is the release note; the job reads it from the tag
+   object, and fails rather than publishing if the tag carries none.
 
 Version numbers follow semantic versioning for the CLI and `-ui-json` surface:
 a breaking flag, config key, protocol field, or exit-code change is a major

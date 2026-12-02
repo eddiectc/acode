@@ -180,7 +180,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           # The annotated tag message is the release note, so the tag object has
-          # to be in the clone.
+          # to be in the clone. Checkout can replace it with the tagged commit,
+          # so the publish step fetches it again by name and checks the type.
           fetch-depth: 0
 
       - name: Download the binaries
@@ -223,7 +224,19 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
+          # Checkout v4 reads an annotated tag's object SHA as a moved ref and
+          # re-fetches the commit into refs/tags/<tag>, dropping the note (#57).
+          # Restore the tag object and refuse to publish a non-annotated tag.
+          git fetch --force --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          if [ "$(git cat-file -t "refs/tags/${TAG}")" != tag ]; then
+            echo "the tag ${TAG} is not annotated, so it carries no release note" >&2
+            exit 1
+          fi
           git tag -l --format='%(contents)' "${TAG}" > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "the annotated tag ${TAG} has no message to publish" >&2
+            exit 1
+          fi
           gh release view "${TAG}" > /dev/null 2>&1 || \
             gh release create "${TAG}" \
               --title "acode ${TAG}" \
