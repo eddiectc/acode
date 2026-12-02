@@ -22,10 +22,13 @@ import (
 	"github.com/eddiectc/aharness/tools"
 )
 
-// hostRun is one run started by the TUI host.
+// hostRun is one run started by the TUI host. It stores no context: the run
+// context is created in start, passed to the run goroutine, and captured by the
+// display sinks that must observe its cancellation. The fields here are only
+// the handles the event loop uses from another goroutine — the control that
+// interrupts or stops the run, the spawner that steers its children, and the
+// completion channels — per docs/coding-standard.md §5.
 type hostRun struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
 	control  *runController
 	spawner  *agent.Spawner
 	done     chan agent.Result
@@ -38,9 +41,11 @@ func (r *hostRun) Interrupt() {
 	}
 }
 
+// Terminate cancels the run context via the controller, which holds the
+// CancelFunc that start created.
 func (r *hostRun) Terminate() {
-	if r.cancel != nil {
-		r.cancel()
+	if r.control != nil {
+		r.control.Terminate()
 	}
 }
 
@@ -842,8 +847,6 @@ func (h *tuiHost) start(sub tui.Submission, opts tui.RunOptions, steer <-chan ag
 		return nil, err
 	}
 	run := &hostRun{
-		ctx:      runCtx,
-		cancel:   cancel,
 		control:  control,
 		spawner:  spawner,
 		done:     make(chan agent.Result, 1),
@@ -858,7 +861,7 @@ func (h *tuiHost) start(sub tui.Submission, opts tui.RunOptions, steer <-chan ag
 			_ = display(agent.Notice{Kind: agent.NoticeWarning, Text: text})
 		}
 	}
-	go h.run(run, runner, agent.RunOptions{
+	go h.run(runCtx, run, runner, agent.RunOptions{
 		Task:     sub.Text,
 		TaskSet:  true,
 		TaskFrom: sub.Source,
@@ -866,7 +869,7 @@ func (h *tuiHost) start(sub tui.Submission, opts tui.RunOptions, steer <-chan ag
 	return run, nil
 }
 
-func (h *tuiHost) run(run *hostRun, runner *agent.Runner, opts agent.RunOptions, sel runSelection) {
+func (h *tuiHost) run(ctx context.Context, run *hostRun, runner *agent.Runner, opts agent.RunOptions, sel runSelection) {
 	defer close(run.finished)
 	var result agent.Result
 	func() {
@@ -879,7 +882,7 @@ func (h *tuiHost) run(run *hostRun, runner *agent.Runner, opts agent.RunOptions,
 			}
 		}()
 		var err error
-		result, err = runner.Run(run.ctx, opts)
+		result, err = runner.Run(ctx, opts)
 		if err != nil {
 			result.Err = errors.Join(result.Err, err)
 		}
