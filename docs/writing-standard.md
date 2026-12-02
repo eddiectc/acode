@@ -154,8 +154,10 @@ additional:
 
 The ceilings are review rules, not CI gates: several documents are over them, and
 a gate that fails on `main` teaches people to bypass gates. `make docs-check`
-stays a relative-link check, and external links stay unchecked because they need
-the network.
+checks relative links, compares each documented number the checks bind against
+its defining constant or computed value, and requires every masked setting to be
+named in the row that documents masking. External links stay unchecked because
+they need the network, and prose accuracy outside those checks stays in review.
 
 Do not add Vale, markdownlint, or lychee without a demonstrated class of defect
 that `docs-check` cannot catch. Duplicate rules are the failure this standard

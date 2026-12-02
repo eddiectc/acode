@@ -75,7 +75,12 @@ dod: docs-check fmt-check vet lint test build vuln
 	@echo "cases, real-provider smokes, and the actual UI/CLI surface."
 	@echo "See docs/definition-of-done.md."
 
+# docs-check fails on a broken relative link, on a bound number that has
+# drifted from its constant, and on a SettingSecret the masked row does not
+# name. The number checks live in the packages that own the constants, so they
+# compare the page to the value itself rather than to a copy.
 docs-check:
+	$(GO) test $(PKGS) -run '^TestDocumented' -count=1
 	@status=0; \
 	for f in README.md AGENTS.md $$(find docs -type f -name '*.md' | sort); do \
 	  dir=$$(dirname "$$f"); \
