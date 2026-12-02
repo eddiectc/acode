@@ -25,7 +25,9 @@ const (
 	maxTranscriptItemText = 64 << 10
 	maxThinkingItemText   = 64 << 10
 	maxInputHistory       = 100
-	escapeTimeout         = 50 * time.Millisecond
+	// maxToolArgsBytes bounds the argument preview shown in a tool block. The
+	// full arguments stay in the recorded model_response.
+	maxToolArgsBytes = 2 << 10
 )
 
 type itemKind string

@@ -11,6 +11,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// maxOverlayStack bounds how many overlays stay open beneath the top one. A
+// deeper push closes the oldest.
+const maxOverlayStack = 4
+
 // overlayState is the TUI overlay/focus stack. Only the top overlay is drawn;
 // closing it restores the overlay below and then the transcript.
 type overlayState struct {
@@ -44,8 +48,8 @@ type overlayFrame struct {
 func (o *overlayState) push(kind OverlayKind) {
 	if o.kind != OverlayNone {
 		o.stack = append(o.stack, overlayFrame{kind: o.kind, help: o.help, title: o.title, scroll: o.scroll})
-		if len(o.stack) > 4 {
-			o.stack = o.stack[len(o.stack)-4:]
+		if len(o.stack) > maxOverlayStack {
+			o.stack = o.stack[len(o.stack)-maxOverlayStack:]
 		}
 	}
 	o.kind = kind

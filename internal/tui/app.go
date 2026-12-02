@@ -509,6 +509,10 @@ type (
 
 const (
 	headlessSettle = 30 * time.Millisecond
+	// displayQueueSize and steeringQueueSize bound the channels a run writes
+	// to: display events the TUI consumes, and composer lines the run reads.
+	displayQueueSize  = 256
+	steeringQueueSize = 64
 	// coalesceDelay bounds transcript rebuilds while tokens stream. Streaming
 	// deltas arrive far faster than a terminal can usefully repaint, and each
 	// rebuild re-renders the growing block; ~30 fps keeps the display smooth
@@ -1088,8 +1092,8 @@ func (m *App) startRun(text, source string) tea.Cmd {
 	m.notice = ""
 	m.historyIndex = len(m.inputHistory)
 
-	events := make(chan displayMsg, 256)
-	steer := make(chan agent.SteeringLine, 64)
+	events := make(chan displayMsg, displayQueueSize)
+	steer := make(chan agent.SteeringLine, steeringQueueSize)
 	stop := make(chan struct{})
 	// A stopping run releases the producer without buffering a late event. The
 	// blocking select below cannot prioritize two ready cases, so check stop
@@ -1361,7 +1365,7 @@ func (m *App) handleDisplay(msg displayMsg) tea.Cmd {
 				turn:    ev.Turn,
 				callID:  SanitizeLine(call.ID),
 				name:    SanitizeLine(call.Name),
-				args:    CapText(SanitizeLine(string(call.Arguments)), 2<<10),
+				args:    CapText(SanitizeLine(string(call.Arguments)), maxToolArgsBytes),
 				intent:  toolIntent(call.Arguments),
 				pending: true,
 			}
@@ -1385,7 +1389,7 @@ func (m *App) handleDisplay(msg displayMsg) tea.Cmd {
 		}
 		it.running = true
 		m.dirty = true
-		it.args = CapText(SanitizeLine(string(ev.Call.Arguments)), 2<<10)
+		it.args = CapText(SanitizeLine(string(ev.Call.Arguments)), maxToolArgsBytes)
 		it.intent = toolIntent(ev.Call.Arguments)
 		it.invalidateLines()
 		m.emit(EventToolStarted{

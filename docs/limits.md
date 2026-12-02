@@ -140,7 +140,6 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | Minimum terminal size | 40×10 | Below shows a resize message; quit/resize keys still work. |
 | Frame coalescing | 33 ms | Text deltas coalesce (~30 fps); state changes flush immediately. |
 | `-ui-json` frame settle | 30 ms | The driver waits this long after a command before reading a frame, because Bubble Tea exposes no renderer barrier; reached only with `-ui-json` and with no durable effect. |
-| Escape timeout | 50 ms | A lone Esc is delivered; modified sequences never interrupt. |
 | Mouse wheel | 3 lines per notch | Scrolls the transcript, or the top overlay when one is open. Clicks, releases, motion, and horizontal wheel events are ignored; focus reporting stays off. Terminal text selection and middle-click paste need the terminal's `Shift` bypass; see [tui.md](tui.md). |
 | Display queue | 256 events | Backpressure; text deltas are not durable. |
 | Steering queue | 64 lines | A line submitted while the queue is full is rejected with a notice and the run continues. |

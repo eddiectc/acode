@@ -24,6 +24,7 @@ const (
 	maxImageDimension = 4096
 	maxImagePixels    = 16 << 20
 	maxImages         = 32
+	maxImageCache     = 64
 	maxThumbCols      = 60
 	maxThumbRows      = 20
 )
@@ -126,7 +127,7 @@ func (m *App) rebuildImages() {
 			if !ok {
 				block = m.newImageBlock(alt, path)
 				if block.errText == "" {
-					if len(m.imageCache) >= 64 {
+					if len(m.imageCache) >= maxImageCache {
 						for k := range m.imageCache {
 							delete(m.imageCache, k)
 							break

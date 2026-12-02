@@ -11,6 +11,10 @@ import (
 	"github.com/eddiectc/aharness/tools"
 )
 
+// maxFilePickerEntries bounds one directory listing in the file picker. The
+// picker does not recurse, so this is the whole read for a directory.
+const maxFilePickerEntries = 2_000
+
 // fileOverlay is a Bubbles list constrained to the workspace root. Bubbles'
 // filepicker reads directories directly and cannot enforce os.Root/symlink
 // containment, so the picker keeps Bubbles' list/filter UX but reads entries
@@ -61,7 +65,7 @@ func (m *App) openFileOverlay() tea.Cmd {
 }
 
 func (f *fileOverlay) reload(dir string) {
-	entries, err := f.root.ListDisplayDir(dir, 2000)
+	entries, err := f.root.ListDisplayDir(dir, maxFilePickerEntries)
 	if err != nil {
 		f.err = SanitizeLine(err.Error())
 		return
@@ -163,7 +167,7 @@ func (f *fileOverlay) update(m *App, msg tea.KeyPressMsg) tea.Cmd {
 // confirm rechecks containment and regular-file status without reading the file.
 func (f *fileOverlay) confirm(rel string) error {
 	dir := filepath.Dir(rel)
-	entries, err := f.root.ListDisplayDir(dir, 2000)
+	entries, err := f.root.ListDisplayDir(dir, maxFilePickerEntries)
 	if err != nil {
 		return err
 	}

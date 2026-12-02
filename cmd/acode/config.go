@@ -35,10 +35,6 @@ const (
 
 	defaultUISizeWidth  = 100
 	defaultUISizeHeight = 30
-	minUISizeWidth      = 20
-	minUISizeHeight     = 5
-	maxUISizeWidth      = 500
-	maxUISizeHeight     = 200
 )
 
 // Mode selects the front end for one process invocation.
@@ -547,7 +543,9 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	fs.StringVar(&forkID, "fork", "", "create a new v2 session from an existing v2 session")
 	fs.BoolVar(&batch, "batch", false, "force the one-shot CLI instead of the interactive TUI")
 	fs.BoolVar(&uiJSON, "ui-json", false, "run the TUI headlessly with the versioned JSONL protocol")
-	fs.StringVar(&uiSize, "ui-size", fmt.Sprintf("%dx%d", defaultUISizeWidth, defaultUISizeHeight), "initial -ui-json frame size (WxH, 20x5-500x200)")
+	fs.StringVar(&uiSize, "ui-size", fmt.Sprintf("%dx%d", defaultUISizeWidth, defaultUISizeHeight),
+		fmt.Sprintf("initial -ui-json frame size (WxH, %dx%d-%dx%d)",
+			tui.MinUISizeWidth, tui.MinUISizeHeight, tui.MaxUISizeWidth, tui.MaxUISizeHeight))
 	fs.BoolVar(&stream, "stream", false, "stream assistant text in batch mode (implied in TUI modes)")
 	fs.IntVar(&maxTurns, "max-turns", env.maxTurns, "maximum cumulative model turns (0: unlimited; negative is invalid)")
 	fs.IntVar(&maxTotalTokens, "max-total-tokens", env.maxTotalTokens, "cumulative token budget (0: unlimited; negative is invalid)")
@@ -1061,9 +1059,10 @@ func parseUISize(raw string) (int, int, error) {
 	if err != nil {
 		return 0, 0, fmt.Errorf("invalid -ui-size %q: %w", raw, err)
 	}
-	if width < minUISizeWidth || width > maxUISizeWidth || height < minUISizeHeight || height > maxUISizeHeight {
+	if width < tui.MinUISizeWidth || width > tui.MaxUISizeWidth ||
+		height < tui.MinUISizeHeight || height > tui.MaxUISizeHeight {
 		return 0, 0, fmt.Errorf("invalid -ui-size %dx%d: width must be %d-%d and height %d-%d",
-			width, height, minUISizeWidth, maxUISizeWidth, minUISizeHeight, maxUISizeHeight)
+			width, height, tui.MinUISizeWidth, tui.MaxUISizeWidth, tui.MinUISizeHeight, tui.MaxUISizeHeight)
 	}
 	return width, height, nil
 }
