@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/eddiectc/acode/internal/render"
 	"github.com/eddiectc/acode/internal/tui"
 	"github.com/eddiectc/aharness/model"
 	"github.com/eddiectc/aharness/tools"
@@ -74,7 +76,13 @@ func configSettingDefs() []configSettingDef {
 		{key: "web_fetch_key", label: "web fetch key", kind: tui.SettingSecret,
 			hint: "never displayed; prefer ACODE_WEB_FETCH_KEY"},
 		{key: "web_allowed_origins", label: "web allowed origins", kind: tui.SettingText,
-			hint: "comma-separated; empty refuses loopback, private, and shared addresses"},
+			hint: "comma-separated; also gates every web_render target"},
+		{key: "web_render_url", label: "web render URL", kind: tui.SettingText,
+			hint: "CDP endpoint (ws, wss, http, https); empty answers unavailable"},
+		{key: "web_render_timeout", label: "web render timeout", kind: tui.SettingDuration,
+			hint: "positive, at most 120s"},
+		{key: "web_render_key", label: "web render key", kind: tui.SettingSecret,
+			hint: "never displayed; prefer ACODE_WEB_RENDER_KEY"},
 		{key: "ui_rich", label: "assistant rendering", kind: tui.SettingToggle, live: true,
 			options: []tui.SettingOption{{Value: "true", Label: "rich"}, {Value: "false", Label: "raw"}}},
 		{key: "ui_expand_all", label: "block folding", kind: tui.SettingToggle, live: true,
@@ -87,7 +95,8 @@ func configSettingDefs() []configSettingDef {
 }
 
 // Settings reports every config-file setting with its saved or effective value
-// and the layer that supplied it. It never returns the web fetch key.
+// and the layer that supplied it. It never returns a secret: both the web fetch
+// key and the web render key are withheld from the display layer.
 func (h *tuiHost) Settings() tui.SettingsView {
 	h.mu.Lock()
 	cfg := h.effectiveConfigLocked()
@@ -168,13 +177,19 @@ func settingsView(cfg config) tui.SettingsView {
 		if err := prospectiveWebFetchError(cfg, file); err != nil {
 			view.Warning = err.Error()
 		}
+		if view.Warning == "" {
+			if err := prospectiveWebRenderError(cfg, file); err != nil {
+				view.Warning = err.Error()
+			}
+		}
 	}
 	return view
 }
 
-// fileSettingRaw returns one saved value. The web fetch key is never returned:
-// it is represented by the literal "set", or an empty string when explicitly
-// empty, and only its presence leaves the host.
+// fileSettingRaw returns one saved value. A secret is never returned: the web
+// fetch key and the web render key are each represented by the literal "set",
+// or an empty string when explicitly empty, and only their presence leaves the
+// host.
 func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 	switch key {
 	case "model":
@@ -205,6 +220,18 @@ func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 		return "set", true
 	case "web_allowed_origins":
 		return configStringListRaw(file.WebAllowedOrigins)
+	case "web_render_url":
+		return derefString(file.WebRenderURL)
+	case "web_render_key":
+		if file.WebRenderKey == nil {
+			return "", false
+		}
+		if *file.WebRenderKey == "" {
+			return "", true
+		}
+		return "set", true
+	case "web_render_timeout":
+		return configDurationRaw(file.WebRenderTimeout)
 	case "thinking_effort":
 		return derefString(file.ThinkingEffort)
 	case "max_turns":
@@ -299,6 +326,8 @@ func defaultSettingRaw(key string) string {
 		return tools.WebTimeoutDefault.String()
 	case "web_fetch_provider":
 		return tools.WebFetchProviderBuiltin
+	case "web_render_timeout":
+		return render.DefaultTimeout.String()
 	case "max_subagents":
 		return strconv.Itoa(defaultMaxSubagents)
 	case "http_timeout":
@@ -320,8 +349,8 @@ func defaultSettingRaw(key string) string {
 	}
 }
 
-// effectiveSettingRaw returns the current process value for one key. The web
-// fetch key is reduced to its presence, like fileSettingRaw.
+// effectiveSettingRaw returns the current process value for one key. A secret
+// is reduced to its presence, like fileSettingRaw.
 func effectiveSettingRaw(cfg config, key string) string {
 	switch key {
 	case "model":
@@ -349,6 +378,15 @@ func effectiveSettingRaw(cfg config, key string) string {
 		return "set"
 	case "web_allowed_origins":
 		return strings.Join(cfg.WebAllowedOrigins, ",")
+	case "web_render_url":
+		return cfg.WebRenderURL
+	case "web_render_key":
+		if cfg.WebRenderKey == "" {
+			return ""
+		}
+		return "set"
+	case "web_render_timeout":
+		return cfg.WebRenderTimeout.String()
 	case "thinking_effort":
 		return cfg.ThinkingEffort
 	case "max_turns":
@@ -543,6 +581,44 @@ func prospectiveWebAllowedOrigins(cfg config, file fileConfig) []string {
 	default:
 		return nil
 	}
+}
+
+// prospectiveWebRenderURL returns the web_render URL the next startup would
+// resolve: an explicit flag or environment value when it wins, otherwise the
+// file value, otherwise empty.
+func prospectiveWebRenderURL(cfg config, file fileConfig) string {
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["web_render_url"]):
+		return cfg.WebRenderURL
+	case file.WebRenderURL != nil:
+		return *file.WebRenderURL
+	default:
+		return ""
+	}
+}
+
+// prospectiveWebRenderKey returns the web_render key the next startup would
+// resolve. Only its presence is used, never its value.
+func prospectiveWebRenderKey(cfg config, file fileConfig) string {
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["web_render_key"]):
+		return cfg.WebRenderKey
+	case file.WebRenderKey != nil:
+		return *file.WebRenderKey
+	default:
+		return ""
+	}
+}
+
+// prospectiveWebRenderError applies the cross-field web_render rules to the
+// values the next startup would resolve. It mirrors the startup check, which
+// requires an endpoint for a key and nothing else: an endpoint with no origin
+// starts and denies every target.
+func prospectiveWebRenderError(cfg config, file fileConfig) error {
+	if prospectiveWebRenderURL(cfg, file) == "" && prospectiveWebRenderKey(cfg, file) != "" {
+		return errors.New("web_render_key requires web_render_url")
+	}
+	return nil
 }
 
 // prospectiveWebFetchError applies the cross-field web_fetch rules to the

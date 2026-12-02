@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/eddiectc/acode/internal/render"
 	"github.com/eddiectc/aharness/agent"
 	"github.com/eddiectc/aharness/engine"
 	"github.com/eddiectc/aharness/model"
@@ -87,7 +88,7 @@ func applyResolvedSpec(cfg *config, spec engine.Spec) {
 // recorded contract remains complete; narrowing the root is what makes a
 // session first created by batch permanently non-delegating, even when a TUI
 // later resumes it.
-func batchRootGrant(recorded []string, toolsetVersion string) ([]string, error) {
+func batchRootGrant(recorded []string, toolsetVersion string, custom bool) ([]string, error) {
 	names, err := tools.NamesFor(toolsetVersion)
 	if err != nil {
 		return nil, err
@@ -101,6 +102,9 @@ func batchRootGrant(recorded []string, toolsetVersion string) ([]string, error) 
 			continue
 		}
 		root = append(root, name)
+	}
+	if custom && (recorded == nil || slices.Contains(recorded, render.ToolName)) {
+		root = append(root, render.ToolName)
 	}
 	return root, nil
 }

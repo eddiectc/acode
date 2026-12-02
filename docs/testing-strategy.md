@@ -12,7 +12,8 @@ acode tests its application surfaces against the real aharness SDK. The SDK's
 own unit, fuzz, and integration tests live in the aharness repository. Every
 automated layer here is deterministic: no real network, no `time.Sleep`-based
 waiting, no shared state outside `t.TempDir`, and fake provider/catalog/search
-servers.
+servers. A test that needs an operator-provided service skips unless an
+environment variable names it.
 
 ## 1. Config and unit tests
 
@@ -34,6 +35,11 @@ servers.
   invalid UTF-8, symlink, directory, unreadable, and nested-only;
 - the engine exit-code mapping for missing, locked, invalid, unsupported, and
   configuration-class session opens;
+- `internal/render` against a fake CDP WebSocket server: the handshake, frame
+  fragmentation and control frames, fixed-script evaluation, the action set,
+  click navigation and `final_url`, popup reporting, origin denial, session
+  re-attachment, timeouts, screenshot normalization, and recorded-schema
+  verification at the binary layer below;
 - the usage-line drift test: every `model.Usage` field is set to a unique value
   and must appear in the marshaled `-ui-json` line, so a new SDK field fails
   until the protocol is updated;
@@ -92,10 +98,13 @@ Cover at least:
   terminal statuses;
 - both dialects and the catalog model picker/refresh actions;
 - resume/fork after interruption, unpaired calls, and torn final lines;
-- custom-tool refusal on the CLI, authorization, todo restoration, and
-  delegation with child logs and folded accounting, including a focused child
-  view that shows streamed child text before `SubagentFinished` and a batch
-  resume that cannot start a child at all;
+- recorded custom tools: `web_render` is offered and recorded on a new session,
+  answers `unavailable` with no endpoint, resumes unchanged, refuses a resume
+  after the recorded schema changes, and leaves a pre-render session's contract
+  untouched; plus authorization, todo restoration, and delegation with child
+  logs and folded accounting, including a focused child view that shows streamed
+  child text before `SubagentFinished` and a batch resume that cannot start a
+  child at all;
 - the recorded session contract: prompt version, `appended_prompt` on new TUI
   and batch sessions, retention on resume, inheritance on fork, the acode
   identity line inside `system_prompt`, the seed appearing once after a blank
@@ -126,7 +135,8 @@ Fuzz the app trust boundaries:
 
 - `FuzzSanitize` for terminal-safe text;
 - `FuzzRenderMarkdown` for markdown/render limits;
-- `FuzzDecodeCommand` for the `-ui-json` command decoder.
+- `FuzzDecodeCommand` for the `-ui-json` command decoder;
+- `FuzzParseArgs` for the `web_render` argument decoder.
 
 Fuzz targets must not panic, must keep output valid UTF-8, and must respect the
 documented caps. Each target carries a seed corpus in
@@ -149,6 +159,9 @@ pending checks.
 - `-ui-json`: drive `run`, `wait`, `resize`, and `snapshot` at both sizes; check
   frames, SVG, style truncation, and error codes.
 - Images: Kitty and glyph fallbacks, oversized files, and a resumed transcript.
+- Web rendering: set `ACODE_RENDER_SMOKE_URL` to a real CDP sidecar and run the
+  gated `TestRealSidecar*` and `TestBinaryWebRenderRealSidecar*` tests against a
+  local dev server; then repeat by hand with the user's dashboard.
 - Sandbox: `scripts/acode-bwrap` with the binds and `--shell` in
   [isolation.md](isolation.md).
 - Container: run `make dist` and then `make image`, then run the documented

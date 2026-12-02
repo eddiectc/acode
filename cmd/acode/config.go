@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eddiectc/acode/internal/render"
 	"github.com/eddiectc/acode/internal/tui"
 	"github.com/eddiectc/aharness/agent"
 	"github.com/eddiectc/aharness/model"
@@ -80,8 +81,23 @@ type config struct {
 	// WebAllowedOrigins holds the normalized exact scheme://host:port origins
 	// that may resolve to loopback, private, or shared address space. It is
 	// empty by default, so the refusal is the default, and only host
-	// configuration can widen it; model input and fetched content cannot.
+	// configuration can widen it; model input and fetched content cannot. The
+	// same list bounds every web_render target.
 	WebAllowedOrigins []string
+	// WebAllowedOriginsFlagged reports that -web-allowed-origins supplied the
+	// effective list on this invocation. An unattended run (-batch or -ui-json)
+	// requires it before web_render may run: there is nobody present to approve
+	// a per-call reach into a local origin, so the operator naming origins on
+	// the command line is the approval. A list from the environment or the
+	// config file is not.
+	WebAllowedOriginsFlagged bool
+	// WebRenderURL is the validated CDP endpoint for web_render. Empty keeps
+	// the tool registered and makes it return unavailable.
+	WebRenderURL string
+	// WebRenderKey is the CDP bearer token. It is never logged.
+	WebRenderKey string
+	// WebRenderTimeout bounds one web_render call.
+	WebRenderTimeout time.Duration
 
 	MaxTurns         int
 	MaxTotalTokens   int
@@ -201,6 +217,12 @@ type envSettings struct {
 	webFetchKeySet       bool
 	webAllowedOrigins    []string
 	webAllowedOriginsSet bool
+	webRenderURL         string
+	webRenderURLSet      bool
+	webRenderKey         string
+	webRenderKeySet      bool
+	webRenderTimeout     time.Duration
+	webRenderTimeoutSet  bool
 	modelsDevURL         string
 	thinkingEffort       string
 	thinkingEffortSet    bool
@@ -330,6 +352,8 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		webFetchProvider: getenv("ACODE_WEB_FETCH_PROVIDER"),
 		webFetchURL:      getenv("ACODE_WEB_FETCH_URL"),
 		webFetchKey:      getenv("ACODE_WEB_FETCH_KEY"),
+		webRenderURL:     getenv("ACODE_WEB_RENDER_URL"),
+		webRenderKey:     getenv("ACODE_WEB_RENDER_KEY"),
 		modelsDevURL:     getenv("ACODE_MODELS_DEV_URL"),
 		thinkingEffort:   getenv("ACODE_THINKING_EFFORT"),
 		config:           getenv("ACODE_CONFIG"),
@@ -341,6 +365,8 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	env.webFetchProviderSet = env.webFetchProvider != ""
 	env.webFetchURLSet = env.webFetchURL != ""
 	env.webFetchKeySet = env.webFetchKey != ""
+	env.webRenderURLSet = env.webRenderURL != ""
+	env.webRenderKeySet = env.webRenderKey != ""
 	env.thinkingEffortSet = env.thinkingEffort != ""
 
 	var err error
@@ -365,6 +391,26 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	if env.webFetchKeySet {
 		if err := tools.ValidateWebFetchKey(env.webFetchKey); err != nil {
 			return envSettings{}, fmt.Errorf("ACODE_WEB_FETCH_KEY: %w", err)
+		}
+	}
+	if env.webRenderURLSet {
+		normalized, err := render.ValidateEndpointURL(env.webRenderURL)
+		if err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_WEB_RENDER_URL: %w", err)
+		}
+		env.webRenderURL = normalized
+	}
+	if env.webRenderKeySet {
+		if err := render.ValidateKey(env.webRenderKey); err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_WEB_RENDER_KEY: %w", err)
+		}
+	}
+	if env.webRenderTimeout, env.webRenderTimeoutSet, err = envDuration(getenv, "ACODE_WEB_RENDER_TIMEOUT"); err != nil {
+		return envSettings{}, err
+	}
+	if env.webRenderTimeoutSet {
+		if err := validateWebRenderTimeout(env.webRenderTimeout); err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_WEB_RENDER_TIMEOUT: %w", err)
 		}
 	}
 	// An empty value means unset so the file layer applies. A whitespace-only
@@ -477,6 +523,9 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		webFetchURL      string
 		webFetchKey      string
 		webOrigins       string
+		webRenderURL     string
+		webRenderKey     string
+		webRenderTimeout time.Duration
 		requireUsage     bool
 		logRequests      bool
 		showVersion      bool
@@ -531,6 +580,11 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 			webOrigins = value
 			return nil
 		})
+	fs.StringVar(&webRenderURL, "web-render-url", env.webRenderURL, "CDP endpoint for web_render: ws, wss, http, or https (default: ACODE_WEB_RENDER_URL, then the config file; empty keeps the tool registered and it answers unavailable)")
+	// The key default stays empty so -h and flag-error text never echo the
+	// environment secret; resolution below still prefers an explicit flag.
+	fs.StringVar(&webRenderKey, "web-render-key", "", "CDP bearer token for web_render (default: ACODE_WEB_RENDER_KEY, then the config file; never logged)")
+	fs.DurationVar(&webRenderTimeout, "web-render-timeout", durationOr(env.webRenderTimeout, env.webRenderTimeoutSet, render.DefaultTimeout), "web_render call timeout (default: ACODE_WEB_RENDER_TIMEOUT, then "+render.DefaultTimeout.String()+"; maximum "+render.MaxTimeout.String()+")")
 	fs.BoolVar(&requireUsage, "require-usage", false, "fail with protocol_error when a completed model response omits provider usage")
 	fs.BoolVar(&logRequests, "log-requests", false, "record each projected model request as a debug event (default: ACODE_LOG_REQUESTS)")
 	fs.BoolVar(&showVersion, "version", false, "print build information and exit")
@@ -573,6 +627,27 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	if visited["web-fetch-key"] {
 		if err := tools.ValidateWebFetchKey(webFetchKey); err != nil {
 			return config{}, fmt.Errorf("-web-fetch-key: %w", err)
+		}
+	}
+	// An explicit empty -web-render-url clears the endpoint rather than naming a
+	// bad one, so no flag would otherwise be able to clear a lower layer. The
+	// resolution below and the file layer skip the same empty value, and
+	// -web-render-key "" clears the key the same way.
+	if visited["web-render-url"] && webRenderURL != "" {
+		normalized, err := render.ValidateEndpointURL(webRenderURL)
+		if err != nil {
+			return config{}, fmt.Errorf("-web-render-url: %w", err)
+		}
+		webRenderURL = normalized
+	}
+	if visited["web-render-key"] {
+		if err := render.ValidateKey(webRenderKey); err != nil {
+			return config{}, fmt.Errorf("-web-render-key: %w", err)
+		}
+	}
+	if visited["web-render-timeout"] {
+		if err := validateWebRenderTimeout(webRenderTimeout); err != nil {
+			return config{}, fmt.Errorf("-web-render-timeout: %w", err)
 		}
 	}
 	var webOriginsFlag []string
@@ -745,6 +820,32 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	if err != nil {
 		return config{}, fmt.Errorf("web_allowed_origins: %w", err)
 	}
+	webRenderTimeoutLayer := durationLayer(webRenderTimeout, visited["web-render-timeout"], env.webRenderTimeout,
+		env.webRenderTimeoutSet, file.WebRenderTimeout, render.DefaultTimeout)
+	if err := validateWebRenderTimeout(webRenderTimeoutLayer.value()); err != nil {
+		return config{}, fmt.Errorf("web_render_timeout: %w", err)
+	}
+	webRenderURL = layered(webRenderURL, visited["web-render-url"], env.webRenderURL, env.webRenderURLSet,
+		file.WebRenderURL, "").value()
+	if webRenderURL != "" {
+		normalized, parseErr := render.ValidateEndpointURL(webRenderURL)
+		if parseErr != nil {
+			return config{}, fmt.Errorf("web_render_url: %w", parseErr)
+		}
+		webRenderURL = normalized
+	}
+	webRenderKey = layered(webRenderKey, visited["web-render-key"], env.webRenderKey, env.webRenderKeySet,
+		file.WebRenderKey, "").value()
+	if err := render.ValidateKey(webRenderKey); err != nil {
+		return config{}, fmt.Errorf("web_render_key: %w", err)
+	}
+	if webRenderKey != "" && webRenderURL == "" {
+		return config{}, errors.New("web_render_key requires web_render_url")
+	}
+	// An endpoint with no origin is allowed rather than fatal: web_allowed_origins
+	// is shared with web_fetch, so an operator switching to crawl4ai must clear
+	// the list, and a startup error would make that switch take two variables.
+	// web_render then denies every target, naming the origin and the key.
 
 	taskText, taskSource, taskSet, err := resolveTask(task, taskFile)
 	if err != nil {
@@ -787,63 +888,67 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	}
 
 	cfg := config{
-		Task:              taskText,
-		TaskSource:        taskSource,
-		TaskSet:           taskSet,
-		StateDir:          state,
-		Model:             modelName,
-		Provider:          provider,
-		Token:             env.token,
-		SearXNGURL:        searxngURL,
-		WebTimeout:        webTimeoutLayer.value(),
-		WebFetchProvider:  webFetchProvider,
-		WebFetchURL:       webFetchURL,
-		WebFetchKey:       webFetchKey,
-		WebAllowedOrigins: webAllowedOrigins,
-		MaxTurns:          maxTurnsLayer.value(),
-		MaxTotalTokens:    maxTotalTokensLayer.value(),
-		MaxSubagents:      maxSubagentsLayer.value(),
-		MaxContextTokens:  maxContextLayer.value(),
-		MaxOutputTokens:   maxOutputLayer.value(),
-		ThinkingEffort:    thinkingEffort,
-		ModelsDevURL:      modelsDevURL,
-		HTTPTimeout:       httpTimeoutLayer.value(),
-		CatalogTimeout:    catalogTimeoutLayer.value(),
-		SessionTimeout:    sessionTimeoutLayer.value(),
-		ModelTimeout:      modelTimeoutLayer.value(),
-		LogRequests:       logRequestsLayer.value(),
-		RequireUsage:      requireUsageLayer.value(),
-		UIRich:            uiRich,
-		UIExpandAll:       uiExpandAll,
-		UITheme:           uiTheme,
-		ResumeID:          resumeID,
-		ForkID:            forkID,
-		Mode:              mode,
-		Batch:             batch,
-		UIJSON:            uiJSON,
-		UISizeWidth:       sizeWidth,
-		UISizeHeight:      sizeHeight,
-		Stream:            stream,
-		StreamSet:         visited["stream"],
-		ConfigPath:        configPath,
-		AgentOverrides:    file.agentOverrides(),
-		PromptVersion:     agent.PromptVersion,
-		ToolsetVersion:    tools.Version,
-		modelSet:          modelSet,
-		providerSet:       providerSet,
-		workspaceSet:      workspaceSet,
-		baseURLSet:        baseURLSet,
-		maxTurnsSet:       maxTurnsLayer.set(),
-		maxTotalTokensSet: maxTotalTokensLayer.set(),
-		maxSubagentsSet:   maxSubagentsLayer.set(),
-		maxContextSet:     maxContextLayer.set(),
-		maxOutputSet:      maxOutputLayer.set(),
-		sessionTimeoutSet: sessionTimeoutLayer.set(),
-		modelTimeoutSet:   modelTimeoutLayer.set(),
-		httpTimeoutSet:    httpTimeoutLayer.set(),
-		catalogTimeoutSet: catalogTimeoutLayer.set(),
-		thinkingEffortSet: thinkingEffortSet,
-		SettingSources:    configSettingSources(visited, env, file),
+		Task:                     taskText,
+		TaskSource:               taskSource,
+		TaskSet:                  taskSet,
+		StateDir:                 state,
+		Model:                    modelName,
+		Provider:                 provider,
+		Token:                    env.token,
+		SearXNGURL:               searxngURL,
+		WebTimeout:               webTimeoutLayer.value(),
+		WebFetchProvider:         webFetchProvider,
+		WebFetchURL:              webFetchURL,
+		WebFetchKey:              webFetchKey,
+		WebAllowedOrigins:        webAllowedOrigins,
+		WebAllowedOriginsFlagged: visited["web-allowed-origins"] && len(webAllowedOrigins) > 0,
+		WebRenderURL:             webRenderURL,
+		WebRenderKey:             webRenderKey,
+		WebRenderTimeout:         webRenderTimeoutLayer.value(),
+		MaxTurns:                 maxTurnsLayer.value(),
+		MaxTotalTokens:           maxTotalTokensLayer.value(),
+		MaxSubagents:             maxSubagentsLayer.value(),
+		MaxContextTokens:         maxContextLayer.value(),
+		MaxOutputTokens:          maxOutputLayer.value(),
+		ThinkingEffort:           thinkingEffort,
+		ModelsDevURL:             modelsDevURL,
+		HTTPTimeout:              httpTimeoutLayer.value(),
+		CatalogTimeout:           catalogTimeoutLayer.value(),
+		SessionTimeout:           sessionTimeoutLayer.value(),
+		ModelTimeout:             modelTimeoutLayer.value(),
+		LogRequests:              logRequestsLayer.value(),
+		RequireUsage:             requireUsageLayer.value(),
+		UIRich:                   uiRich,
+		UIExpandAll:              uiExpandAll,
+		UITheme:                  uiTheme,
+		ResumeID:                 resumeID,
+		ForkID:                   forkID,
+		Mode:                     mode,
+		Batch:                    batch,
+		UIJSON:                   uiJSON,
+		UISizeWidth:              sizeWidth,
+		UISizeHeight:             sizeHeight,
+		Stream:                   stream,
+		StreamSet:                visited["stream"],
+		ConfigPath:               configPath,
+		AgentOverrides:           file.agentOverrides(),
+		PromptVersion:            agent.PromptVersion,
+		ToolsetVersion:           tools.Version,
+		modelSet:                 modelSet,
+		providerSet:              providerSet,
+		workspaceSet:             workspaceSet,
+		baseURLSet:               baseURLSet,
+		maxTurnsSet:              maxTurnsLayer.set(),
+		maxTotalTokensSet:        maxTotalTokensLayer.set(),
+		maxSubagentsSet:          maxSubagentsLayer.set(),
+		maxContextSet:            maxContextLayer.set(),
+		maxOutputSet:             maxOutputLayer.set(),
+		sessionTimeoutSet:        sessionTimeoutLayer.set(),
+		modelTimeoutSet:          modelTimeoutLayer.set(),
+		httpTimeoutSet:           httpTimeoutLayer.set(),
+		catalogTimeoutSet:        catalogTimeoutLayer.set(),
+		thinkingEffortSet:        thinkingEffortSet,
+		SettingSources:           configSettingSources(visited, env, file),
 	}
 	if cfg.maxContextSet {
 		cfg.maxContextValue = cfg.MaxContextTokens
@@ -920,6 +1025,9 @@ func configSettingSources(visited map[string]bool, env envSettings, file fileCon
 		"web_fetch_url":       source("web-fetch-url", "ACODE_WEB_FETCH_URL", env.webFetchURLSet, file.WebFetchURL != nil),
 		"web_fetch_key":       source("web-fetch-key", "ACODE_WEB_FETCH_KEY", env.webFetchKeySet, file.WebFetchKey != nil),
 		"web_allowed_origins": source("web-allowed-origins", "ACODE_WEB_ALLOWED_ORIGINS", env.webAllowedOriginsSet, file.WebAllowedOrigins != nil),
+		"web_render_url":      source("web-render-url", "ACODE_WEB_RENDER_URL", env.webRenderURLSet, file.WebRenderURL != nil),
+		"web_render_key":      source("web-render-key", "ACODE_WEB_RENDER_KEY", env.webRenderKeySet, file.WebRenderKey != nil),
+		"web_render_timeout":  source("web-render-timeout", "ACODE_WEB_RENDER_TIMEOUT", env.webRenderTimeoutSet, file.WebRenderTimeout != nil),
 		"thinking_effort":     source("thinking-effort", "ACODE_THINKING_EFFORT", env.thinkingEffortSet, file.ThinkingEffort != nil),
 		"max_turns":           source("max-turns", "ACODE_MAX_TURNS", env.maxTurnsSet, file.MaxTurns != nil),
 		"max_total_tokens":    source("max-total-tokens", "ACODE_MAX_TOTAL_TOKENS", env.maxTotalTokensSet, file.MaxTotalTokens != nil),
@@ -969,6 +1077,30 @@ func validateWebTimeout(value time.Duration) error {
 		return fmt.Errorf("must be at most %s, got %s", tools.WebTimeoutMax, value)
 	}
 	return nil
+}
+
+// validateWebRenderTimeout bounds one web_render call.
+func validateWebRenderTimeout(value time.Duration) error {
+	if value <= 0 {
+		return fmt.Errorf("must be positive, got %s", value)
+	}
+	if value > render.MaxTimeout {
+		return fmt.Errorf("must be at most %s, got %s", render.MaxTimeout, value)
+	}
+	return nil
+}
+
+// webRenderHost returns the CDP endpoint host for startup visibility. It never
+// includes the token or the path.
+func webRenderHost(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "endpoint"
+	}
+	return u.Host
 }
 
 // webFetchHost returns the provider endpoint host for startup visibility. It
@@ -1036,6 +1168,7 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "ACODE_REQUIRE_USAGE, ACODE_LOG_REQUESTS, ACODE_SEARXNG_URL,")
 	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_FETCH_URL, ACODE_WEB_FETCH_KEY, ACODE_WEB_ALLOWED_ORIGINS,")
+	_, _ = fmt.Fprintln(w, "ACODE_WEB_RENDER_URL, ACODE_WEB_RENDER_KEY, ACODE_WEB_RENDER_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_MODELS_DEV_URL, ACODE_THINKING_EFFORT")
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "precedence: flag > environment > config file > default;")

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eddiectc/acode/internal/render"
 	"github.com/eddiectc/aharness/agent"
 	"github.com/eddiectc/aharness/engine"
 	"github.com/eddiectc/aharness/model"
@@ -60,7 +61,7 @@ func TestMaxSubagentsConfigFile(t *testing.T) {
 
 func TestBatchRootGrantExcludesDelegate(t *testing.T) {
 	t.Parallel()
-	root, err := batchRootGrant(nil, tools.Version)
+	root, err := batchRootGrant(nil, tools.Version, false)
 	if err != nil {
 		t.Fatalf("batchRootGrant: %v", err)
 	}
@@ -76,7 +77,7 @@ func TestBatchRootGrantExcludesDelegate(t *testing.T) {
 
 	// A resumed old session keeps its frozen schema set; a current-only name
 	// must not leak into its root grant.
-	old, err := batchRootGrant(nil, "toolset-v0")
+	old, err := batchRootGrant(nil, "toolset-v0", false)
 	if err != nil {
 		t.Fatalf("batchRootGrant(toolset-v0): %v", err)
 	}
@@ -84,7 +85,7 @@ func TestBatchRootGrantExcludesDelegate(t *testing.T) {
 		t.Fatalf("toolset-v0 batch root grant = %v", old)
 	}
 
-	recorded, err := batchRootGrant([]string{tools.NameReadFile}, tools.Version)
+	recorded, err := batchRootGrant([]string{tools.NameReadFile}, tools.Version, false)
 	if err != nil {
 		t.Fatalf("batchRootGrant(recorded): %v", err)
 	}
@@ -92,8 +93,25 @@ func TestBatchRootGrantExcludesDelegate(t *testing.T) {
 		t.Fatalf("recorded batch root grant = %v, want the recorded list", recorded)
 	}
 
+	// A registered custom tool joins the root grant when the recorded grant
+	// permits it, and stays out when the recorded grant is narrower.
+	withRender, err := batchRootGrant(nil, tools.Version, true)
+	if err != nil {
+		t.Fatalf("batchRootGrant(custom): %v", err)
+	}
+	if !slices.Contains(withRender, render.ToolName) {
+		t.Fatalf("batch root grant = %v, want web_render", withRender)
+	}
+	recordedNarrow, err := batchRootGrant([]string{tools.NameReadFile}, tools.Version, true)
+	if err != nil {
+		t.Fatalf("batchRootGrant(recorded, custom): %v", err)
+	}
+	if slices.Contains(recordedNarrow, render.ToolName) {
+		t.Fatalf("root grant widened a recorded grant: %v", recordedNarrow)
+	}
+
 	// An explicit empty recorded grant stays a non-nil empty root grant.
-	none, err := batchRootGrant([]string{}, tools.Version)
+	none, err := batchRootGrant([]string{}, tools.Version, false)
 	if err != nil {
 		t.Fatalf("batchRootGrant(empty): %v", err)
 	}
@@ -125,7 +143,7 @@ func TestTUISessionSpecCarriesTheContract(t *testing.T) {
 	if err := validateEffective(&cfg); err != nil {
 		t.Fatalf("validate effective: %v", err)
 	}
-	spec := tuiEngineSpec(cfg, engine.ModeNew, "", "", definitions)
+	spec := tuiEngineSpec(cfg, engine.ModeNew, "", "", definitions, false)
 	if spec.Identity != acodeIdentity {
 		t.Fatalf("identity = %q, want %q", spec.Identity, acodeIdentity)
 	}
@@ -143,6 +161,26 @@ func TestTUISessionSpecCarriesTheContract(t *testing.T) {
 	}
 	if spec.NewCompleter == nil {
 		t.Fatal("engine spec has no completer factory")
+	}
+	if !spec.CustomToolsSet || len(spec.CustomTools) != 1 || spec.CustomTools[0].Schema.Name != render.ToolName {
+		t.Fatalf("custom tools = %+v (set %v), want the recorded web_render declaration", spec.CustomTools, spec.CustomToolsSet)
+	}
+	if spec.NewRegistry == nil || spec.ToolPolicy == nil {
+		t.Fatal("a new session has no web_render registry or policy")
+	}
+
+	// A session that predates the tool keeps its recorded contract, on resume
+	// and on fork alike.
+	for _, mode := range []engine.Mode{engine.ModeResume, engine.ModeFork} {
+		old := tuiEngineSpec(cfg, mode, "old", "", definitions, false)
+		if old.CustomToolsSet || len(old.CustomTools) != 0 || old.NewRegistry != nil || old.ToolPolicy != nil {
+			t.Fatalf("mode %v registered the tool on a pre-render contract: %+v", mode, old.CustomTools)
+		}
+		// A render-era session is verified and registered again.
+		kept := tuiEngineSpec(cfg, mode, "new", "", definitions, true)
+		if !kept.CustomToolsSet || len(kept.CustomTools) != 1 || kept.NewRegistry == nil {
+			t.Fatalf("mode %v dropped the recorded tool", mode)
+		}
 	}
 }
 

@@ -202,6 +202,7 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 		"web_fetch_provider": "crawl4ai",
 		"web_fetch_url":      "http://127.0.0.1:11235",
 		"web_fetch_key":      "test-secret-token",
+		"web_render_timeout": "45s",
 		"thinking_effort":    "high",
 		"max_turns":          "7",
 		"max_total_tokens":   "7000",
@@ -221,7 +222,10 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 	for _, def := range configSettingDefs() {
 		// The origin allowlist and the crawl4ai provider pair below are
 		// mutually exclusive by design; TestTUIHostWebAllowedOrigins covers it.
-		if def.kind == tui.SettingInfo || def.key == "web_allowed_origins" {
+		// web_render_url and web_render_key are covered by
+		// TestTUIHostSetsWebRenderSettings because they need an origin entry
+		// that the crawl4ai pair here cannot carry.
+		if def.kind == tui.SettingInfo || def.key == "web_allowed_origins" || def.key == "web_render_url" || def.key == "web_render_key" {
 			continue
 		}
 		value, ok := samples[def.key]
@@ -251,6 +255,7 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 		{"web_fetch_provider", strDeref(loaded.WebFetchProvider), "crawl4ai"},
 		{"web_fetch_url", strDeref(loaded.WebFetchURL), "http://127.0.0.1:11235"},
 		{"web_fetch_key", strDeref(loaded.WebFetchKey), "test-secret-token"},
+		{"web_render_timeout", durationDeref(loaded.WebRenderTimeout), 45 * time.Second},
 		{"thinking_effort", strDeref(loaded.ThinkingEffort), "high"},
 		{"max_turns", intDeref(loaded.MaxTurns), 7},
 		{"max_total_tokens", intDeref(loaded.MaxTotalTokens), 7000},
@@ -286,7 +291,7 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 		t.Fatalf("warning = %q, want a complete web fetch pair", view.Warning)
 	}
 	for _, def := range configSettingDefs() {
-		if def.kind == tui.SettingInfo || def.key == "web_allowed_origins" {
+		if def.kind == tui.SettingInfo || def.key == "web_allowed_origins" || def.key == "web_render_url" || def.key == "web_render_key" {
 			continue
 		}
 		field := fieldByKey(t, view, def.key)

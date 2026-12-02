@@ -45,7 +45,7 @@ func defaultAgentDefinitions() ([]agent.AgentDefinition, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read embedded agent definition %s: %w", name, err)
 		}
-		def, err := agent.ParseAgentDefinition(data)
+		def, err := agent.ParseAgentDefinitionWithTools(data, acodeCustomToolNames())
 		if err != nil {
 			return nil, fmt.Errorf("parse embedded agent definition %s: %w", name, err)
 		}

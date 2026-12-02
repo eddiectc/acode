@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/eddiectc/acode/internal/render"
 	"github.com/eddiectc/acode/internal/tui"
 	"github.com/eddiectc/aharness/model"
 	"github.com/eddiectc/aharness/tools"
@@ -65,7 +66,7 @@ func (h *tuiHost) ResetSetting(key string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	changed, err := h.updateConfigFile(func(file *fileConfig) (bool, error) {
-		return clearConfigSetting(file, key)
+		return clearConfigSetting(h.cfg, file, key)
 	})
 	if err != nil || !changed {
 		return err
@@ -229,7 +230,7 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return nil
 		}
 		if err := tools.ValidateWebFetchKey(value); err != nil {
-			return err
+			return fmt.Errorf("web_fetch_key: %w", err)
 		}
 		file.WebFetchKey = &value
 	case "web_allowed_origins":
@@ -243,7 +244,47 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return nil
 		}
 		file.WebAllowedOrigins = &origins
-		return validateWebFetchPairForWrite(h.cfg, *file, key)
+		if err := validateWebFetchPairForWrite(h.cfg, *file, key); err != nil {
+			return err
+		}
+		return validateWebRenderPairForWrite(h.cfg, *file, key)
+	case "web_render_url":
+		if value == "" {
+			file.WebRenderURL = nil
+			return validateWebRenderPairForWrite(h.cfg, *file, key)
+		}
+		normalized, err := render.ValidateEndpointURL(value)
+		if err != nil {
+			return fmt.Errorf("web_render_url: %w", err)
+		}
+		file.WebRenderURL = &normalized
+		return validateWebRenderPairForWrite(h.cfg, *file, key)
+	case "web_render_key":
+		if value == "" {
+			// Removing a key cannot leave a pair invalid, so it is never gated;
+			// ResetSetting clears the same way.
+			file.WebRenderKey = nil
+			return nil
+		}
+		if err := render.ValidateKey(value); err != nil {
+			return fmt.Errorf("web_render_key: %w", err)
+		}
+		file.WebRenderKey = &value
+		return validateWebRenderPairForWrite(h.cfg, *file, key)
+	case "web_render_timeout":
+		if value == "" {
+			file.WebRenderTimeout = nil
+			return nil
+		}
+		duration, err := parseSettingDuration(key, value)
+		if err != nil {
+			return err
+		}
+		if err := validateWebRenderTimeout(duration); err != nil {
+			return fmt.Errorf("web_render_timeout: %w", err)
+		}
+		converted := configDuration(duration)
+		file.WebRenderTimeout = &converted
 	case "thinking_effort":
 		if value == "" || strings.EqualFold(value, "default") {
 			file.ThinkingEffort = nil
@@ -352,6 +393,44 @@ func validateWebFetchPairForWrite(cfg config, file fileConfig, key string) error
 	return nil
 }
 
+// validateWebRenderPairForWrite rejects a web_render configuration the next
+// startup would refuse: a key without an endpoint. Both the file alone and the
+// effective mix are checked. An endpoint without an allowed origin is accepted
+// here as it is at startup; the tool then denies every target.
+func validateWebRenderPairForWrite(cfg config, file fileConfig, key string) error {
+	if err := webRenderPairError(fileWebRenderURL(file), fileWebRenderKey(file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	if err := webRenderPairError(prospectiveWebRenderURL(cfg, file), prospectiveWebRenderKey(cfg, file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	return nil
+}
+
+// fileWebRenderURL returns the web_render URL the file itself names.
+func fileWebRenderURL(file fileConfig) string {
+	if file.WebRenderURL == nil {
+		return ""
+	}
+	return *file.WebRenderURL
+}
+
+// fileWebRenderKey returns the web_render key the file itself names.
+func fileWebRenderKey(file fileConfig) string {
+	if file.WebRenderKey == nil {
+		return ""
+	}
+	return *file.WebRenderKey
+}
+
+// webRenderPairError applies the cross-field rule to one resolved set.
+func webRenderPairError(url, key string) error {
+	if url == "" && key != "" {
+		return errors.New("web_render_key requires web_render_url")
+	}
+	return nil
+}
+
 // parseSettingDuration parses an optional duration; an empty value is zero.
 func parseSettingDuration(key, value string) (time.Duration, error) {
 	if value == "" {
@@ -418,6 +497,8 @@ func setConfigDuration(file *fileConfig, key string, value time.Duration) {
 		file.HTTPTimeout = &converted
 	case "catalog_timeout":
 		file.CatalogTimeout = &converted
+	case "web_render_timeout":
+		file.WebRenderTimeout = &converted
 	}
 }
 
@@ -435,7 +516,7 @@ func setConfigBool(file *fileConfig, key string, value bool) {
 }
 
 // clearConfigSetting removes one key and reports whether it was present.
-func clearConfigSetting(file *fileConfig, key string) (bool, error) {
+func clearConfigSetting(cfg config, file *fileConfig, key string) (bool, error) {
 	switch key {
 	case "model":
 		return clearString(&file.Model)
@@ -458,7 +539,19 @@ func clearConfigSetting(file *fileConfig, key string) (bool, error) {
 	case "web_fetch_key":
 		return clearString(&file.WebFetchKey)
 	case "web_allowed_origins":
+		// An empty list cannot make either pair invalid, so clearing it is never
+		// gated; SetSetting clears the same way.
 		return clearStringList(&file.WebAllowedOrigins)
+	case "web_render_url":
+		changed, err := clearString(&file.WebRenderURL)
+		if err != nil || !changed {
+			return changed, err
+		}
+		return true, validateWebRenderPairForWrite(cfg, *file, key)
+	case "web_render_key":
+		return clearString(&file.WebRenderKey)
+	case "web_render_timeout":
+		return clearDuration(&file.WebRenderTimeout)
 	case "thinking_effort":
 		return clearString(&file.ThinkingEffort)
 	case "max_turns":
