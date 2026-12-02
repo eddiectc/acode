@@ -13,7 +13,7 @@ import (
 )
 
 // documentedNumber binds one numeric row in docs/limits.md to the constants
-// that define it. The config rows have a value cell built only from constants,
+// that define it. The host rows have a value cell built only from constants,
 // so the whole cell is compared.
 type documentedNumber struct {
 	row    string
@@ -21,13 +21,50 @@ type documentedNumber struct {
 	source string
 }
 
-func TestDocumentedConfigNumbers(t *testing.T) {
+// TestDocumentedHostNumbers checks every limits.md number whose constant lives
+// in this package, in §1 and in the §2 resume picker.
+func TestDocumentedHostNumbers(t *testing.T) {
 	t.Parallel()
 	doc := readDocsFile(t, "../../docs/limits.md")
+	requireUniqueRows(t, doc)
+	cases := documentedHostNumbers()
 	if maxWorkspaceInstructionsBytes%(1<<10) != 0 {
 		t.Fatalf("maxWorkspaceInstructionsBytes = %d is not a whole KiB; update the documented value and this check", maxWorkspaceInstructionsBytes)
 	}
-	cases := []documentedNumber{
+	for _, tc := range cases {
+		value, ok := tableValue(doc, tc.row)
+		if !ok {
+			t.Errorf("docs/limits.md: no table row %q", tc.row)
+			continue
+		}
+		if value != tc.want {
+			t.Errorf("docs/limits.md row %q: value %q, want %q (from %s)", tc.row, value, tc.want, tc.source)
+		}
+	}
+}
+
+func documentedHostNumbers() []documentedNumber {
+	return []documentedNumber{
+		{
+			row:    "`-max-turns`",
+			want:   fmt.Sprintf("%d (unlimited)", defaultMaxTurns),
+			source: "defaultMaxTurns",
+		},
+		{
+			row:    "`-max-total-tokens`",
+			want:   fmt.Sprintf("%d (unlimited)", defaultMaxTotalTokens),
+			source: "defaultMaxTotalTokens",
+		},
+		{
+			row:    "`-session-timeout`",
+			want:   fmt.Sprintf("%d (none)", int(defaultSessionTimeout/time.Second)),
+			source: "defaultSessionTimeout",
+		},
+		{
+			row:    "`-model-timeout`",
+			want:   fmt.Sprintf("%d (none)", int(defaultModelTimeout/time.Second)),
+			source: "defaultModelTimeout",
+		},
 		{
 			row:    "`-http-timeout`",
 			want:   fmt.Sprintf("%d minutes", int(model.DefaultHTTPTimeout/time.Minute)),
@@ -48,16 +85,67 @@ func TestDocumentedConfigNumbers(t *testing.T) {
 			want:   fmt.Sprintf("%d KiB", maxWorkspaceInstructionsBytes/(1<<10)),
 			source: "maxWorkspaceInstructionsBytes",
 		},
+		{
+			row:    "Resume picker sessions / head",
+			want:   fmt.Sprintf("%d per workspace / %d events", maxPreviousSessions, sessionHeadEvents),
+			source: "maxPreviousSessions, sessionHeadEvents",
+		},
 	}
-	for _, tc := range cases {
-		value, ok := tableValue(doc, tc.row)
-		if !ok {
-			t.Errorf("docs/limits.md: no table row %q", tc.row)
+}
+
+// TestDocumentedHostCoverage requires every §1 row whose value cell states a
+// number to be bound to a constant or named with the reason it cannot be, so a
+// new flag default or cap cannot land with no check behind it. The web-render
+// rows are bound in internal/render and the steering cap in internal/tui; the
+// SDK caps have no exported constant to compare against.
+func TestDocumentedHostCoverage(t *testing.T) {
+	t.Parallel()
+	doc := readDocsFile(t, "../../docs/limits.md")
+	requireUniqueRows(t, doc)
+	bound := make(map[string]bool)
+	for _, tc := range documentedHostNumbers() {
+		bound[tc.row] = true
+	}
+	unbound := hostUnboundRows()
+	rows := sectionTable(doc, "## 1. ")
+	if len(rows) == 0 {
+		t.Fatal("docs/limits.md: no §1 table rows found")
+	}
+	for _, row := range rows {
+		if !hasDigit(row.value) || bound[row.label] {
 			continue
 		}
-		if value != tc.want {
-			t.Errorf("docs/limits.md row %q: value %q, want %q (from %s)", tc.row, value, tc.want, tc.source)
+		if reason := unbound[row.label]; reason == "" {
+			t.Errorf("docs/limits.md §1 row %q states a number and has no check; bind it in documentedHostNumbers or name the reason in hostUnboundRows", row.label)
 		}
+	}
+	for row, reason := range unbound {
+		if reason == "" {
+			t.Errorf("docs/limits.md §1 row %q is listed without a reason", row)
+		}
+		if bound[row] {
+			t.Errorf("docs/limits.md §1 row %q is both bound and listed as unbound", row)
+		}
+		if !hasRow(rows, row) {
+			t.Errorf("docs/limits.md §1 has no row %q; drop the unbound entry", row)
+		}
+	}
+}
+
+// hostUnboundRows names the §1 rows whose number this package does not define,
+// with the reason. A row leaves this map by being bound above.
+func hostUnboundRows() map[string]string {
+	return map[string]string{
+		"`-max-context-tokens`": "the flag default is the Go zero value, which the page states as unset; no named constant",
+		"`-max-output-tokens`":  "the flag default is the Go zero value, which the page states as unset; no named constant",
+		"Session selection":     "UUIDv7 is the ID format the SDK generates, not a cap",
+		"Steering message":      "bound by TestDocumentedTUINumbers in internal/tui against maxSubmissionBytes",
+		"SearXNG base URL":      "the SDK URL cap is unexported (tools.ParseSearXNGURL); awaiting an aharness constant",
+		"Web provider endpoint": "the SDK URL cap is unexported (tools.ParseWebFetchURL); awaiting an aharness constant",
+		"Web provider key":      "the SDK key cap is unexported (tools.ValidateWebFetchKey); awaiting an aharness constant",
+		"Web render endpoint":   "bound by TestDocumentedRenderNumbers in internal/render against maxURLBytes",
+		"Web render key":        "bound by TestDocumentedRenderNumbers in internal/render against maxKeyBytes",
+		"Web render timeout":    "bound by TestDocumentedRenderNumbers in internal/render against DefaultTimeout and MaxTimeout",
 	}
 }
 
@@ -67,6 +155,7 @@ func TestDocumentedConfigNumbers(t *testing.T) {
 func TestDocumentedSecrets(t *testing.T) {
 	t.Parallel()
 	doc := readDocsFile(t, "../../docs/limits.md")
+	requireUniqueRows(t, doc)
 	row, ok := tableRow(doc, "Config settings editor")
 	if !ok {
 		t.Fatal("docs/limits.md: no Config settings editor row")
@@ -122,4 +211,70 @@ func tableRow(doc, label string) (string, bool) {
 		return strings.TrimSpace(line), true
 	}
 	return "", false
+}
+
+// docRow is one table row: its first cell and its value cell.
+type docRow struct {
+	label string
+	value string
+}
+
+// sectionTable returns every table row under the heading whose text starts
+// with heading, up to the next heading. §1 ends at its own §1.1 subsection.
+func sectionTable(doc, heading string) []docRow {
+	var rows []docRow
+	in := false
+	for line := range strings.Lines(doc) {
+		if strings.HasPrefix(line, "#") {
+			in = strings.HasPrefix(line, heading)
+			continue
+		}
+		if !in || !strings.HasPrefix(line, "|") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if len(cells) < 3 {
+			continue
+		}
+		label := strings.TrimSpace(cells[1])
+		if label == "" || label == "Limit" || label == "Cap" || strings.HasPrefix(label, "---") {
+			continue
+		}
+		rows = append(rows, docRow{label: label, value: strings.TrimSpace(cells[2])})
+	}
+	return rows
+}
+
+func hasRow(rows []docRow, label string) bool {
+	for _, row := range rows {
+		if row.label == label {
+			return true
+		}
+	}
+	return false
+}
+
+// requireUniqueRows fails when two table rows in §1 or §2 share a label.
+// tableValue returns the first match, so a duplicate would check one row and
+// leave the other unbound.
+func requireUniqueRows(t *testing.T, doc string) {
+	t.Helper()
+	seen := make(map[string]bool)
+	for _, section := range []string{"## 1. ", "## 2. "} {
+		for _, row := range sectionTable(doc, section) {
+			if seen[row.label] {
+				t.Errorf("docs/limits.md: table row %q appears more than once; give the rows distinct labels", row.label)
+			}
+			seen[row.label] = true
+		}
+	}
+}
+
+func hasDigit(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			return true
+		}
+	}
+	return false
 }
