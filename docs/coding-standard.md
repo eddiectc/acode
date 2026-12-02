@@ -271,16 +271,11 @@ govulncheck ./...
 ```
 
 Lint configuration: keep the golangci-lint defaults and add only targeted
-linters. The verified v2 config in `.golangci.yml`:
-
-```yaml
-version: "2"
-linters:
-  enable:
-    - bodyclose
-    - errorlint
-    - noctx
-```
+linters. [`.golangci.yml`](../.golangci.yml) is the config: `bodyclose`,
+`errorlint`, `nilerr` (a checked error that returns nil; §4 requires a reason
+for a discard), `noctx`, and `nolintlint` with `require-explanation`,
+`require-specific`, and `allow-unused: false`, so a `//nolint` names one linter,
+says why, and fails when it suppresses nothing. The tree has zero `//nolint` directives.
 
 - Do not install standalone `staticcheck`; it is bundled in golangci-lint.
 - Do not require `gofumpt`; it is not part of the standard toolchain.

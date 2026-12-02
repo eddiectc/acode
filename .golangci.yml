@@ -3,4 +3,14 @@ linters:
   enable:
     - bodyclose
     - errorlint
+    - nilerr
     - noctx
+    - nolintlint
+  settings:
+    # A silenced finding must name one linter and say why, and an unused
+    # directive fails: the gate exists to keep a change from weakening a check
+    # to make its own build pass.
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
