@@ -62,10 +62,15 @@ without them still runs.
 `web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
 with `crawl4ai` is a startup error, and that list is what lets `web_render` name
 a dev server ([web-render.md §1](web-render.md#1-configuration)). Switching to
-Crawl4AI takes its provider, its URL, and an empty origin list. The service
-still starts and is still a dependency, so a Chromium container runs even when
-nothing calls it; stop it explicitly when its memory matters more than a
-one-variable switch.
+Crawl4AI takes its provider, its URL, and an origin list set to an empty value:
+deleting the variable takes the stack's default dev ports, which is the error
+the switch avoids. An empty environment value means unset, so a
+`web_allowed_origins` key already saved to the config file still applies and
+must be cleared with it ([configuration.md](configuration.md)). With no key
+there, the list is empty, which still starts and makes `web_render` deny every
+target. The Crawl4AI service still starts and is still a dependency, so a
+Chromium container runs even when nothing calls it; stop it explicitly when its
+memory matters more than a one-variable switch.
 
 | Variable | Set in | Effect |
 |---|---|---|

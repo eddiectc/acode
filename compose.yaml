@@ -44,7 +44,9 @@ services:
       # a startup error, because that provider cannot enforce a per-resource
       # list, and web_render needs the list to name a dev server. Select
       # crawl4ai in .env together with an empty origin list
-      # (docs/container.md section 1).
+      # (docs/container.md section 1). The `-` form, not `:-`, is required for
+      # that switch: `:-` substitutes the default on an empty value too, so the
+      # list could never be cleared from .env.
       ACODE_WEB_FETCH_PROVIDER: ${ACODE_WEB_FETCH_PROVIDER:-builtin}
       ACODE_WEB_FETCH_URL: ${ACODE_WEB_FETCH_URL:-}
       ACODE_WEB_FETCH_KEY: ${ACODE_WEB_FETCH_KEY:-}
@@ -54,7 +56,7 @@ services:
       # for the sidecar, or acode would drive the developer's own browser.
       ACODE_WEB_RENDER_URL: ws://127.0.0.1:${OBSCURA_PORT:-9223}
       ACODE_WEB_RENDER_KEY: ${OBSCURA_CDP_TOKEN:?set OBSCURA_CDP_TOKEN in .env (openssl rand -hex 32)}
-      ACODE_WEB_ALLOWED_ORIGINS: ${ACODE_WEB_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:8888,http://localhost:8888}
+      ACODE_WEB_ALLOWED_ORIGINS: ${ACODE_WEB_ALLOWED_ORIGINS-http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:8888,http://localhost:8888}
       TERM: ${TERM:-xterm-256color}
     volumes:
       # Same path on both sides; `Z` relabels for SELinux, and is ignored off it.
