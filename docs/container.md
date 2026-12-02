@@ -53,11 +53,11 @@ loopback and binds `127.0.0.1` itself
 variable drives both, the stack ships no default, and under 32 bytes the sidecar
 refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
 
-The stack image adds the Go toolchain, gh, and `golangci-lint` and `govulncheck`
-at the versions [ci.yml](../.github/workflows/ci.yml) pins, so `go build`,
-`go test`, `make dod`, and a push work on the workspace; it is built on first
-run. It also mounts the credentials of §5, always and read-only, and a machine
-without them still runs.
+The stack image adds the Go toolchain, gh, and `goimports`, `golangci-lint`, and
+`govulncheck` at the versions [ci.yml](../.github/workflows/ci.yml) pins, so
+`go build`, `go test`, `make dod`, and a push work on the workspace; it is built
+on first run. It also mounts the credentials of §5, always and read-only, and a
+machine without them still runs.
 
 `web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
 with `crawl4ai` is a startup error, and that list is what lets `web_render` name
@@ -362,11 +362,11 @@ build -trimpath -ldflags "-X main.version=vX.Y.Z" -o dist/linux/<arch>/acode
 ### Adding a toolchain
 
 The stack image, [`compose/Dockerfile`](../compose/Dockerfile), is a `golang`
-base with the released binary copied in, gh, `golangci-lint`, and `govulncheck`
-added, so the agent can build, test, `make dod`, and push the workspace. Both
-check tools are pinned by build argument to the versions `ci.yml` installs. The
-published image stays toolchain-free: it is what runs elsewhere, and one
-language's compiler is dead weight there.
+base with the released binary copied in, gh, `goimports`, `golangci-lint`, and
+`govulncheck` added, so the agent can build, test, `make dod`, and push the
+workspace. The check tools are pinned by build argument to the versions
+`ci.yml` installs. The published image stays toolchain-free: it is what runs
+elsewhere, and one language's compiler is dead weight there.
 
 Another language copies that file and changes the base — `rust:1.100-trixie`,
 `node:24-trixie`, anything with `/bin/sh` — and selects it per machine in
@@ -416,8 +416,8 @@ Checked: the base image tags resolve; UID and GID 1000 are free in
 `debian:trixie-slim`; `CGO_ENABLED=0` yields a static binary; the Dockerfile is
 clean under `hadolint` 2.12.0 and both workflows parse under `actionlint`;
 `make dist` plus the §7 packaging loop produced a matching `SHA256SUMS`. The
-`golangci-lint` and `govulncheck` pins install and run under the stack image's Go
-1.27.4, and `make dod` passes with them.
+`goimports`, `golangci-lint`, and `govulncheck` pins install and run under the
+stack image's Go 1.27.4, and `make dod` passes with them.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and

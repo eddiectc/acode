@@ -28,7 +28,8 @@ ARG GH_VERSION=2.105.0
 
 # The check tools of docs/coding-standard.md section 8, at the versions
 # .github/workflows/ci.yml installs, so `make dod` here and CI run the same
-# linter and vulnerability scan. Bump both together.
+# formatter, linter, and vulnerability scan. Bump them together.
+ARG GOIMPORTS_VERSION=v0.52.0
 ARG GOLANGCI_LINT_VERSION=v2.15.0
 ARG GOVULNCHECK_VERSION=v1.9.0
 
@@ -85,11 +86,18 @@ RUN set -eux; \
 # Run as root because /usr/local/bin is root-owned. GOTOOLCHAIN=local keeps the
 # install on the base image's Go instead of fetching another toolchain. This RUN
 # still uses the base image's GOPATH (/go), so the caches dropped afterwards are
-# root's; the ENV below moves the agent's GOPATH to /home/acode/go.
+# root's; the ENV below moves the agent's GOPATH to /home/acode/go. goimports
+# prints no version, so its smoke test is a file whose unused import it must
+# report.
 RUN set -eux; \
     export GOTOOLCHAIN=local GOBIN=/usr/local/bin; \
+    go install "golang.org/x/tools/cmd/goimports@${GOIMPORTS_VERSION}"; \
     go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"; \
     go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"; \
+    smoke="$(mktemp -d)"; \
+    printf 'package p\n\nimport "fmt"\n' > "${smoke}/p.go"; \
+    test "$(goimports -l "${smoke}")" = "${smoke}/p.go"; \
+    rm -rf "${smoke}"; \
     golangci-lint version; \
     govulncheck -version; \
     go clean -cache -modcache
