@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,21 @@ func documentedHostNumbers() []documentedNumber {
 			source: "tools.WebTimeoutDefault, tools.WebTimeoutMax",
 		},
 		{
+			row:    "SearXNG base URL",
+			want:   sizeLabel(tools.MaxSearchURLBytes),
+			source: "tools.MaxSearchURLBytes",
+		},
+		{
+			row:    "Web provider endpoint",
+			want:   sizeLabel(tools.MaxWebURLBytes),
+			source: "tools.MaxWebURLBytes",
+		},
+		{
+			row:    "Web provider key",
+			want:   sizeLabel(tools.MaxWebKeyBytes),
+			source: "tools.MaxWebKeyBytes",
+		},
+		{
 			row:    "Workspace instructions",
 			want:   fmt.Sprintf("%d KiB", maxWorkspaceInstructionsBytes/(1<<10)),
 			source: "maxWorkspaceInstructionsBytes",
@@ -140,9 +156,6 @@ func hostUnboundRows() map[string]string {
 		"`-max-output-tokens`":  "the flag default is the Go zero value, which the page states as unset; no named constant",
 		"Session selection":     "UUIDv7 is the ID format the SDK generates, not a cap",
 		"Steering message":      "bound by TestDocumentedTUINumbers in internal/tui against maxSubmissionBytes",
-		"SearXNG base URL":      "the SDK URL cap is unexported (tools.ParseSearXNGURL); awaiting an aharness constant",
-		"Web provider endpoint": "the SDK URL cap is unexported (tools.ParseWebFetchURL); awaiting an aharness constant",
-		"Web provider key":      "the SDK key cap is unexported (tools.ValidateWebFetchKey); awaiting an aharness constant",
 		"Web render endpoint":   "bound by TestDocumentedRenderNumbers in internal/render against maxURLBytes",
 		"Web render key":        "bound by TestDocumentedRenderNumbers in internal/render against maxKeyBytes",
 		"Web render timeout":    "bound by TestDocumentedRenderNumbers in internal/render against DefaultTimeout and MaxTimeout",
@@ -277,4 +290,18 @@ func hasDigit(s string) bool {
 		}
 	}
 	return false
+}
+
+// sizeLabel formats a byte count the way limits.md writes it: whole MiB, whole
+// KiB, or bytes. A value that is not a whole KiB fails its row rather than
+// rounding, so the page and this helper are fixed together.
+func sizeLabel(bytes int) string {
+	switch {
+	case bytes%(1<<20) == 0:
+		return strconv.Itoa(bytes>>20) + " MiB"
+	case bytes%(1<<10) == 0:
+		return strconv.Itoa(bytes>>10) + " KiB"
+	default:
+		return strconv.Itoa(bytes) + " bytes"
+	}
 }
