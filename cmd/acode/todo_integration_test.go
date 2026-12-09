@@ -50,6 +50,24 @@ func chatTodoReadResponse() map[string]any {
 	}
 }
 
+func chatTodoCompleteResponse() map[string]any {
+	return map[string]any{
+		"id": "chatcmpl-todo-complete", "object": "chat.completion",
+		"choices": []any{map[string]any{
+			"index": 0,
+			"message": map[string]any{
+				"role": "assistant",
+				"tool_calls": []any{map[string]any{
+					"id": "call_todo_complete", "type": "function",
+					"function": map[string]any{"name": "todo", "arguments": `{"intent":"mark the plan done","items":[{"content":"write tests","status":"completed"},{"content":"run tests","status":"completed"}]}`},
+				}},
+			},
+			"finish_reason": "tool_calls",
+		}},
+		"usage": map[string]any{"prompt_tokens": 11, "completion_tokens": 7},
+	}
+}
+
 func TestBinaryTodoRestoresOnResume(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
@@ -64,9 +82,15 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 		writeJSON(w, 200, chatFinalResponse("planned"))
 	})
 	run := runHarnessInProcess(t, workspace, stateDir, first.url, nil,
-		"-task", "plan the work", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
-	if run.exit != 0 || run.id == "" {
-		t.Fatalf("exit = %d id = %q\nstderr:\n%s", run.exit, run.id, run.stderr)
+		"-task", "plan the work", "-model", "deepseek-v4.1-flash", "-max-turns", "8")
+	// The seed replies text-only with the checklist open, so the run
+	// spends its three-hint streak and ends stuck (exit 4) with the list
+	// recorded open for the resume to restore.
+	if run.exit != 4 || run.id == "" {
+		t.Fatalf("exit = %d id = %q, want 4 (stuck)\nstderr:\n%s", run.exit, run.id, run.stderr)
+	}
+	if !strings.Contains(run.log, `"kind":"unfinished_todo"`) {
+		t.Fatalf("seed log missing the unfinished_todo limit:\n%s", run.log)
 	}
 
 	resumed := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
@@ -83,13 +107,15 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 			}
 			writeJSON(w, 200, chatFinalResponse("resumed"))
 		case 3:
-			// The restored list is still open, so the SDK nudges once instead
-			// of accepting the stop.
+			// The restored list is still open, so the SDK nudges instead
+			// of accepting the stop; answer the hint by completing it.
 			for _, want := range []string{"todo checklist still has 2 open items", "including the in_progress item", "write tests"} {
 				if !bytes.Contains(body, []byte(want)) {
 					t.Errorf("todo hint missing %q:\n%s", want, body)
 				}
 			}
+			writeJSON(w, 200, chatTodoCompleteResponse())
+		case 4:
 			writeJSON(w, 200, chatFinalResponse("resumed"))
 		default:
 			t.Errorf("unexpected provider call %d", call)
@@ -97,7 +123,7 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 		}
 	})
 	out := runHarness(t, bin, workspace, stateDir, resumed.url,
-		"-resume", run.id, "-task", "continue", "-model", "deepseek-v4.1-flash", "-max-turns", "8")
+		"-resume", run.id, "-task", "continue", "-model", "deepseek-v4.1-flash", "-max-turns", "12")
 	if out.exit != 0 {
 		t.Fatalf("resume exit = %d\nstderr:\n%s", out.exit, out.stderr)
 	}
@@ -107,10 +133,11 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 	if !strings.Contains(out.log, `\n[~] write tests\n[ ] run tests\n`) {
 		t.Errorf("session log does not record the restored checklist:\n%s", out.log)
 	}
-	// One hint per run: the seed run's stop and the resumed run's stop both
-	// left the checklist open. Without the nudge this is zero.
-	if got := strings.Count(out.log, `"source":"todo-hint"`); got != 2 {
-		t.Errorf("todo-hint events = %d, want 2:\n%s", got, out.log)
+	// Four hints in all: the seed run spent its three-hint streak before
+	// ending stuck, and the resumed run hints once before its completion
+	// call. Without the nudge this is zero.
+	if got := strings.Count(out.log, `"source":"todo-hint"`); got != 4 {
+		t.Errorf("todo-hint events = %d, want 4:\n%s", got, out.log)
 	}
 }
 
@@ -130,11 +157,13 @@ func TestBinaryTodo(t *testing.T) {
 			}
 			writeJSON(w, 200, chatFinalResponse("todo done"))
 		case 3:
-			// The checklist is still open, so the SDK nudges once before it
-			// accepts the stop.
+			// The checklist is still open, so the SDK nudges instead of
+			// accepting the stop; answer by completing the checklist.
 			if !bytes.Contains(body, []byte("todo checklist still has 2 open items")) {
 				t.Errorf("todo hint missing from the third request:\n%s", body)
 			}
+			writeJSON(w, 200, chatTodoCompleteResponse())
+		case 4:
 			writeJSON(w, 200, chatFinalResponse("todo done"))
 		default:
 			t.Errorf("unexpected provider call %d", call)
@@ -160,8 +189,8 @@ func TestBinaryTodo(t *testing.T) {
 			t.Errorf("session log missing %q:\n%s", want, run.log)
 		}
 	}
-	if got := strings.Count(run.log, `"type":"tool_result"`); got != 1 {
-		t.Errorf("tool_result events = %d, want 1", got)
+	if got := strings.Count(run.log, `"type":"tool_result"`); got != 2 {
+		t.Errorf("tool_result events = %d, want 2", got)
 	}
 	if got := strings.Count(run.log, `"source":"todo-hint"`); got != 1 {
 		t.Errorf("todo-hint events = %d, want 1", got)
@@ -175,8 +204,10 @@ func TestBinaryTodo(t *testing.T) {
 	}
 }
 
-// A tool-call-free stop with an unfinished checklist continues once with a
-// recorded todo hint, then accepts the next stop.
+// A tool-call-free stop with an unfinished checklist continues with a
+// recorded todo hint. Repeated tool-free stops escalate the hint, and the
+// stop after the third records an unfinished_todo limit and ends stuck
+// instead of completed.
 func TestBinaryTodoHintContinuesTheRun(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
@@ -191,31 +222,51 @@ func TestBinaryTodoHintContinuesTheRun(t *testing.T) {
 			for _, want := range []string{
 				"todo checklist still has 2 open items",
 				"including the in_progress item", "write tests",
-				"Continue the task with tool calls",
+				"Continue with tool calls, mark completed items through `todo` before finishing text-only, or state that the task is blocked.",
 			} {
 				if !bytes.Contains(body, []byte(want)) {
 					t.Errorf("todo hint missing %q:\n%s", want, body)
 				}
 			}
-			writeJSON(w, 200, chatFinalResponse("finished"))
+			writeJSON(w, 200, chatFinalResponse("again"))
+		case 4, 5:
+			for _, want := range []string{
+				"Your last reply again made no tool call",
+				"todo checklist still has 2 open items",
+				"Repeated tool-call-free replies while items remain open end the run as stuck, not completed.",
+			} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("escalated todo hint missing %q:\n%s", want, body)
+				}
+			}
+			writeJSON(w, 200, chatFinalResponse("last try"))
 		default:
 			t.Errorf("unexpected provider call %d", call)
 			http.Error(w, "unexpected call", http.StatusInternalServerError)
 		}
 	})
 	run := runHarness(t, bin, workspace, filepath.Join(t.TempDir(), "state"), provider.url,
-		"-task", "plan the work", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
-	if run.exit != 0 {
-		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+		"-task", "plan the work", "-model", "deepseek-v4.1-flash", "-max-turns", "8")
+	if run.exit != 4 {
+		t.Fatalf("exit = %d, want 4 (stuck)\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
 	}
-	if !strings.Contains(run.stdout, "finished") {
-		t.Errorf("stdout = %q, want the text after the hint", run.stdout)
+	if !strings.Contains(run.stdout, "last try") {
+		t.Errorf("stdout = %q, want the text of the stop that ended stuck", run.stdout)
 	}
-	if got := strings.Count(run.log, `"source":"todo-hint"`); got != 1 {
-		t.Errorf("todo-hint events = %d, want 1:\n%s", got, run.log)
+	if got := strings.Count(run.log, `"source":"todo-hint"`); got != 3 {
+		t.Errorf("todo-hint events = %d, want 3:\n%s", got, run.log)
 	}
-	if !strings.Contains(run.log, `"reason":"model completed the task"`) {
-		t.Errorf("run did not end completed:\n%s", run.log)
+	if !strings.Contains(run.log, `"kind":"unfinished_todo"`) {
+		t.Errorf("session log missing the unfinished_todo limit:\n%s", run.log)
+	}
+	if !strings.Contains(run.log, `"status":"stuck"`) {
+		t.Errorf("run did not end stuck:\n%s", run.log)
+	}
+	if !strings.Contains(run.log, `"reason":"model stopped without tool calls with checklist unfinished"`) {
+		t.Errorf("run did not end for the unfinished checklist:\n%s", run.log)
+	}
+	if strings.Contains(run.log, `"reason":"model completed the task"`) {
+		t.Errorf("run ended completed with the checklist open:\n%s", run.log)
 	}
 }
 
@@ -252,6 +303,17 @@ func TestBinaryUIJSONTodoWidget(t *testing.T) {
 				}
 			}
 			sseFinal(t, w, "planned again")
+		case 4, 5:
+			for _, want := range []string{"Your last reply again made no tool call", "Repeated tool-call-free replies while items remain open end the run as stuck, not completed."} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("escalated todo hint missing %q:\n%s", want, body)
+				}
+			}
+			if call == 4 {
+				sseFinal(t, w, "still planned")
+			} else {
+				sseFinal(t, w, "giving up")
+			}
 		default:
 			t.Errorf("unexpected provider call %d", call)
 			http.Error(w, "unexpected call", http.StatusInternalServerError)
@@ -285,8 +347,8 @@ func TestBinaryUIJSONTodoWidget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(string(log), `"source":"todo-hint"`); got != 1 {
-		t.Errorf("todo-hint events = %d, want 1:\n%s", got, log)
+	if got := strings.Count(string(log), `"source":"todo-hint"`); got != 3 {
+		t.Errorf("todo-hint events = %d, want 3:\n%s", got, log)
 	}
 
 	resumedScript := strings.Join([]string{
