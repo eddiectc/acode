@@ -32,7 +32,7 @@ cp .env.example .env         # once, in the stack checkout; set OPENCODE_API_KEY
                              # and OBSCURA_CDP_TOKEN (`openssl rand -hex 32`)
 cd ~/src/project
 ~/acode/scripts/acode-docker                 # Docker; edit ~/src/project
-~/acode/scripts/acode-podman                 # Podman; arguments identical
+~/acode/scripts/acode-podman -model deepseek-v4.1-flash  # Podman; first run needs a model
 ~/acode/scripts/acode-docker -model <id> -task "..."   # flags go to acode
 ```
 
@@ -94,20 +94,19 @@ scripts print that name to stderr and pass acode's exit code through.
 
 ### Workspace, state, and settings
 
-The workspace is `$PWD`, mounted at the same absolute path inside the container,
-because a session records its workspace and `-resume` reuses that path. State is
-the `acode-state` volume, not a host bind: `config.json`, `sessions/`, and
-`agents/` live under `<volume>/_data/` on the host.
+The workspace is `$PWD`, mounted at the same absolute path inside the container, because a session
+records its workspace and `-resume` reuses that path. State is the `acode-state` volume, not a host bind:
+`config.json`, `sessions/`, and `agents/` live under `<volume>/_data/` on the host (`podman volume
+inspect -f '{{.Mountpoint}}' acode-stack_acode-state` prints the prefix).
 
-```sh
-podman volume inspect -f '{{.Mountpoint}}' acode-stack_acode-state
-```
-
-To change a setting, edit `.env` and re-run the launcher: the compose environment
-(`ACODE_MODEL`, the URLs, the token) wins over the config file, so editing
-`model` there has no effect while the stack runs. `/settings` in the TUI edits
-the config-file keys and shows which layer won (`env`, `flag`, `file`, or
-`current`); the file itself is `_data/config.json`, owned by the image user.
+To change a setting, edit `.env` and re-run the launcher: the compose environment (the URLs, the token)
+wins over the config file for those keys. `model` is left to the file instead: the stack passes
+`ACODE_MODEL` through with no default, so an unset or empty value in `.env` lets the config file's
+`model` — what `/settings` writes — apply at the next startup, while a non-empty `ACODE_MODEL` pins
+it above the file. Delete that line from an existing `.env` (copied from an older template) to let
+`/settings` take effect. `-model` does not persist: pass it on the first run, then save the choice
+in `/settings` so later runs need neither. `/settings` shows which layer won (`env`, `flag`, `file`,
+or `current`); the file is `_data/config.json`, owned by the image user.
 
 ### Podman
 

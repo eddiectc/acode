@@ -444,8 +444,8 @@ func TestConfigModelRequired(t *testing.T) {
 		"-state-dir", t.TempDir(),
 	}
 	err := cfgTestParseErr(t, args, nil)
-	if !strings.Contains(err.Error(), "model is required") {
-		t.Errorf("error = %q, want model requirement", err)
+	if !strings.Contains(err.Error(), "model is required") || !strings.Contains(err.Error(), "config file") {
+		t.Errorf("error = %q, want model requirement naming the config file", err)
 	}
 }
 
