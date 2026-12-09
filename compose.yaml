@@ -7,8 +7,9 @@ name: acode-stack
 
 services:
   acode:
-    # The stack image: a Go toolchain, the released binary, gh, and the pinned
-    # check tools, so `go build`, `go test`, `make dod`, and a push work on the
+    # The stack image: Go and Rust toolchains, the Godot engine, the released
+    # binary, gh, and the pinned Go check tools, so `go build`, `go test`, `make
+    # dod`, `cargo build`, `godot --headless --import`, and a push work on the
     # workspace (docs/container.md section 6). Another language copies
     # compose/Dockerfile and points `dockerfile:` at it.
     build:
