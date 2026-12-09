@@ -8,15 +8,31 @@
 
 services:
   acode:
-    # The stack builds compose/Dockerfile: a Go toolchain, the released binary,
-    # gh, and the pinned check tools. A workspace in another language copies
-    # that file, changes the base, and points this at the copy. The tracked
-    # image: has to be replaced too, or the build lands on the stack's own tag.
+    # The stack builds compose/Dockerfile: Go and Rust toolchains, the Godot
+    # engine, the released binary, gh, and the pinned Go check tools. A
+    # workspace in another language copies that file, swaps the toolchain stages
+    # for its own, and points this at the copy. The tracked image: has to be
+    # replaced too, or the build lands on the stack's own tag.
     #
+    # Two overrides, one of them and not both: a second build: in the same
+    # mapping is a YAML error. Either way the image is only rebuilt when
+    # ACODE_BUILD=1, or when the image: tag changes.
+    #
+    # 1. Another language: copy compose/Dockerfile, swap the toolchain stages,
+    #    and build the copy.
     # build:
     #   context: ${ACODE_STACK_DIR:-.}
     #   dockerfile: Dockerfile.toolchain
     # image: localhost/acode-stack:toolchain
+    #
+    # 2. The tracked image with a build argument added. Mappings merge key by
+    #    key, so the tracked ACODE_IMAGE and IDs survive. GODOT_VERSION has to
+    #    match the project's minor version, and the export templates are what
+    #    `--export-release` needs, at about 2 GB installed.
+    # build:
+    #   args:
+    #     GODOT_VERSION: 4.3-stable
+    #     GODOT_EXPORT_TEMPLATES: "1"
     #
     # An explicit empty list, not a bare `volumes:`, which YAML reads as null:
     # podman-compose's container_to_args iterates `cnt.get("volumes", [])`, and

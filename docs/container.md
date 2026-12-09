@@ -53,10 +53,11 @@ loopback and binds `127.0.0.1` itself
 variable drives both, the stack ships no default, and under 32 bytes the sidecar
 refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
 
-The stack image adds the Go toolchain, gh, and `goimports`, `golangci-lint`, and
-`govulncheck` at the versions [ci.yml](../.github/workflows/ci.yml) pins, so
-`go build`, `go test`, `make dod`, and a push work on the workspace; it is built
-on first run. It also mounts the credentials of §5, always and read-only, and a
+The stack image adds the Go and Rust toolchains, the Godot engine, and gh, plus
+`goimports`, `golangci-lint`, and `govulncheck` at the versions
+[ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`,
+`make dod`, `cargo build`, and a push work on the workspace; it is built on
+first run. It also mounts the credentials of §5, always and read-only, and a
 machine without them still runs.
 
 `web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
@@ -362,14 +363,13 @@ build -trimpath -ldflags "-X main.version=vX.Y.Z" -o dist/linux/<arch>/acode
 ### Adding a toolchain
 
 The stack image, [`compose/Dockerfile`](../compose/Dockerfile), is a `golang`
-base with the released binary copied in, gh, `goimports`, `golangci-lint`, and
-`govulncheck` added, so the agent can build, test, `make dod`, and push the
-workspace. The check tools are pinned by build argument to the versions
-`ci.yml` installs. The published image stays toolchain-free: it is what runs
-elsewhere, and one language's compiler is dead weight there.
+base with the released binary, gh, the Go check tools, and the Go, Rust, and
+Godot toolchains; that file states the pins and components, and a
+[`compose.local.yaml`](../compose.local.yaml.example) override sets the Godot
+version and its 2 GB export packs. §3 has no volume for the Rust registry cache.
 
-Another language copies that file and changes the base — `rust:1.100-trixie`,
-`node:24-trixie`, anything with `/bin/sh` — and selects it per machine in
+A third language copies that file, swaps the toolchain stages for its own, and
+selects the copy per machine in
 [`compose.local.yaml`](../compose.local.yaml.example), out of git:
 
 ```yaml
@@ -417,7 +417,8 @@ Checked: the base image tags resolve; UID and GID 1000 are free in
 clean under `hadolint` 2.12.0 and both workflows parse under `actionlint`;
 `make dist` plus the §7 packaging loop produced a matching `SHA256SUMS`. The
 `goimports`, `golangci-lint`, and `govulncheck` pins install and run under the
-stack image's Go 1.27.4, and `make dod` passes with them.
+stack image's Go 1.27.4, and `make dod` passes with them. The Godot assets,
+sums, and a headless import and export were checked outside the image.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and
@@ -435,19 +436,17 @@ moves its publish, listener, healthcheck, and acode's URL together. The gateway
 claims were read from the LiteLLM source; the gateway was not started.
 
 Not verified: a `docker build` and `docker run` (the run above was rootless
-Podman); a TUI session against a real terminal; a real-provider run through the
-gateway; one end-to-end `release.yml` run on GitHub. The current
-`compose/Dockerfile` has not been built — its `FROM`, its `USER` switch, the gh
-`.deb` fetch and checksum, the `go install` of the check tools, and a multi-arch
-build are open, and `hadolint` 2.12.0 reports one DL3003 warning on the gh step's
-`cd`. The launchers create the credential paths and read the `image:` and whether
-a `build:` exists from the merged config, which was checked against recorded
-`compose config` output rather than a live engine. The `setns()`/`CAP_SYS_ADMIN`
-explanation is reasoned, not observed, and so is whether host networking clears
-the `conmon bytes ""` create failure. From inside the stack, acode reaching the
-four loopback ports, the healthcheck probes, SearXNG's env override of the
-read-only `settings.yml`, the Crawl4AI and obscura tokens, the native
-pass-through path, and the GitHub-side workflow behaviour are unverified.
-`obscura` ran from the release binary, not the image: its pinned tag, default
-`CMD`, distroless healthcheck, and compose `network_mode: host` have not been
-exercised.
+Podman); a TUI session on a real terminal; a real-provider run through the
+gateway; one end-to-end `release.yml` run. The current `compose/Dockerfile` has
+not been built: its `FROM`, `USER` switch, the gh fetch, the `go install`, the
+Rust and Godot steps, and a multi-arch build are open, and `hadolint` 2.12.0
+reports two DL3003 warnings. The launchers create the credential paths and read
+`image:` and `build:` from the merged config, checked against recorded
+`compose config` output, not a live engine; the `setns()`/`CAP_SYS_ADMIN`
+explanation is reasoned, and so is whether host networking clears the
+`conmon bytes ""` create failure. From inside the stack, acode reaching the four
+loopback ports, the healthcheck probes, the SearXNG override of `settings.yml`,
+the Crawl4AI and obscura tokens, the pass-through path, and the GitHub-side
+workflow behaviour are unverified, and `obscura` ran from the release binary, so
+its pinned tag, `CMD`, distroless healthcheck, and compose `network_mode: host`
+are unexercised.
