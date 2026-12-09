@@ -174,6 +174,26 @@ func TestConfigImplicitFileUnderStateDir(t *testing.T) {
 	}
 }
 
+func TestConfigEmptyEnvModelFallsThroughToFile(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	workspace := t.TempDir()
+	path := filepath.Join(stateDir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"model":"file-model","workspace":"`+workspace+`"}`), 0o600); err != nil {
+		t.Fatalf("write config file: %v", err)
+	}
+	// The compose stack passes ACODE_MODEL through empty when .env does not
+	// pin it; an empty environment value means unset, so the file wins.
+	cfg := cfgTestParseOK(t, []string{"-task", "empty env", "-state-dir", stateDir},
+		map[string]string{"ACODE_MODEL": ""})
+	if cfg.Model != "file-model" {
+		t.Fatalf("Model = %q, want the config file value", cfg.Model)
+	}
+	if got := cfg.SettingSources["model"]; got != "config file" {
+		t.Fatalf("SettingSources[model] = %q, want %q", got, "config file")
+	}
+}
+
 func TestConfigEnvSelectsFile(t *testing.T) {
 	t.Parallel()
 	path := writeConfigFile(t, `{"model":"env-file-model","workspace":"`+t.TempDir()+`"}`)

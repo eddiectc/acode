@@ -969,7 +969,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 
 	if cfg.ResumeID == "" && cfg.ForkID == "" {
 		if !cfg.modelSet || cfg.Model == "" {
-			return config{}, errors.New("model is required; set -model or ACODE_MODEL")
+			return config{}, errors.New("model is required; set -model, ACODE_MODEL, or \"model\" in the config file")
 		}
 		if cfg.Workspace == "" {
 			dir, err := resolveWorkspace(workspace)

@@ -36,8 +36,10 @@ services:
       - crawl4ai
       - obscura
     environment:
-      # A models.dev catalog ID that the upstream also accepts by name.
-      ACODE_MODEL: ${ACODE_MODEL:-deepseek-v4.1-flash}
+      # No stack default: unset or empty passes through empty, which acode
+      # treats as unset, so the config file's model (/settings) or `-model`
+      # wins. Set ACODE_MODEL in .env only to pin a model above the file.
+      ACODE_MODEL: ${ACODE_MODEL-}
       ACODE_PROVIDER_BASE_URL: http://127.0.0.1:${LITELLM_PORT:-4000}/go-native/v1
       ACODE_PROVIDER_TOKEN: ${LITELLM_MASTER_KEY:-sk-acode-local}
       ACODE_SEARXNG_URL: http://127.0.0.1:${SEARXNG_PORT:-8889}
