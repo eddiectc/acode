@@ -713,6 +713,21 @@ func TestSteeringAckAndRequeue(t *testing.T) {
 	close(run.done)
 }
 
+// The SDK continues a run whose tool-call-free stop leaves the checklist
+// unfinished; the hint it records is a warning notice, not a user turn.
+func TestTodoHintRendersAsNotice(t *testing.T) {
+	app := newTestApp(t, newManualHost())
+	startTestRun(t, app, "task")
+	deliver(app, agent.MessageRecorded{Turn: 1, Source: "todo-hint", Text: "the checklist still has 2 open items"})
+	last := app.items[len(app.items)-1]
+	if last.kind != itemNotice || last.noticeKind != agent.NoticeWarning || last.source != "todo-hint" {
+		t.Fatalf("todo hint item = kind %v notice %v source %q, want a warning notice", last.kind, last.noticeKind, last.source)
+	}
+	if text := transcriptText(app); !strings.Contains(text, "2 open items") {
+		t.Fatalf("transcript lacks the hint:\n%s", text)
+	}
+}
+
 func TestInterruptKeys(t *testing.T) {
 	host := newManualHost()
 	app := newTestApp(t, host)
