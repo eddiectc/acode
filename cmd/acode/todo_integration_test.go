@@ -82,10 +82,22 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 				}
 			}
 			writeJSON(w, 200, chatFinalResponse("resumed"))
+		case 3:
+			// The restored list is still open, so the SDK nudges once instead
+			// of accepting the stop.
+			for _, want := range []string{"todo checklist still has 2 open items", "including the in_progress item", "write tests"} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("todo hint missing %q:\n%s", want, body)
+				}
+			}
+			writeJSON(w, 200, chatFinalResponse("resumed"))
+		default:
+			t.Errorf("unexpected provider call %d", call)
+			http.Error(w, "unexpected call", http.StatusInternalServerError)
 		}
 	})
 	out := runHarness(t, bin, workspace, stateDir, resumed.url,
-		"-resume", run.id, "-task", "continue", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+		"-resume", run.id, "-task", "continue", "-model", "deepseek-v4.1-flash", "-max-turns", "8")
 	if out.exit != 0 {
 		t.Fatalf("resume exit = %d\nstderr:\n%s", out.exit, out.stderr)
 	}
@@ -95,6 +107,11 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 	if !strings.Contains(out.log, `\n[~] write tests\n[ ] run tests\n`) {
 		t.Errorf("session log does not record the restored checklist:\n%s", out.log)
 	}
+	// One hint per run: the seed run's stop and the resumed run's stop both
+	// left the checklist open. Without the nudge this is zero.
+	if got := strings.Count(out.log, `"source":"todo-hint"`); got != 2 {
+		t.Errorf("todo-hint events = %d, want 2:\n%s", got, out.log)
+	}
 }
 
 func TestBinaryTodo(t *testing.T) {
@@ -102,16 +119,27 @@ func TestBinaryTodo(t *testing.T) {
 	bin := buildHarness(t)
 	workspace := t.TempDir()
 	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if call == 1 {
+		switch call {
+		case 1:
 			writeJSON(w, 200, chatTodoToolCallResponse())
-			return
-		}
-		for _, want := range []string{"Todo list updated", "[~] write tests", "[ ] run tests"} {
-			if !bytes.Contains(body, []byte(want)) {
-				t.Errorf("second provider request missing %q:\n%s", want, body)
+		case 2:
+			for _, want := range []string{"Todo list updated", "[~] write tests", "[ ] run tests"} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("second provider request missing %q:\n%s", want, body)
+				}
 			}
+			writeJSON(w, 200, chatFinalResponse("todo done"))
+		case 3:
+			// The checklist is still open, so the SDK nudges once before it
+			// accepts the stop.
+			if !bytes.Contains(body, []byte("todo checklist still has 2 open items")) {
+				t.Errorf("todo hint missing from the third request:\n%s", body)
+			}
+			writeJSON(w, 200, chatFinalResponse("todo done"))
+		default:
+			t.Errorf("unexpected provider call %d", call)
+			http.Error(w, "unexpected call", http.StatusInternalServerError)
 		}
-		writeJSON(w, 200, chatFinalResponse("todo done"))
 	})
 
 	run := runHarness(t, bin, workspace, filepath.Join(t.TempDir(), "state"), provider.url,
@@ -135,12 +163,59 @@ func TestBinaryTodo(t *testing.T) {
 	if got := strings.Count(run.log, `"type":"tool_result"`); got != 1 {
 		t.Errorf("tool_result events = %d, want 1", got)
 	}
+	if got := strings.Count(run.log, `"source":"todo-hint"`); got != 1 {
+		t.Errorf("todo-hint events = %d, want 1", got)
+	}
 	entries, err := os.ReadDir(workspace)
 	if err != nil {
 		t.Fatalf("read workspace: %v", err)
 	}
 	if len(entries) != 0 {
 		t.Errorf("todo wrote to the workspace: %v", entries)
+	}
+}
+
+// A tool-call-free stop with an unfinished checklist continues once with a
+// recorded todo hint, then accepts the next stop.
+func TestBinaryTodoHintContinuesTheRun(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	workspace := t.TempDir()
+	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		switch call {
+		case 1:
+			writeJSON(w, 200, chatTodoToolCallResponse())
+		case 2:
+			writeJSON(w, 200, chatFinalResponse("paused"))
+		case 3:
+			for _, want := range []string{
+				"todo checklist still has 2 open items",
+				"including the in_progress item", "write tests",
+				"Continue the task with tool calls",
+			} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("todo hint missing %q:\n%s", want, body)
+				}
+			}
+			writeJSON(w, 200, chatFinalResponse("finished"))
+		default:
+			t.Errorf("unexpected provider call %d", call)
+			http.Error(w, "unexpected call", http.StatusInternalServerError)
+		}
+	})
+	run := runHarness(t, bin, workspace, filepath.Join(t.TempDir(), "state"), provider.url,
+		"-task", "plan the work", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+	if run.exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+	}
+	if !strings.Contains(run.stdout, "finished") {
+		t.Errorf("stdout = %q, want the text after the hint", run.stdout)
+	}
+	if got := strings.Count(run.log, `"source":"todo-hint"`); got != 1 {
+		t.Errorf("todo-hint events = %d, want 1:\n%s", got, run.log)
+	}
+	if !strings.Contains(run.log, `"reason":"model completed the task"`) {
+		t.Errorf("run did not end completed:\n%s", run.log)
 	}
 }
 
@@ -170,6 +245,13 @@ func TestBinaryUIJSONTodoWidget(t *testing.T) {
 			sseTodoToolCall(t, w)
 		case 2:
 			sseFinal(t, w, "planned")
+		case 3:
+			for _, want := range []string{"todo checklist still has 2 open items", "including the in_progress item", "write tests"} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("todo hint missing %q:\n%s", want, body)
+				}
+			}
+			sseFinal(t, w, "planned again")
 		default:
 			t.Errorf("unexpected provider call %d", call)
 			http.Error(w, "unexpected call", http.StatusInternalServerError)
@@ -199,6 +281,13 @@ func TestBinaryUIJSONTodoWidget(t *testing.T) {
 		t.Fatalf("session files = %v", files)
 	}
 	id := strings.TrimSuffix(filepath.Base(files[0]), ".jsonl")
+	log, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(log), `"source":"todo-hint"`); got != 1 {
+		t.Errorf("todo-hint events = %d, want 1:\n%s", got, log)
+	}
 
 	resumedScript := strings.Join([]string{
 		`{"v":1,"type":"frame"}`,

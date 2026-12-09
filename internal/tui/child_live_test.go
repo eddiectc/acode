@@ -240,6 +240,21 @@ func TestChildFocusPairsLiveToolStartAndCompletion(t *testing.T) {
 	}
 }
 
+// The SDK continues a run whose tool-call-free stop leaves the checklist
+// unfinished; the focused child shows the hint as the warning notice the
+// canonical projection records, not as a user turn.
+func TestChildFocusLiveTodoHintIsANotice(t *testing.T) {
+	app, host, obs := focusedChild(t, liveChildItems())
+	deliverChild(t, app, host, obs, agent.MessageRecorded{
+		Turn: 1, Source: "todo-hint", Text: "the checklist still has 2 open items",
+	})
+	items := app.childFocus.items
+	last := items[len(items)-1]
+	if last.Kind != agent.HistoryNotice || last.NoticeKind != agent.NoticeWarning || last.Source != "todo-hint" {
+		t.Fatalf("todo hint item = kind %v notice %v source %q, want a warning notice", last.Kind, last.NoticeKind, last.Source)
+	}
+}
+
 func TestChildFocusLiveSteerAckDropsTheQueuedLine(t *testing.T) {
 	app, host, obs := focusedChild(t, liveChildItems())
 	typeText(t, app, "focus on the parser")
