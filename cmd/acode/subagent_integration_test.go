@@ -174,11 +174,14 @@ func TestSubagentEndToEnd(t *testing.T) {
 	if childStart.Agent != "explore" || childStart.PromptVersion != agent.PromptVersion || childStart.ToolsetVersion != tools.Version {
 		t.Fatalf("child contract = %+v", childStart)
 	}
-	if strings.Join(childStart.Tools, ",") != "read_file,search" {
+	if strings.Join(childStart.Tools, ",") != "read_file,search,todo" {
 		t.Fatalf("child grant = %v", childStart.Tools)
 	}
 	if !strings.Contains(childStart.SystemPrompt, `You are the acode "explore" agent`) {
 		t.Fatalf("child prompt = %q, want the acode identity line", childStart.SystemPrompt)
+	}
+	if !strings.Contains(childStart.SystemPrompt, "`todo` tracks multi-step work") {
+		t.Fatalf("child prompt = %q, want the todo guidance for its grant", childStart.SystemPrompt)
 	}
 	final := 0
 	for _, ev := range childEvents {
@@ -200,7 +203,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 	if contains(gotChild, "delegate") {
 		t.Fatalf("child tools = %v, want no delegate", gotChild)
 	}
-	if strings.Join(gotChild, ",") != "read_file,search" {
+	if strings.Join(gotChild, ",") != "read_file,search,todo" {
 		t.Fatalf("child request tools = %v, want the explore grant", gotChild)
 	}
 
@@ -396,7 +399,7 @@ func TestSubagentReviewerRunsACommand(t *testing.T) {
 	if err := json.Unmarshal(childEvents[0].Data, &childStart); err != nil {
 		t.Fatalf("decode child session_start: %v", err)
 	}
-	wantGrant := []string{"read_file", "search", "run_command"}
+	wantGrant := []string{"read_file", "search", "run_command", "todo"}
 	if childStart.Agent != "reviewer" || !slices.Equal(childStart.Tools, wantGrant) {
 		t.Fatalf("child contract = %+v, want the reviewer grant %v", childStart, wantGrant)
 	}
@@ -680,7 +683,7 @@ func TestSubagentOverrideChangesChildModelAndCap(t *testing.T) {
 	if childStart.MaxTurns != 2 {
 		t.Fatalf("child max_turns = %d, want the override 2", childStart.MaxTurns)
 	}
-	if strings.Join(childStart.Tools, ",") != "read_file,search" {
+	if strings.Join(childStart.Tools, ",") != "read_file,search,todo" {
 		t.Fatalf("child grant = %v, want the definition grant unchanged", childStart.Tools)
 	}
 	mu.Lock()

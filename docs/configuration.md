@@ -137,10 +137,10 @@ The agent directory is derived, not configured. Operator definitions live in
 `<state-dir>/agents/*.md`, replacing a role shipped with acode by exact name:
 `explore`, `researcher`, `reviewer`, `implementer`, or `task`. A definition is a
 strict `key: value` header, a `---` line, and a Markdown prompt body, as in the
-shipped files. A definition's `description` is the catalog line the parent routes
-on, so it names the trigger rather than only the capability; the shipped five are
-pinned by `cmd/acode/agents_test.go`, including the SDK's 200-byte cap. A
-malformed file is skipped with one warning and never replaces the shipped role.
+shipped files. A definition's `description` names the trigger the parent routes on;
+the shipped five are pinned by `cmd/acode/agents_test.go`, including the SDK's 200-byte
+cap. The SDK adds `todo` to a fresh child's grant when the parent allows it, and a malformed
+file is skipped with one warning and never replaces the shipped role.
 There is no `-agents-dir` flag, environment
 variable, or config key. The state directory is already the harness-owned,
 operator-scoped location, and a workspace-level agent directory would be
