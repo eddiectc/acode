@@ -82,10 +82,22 @@ func TestBinaryTodoRestoresOnResume(t *testing.T) {
 				}
 			}
 			writeJSON(w, 200, chatFinalResponse("resumed"))
+		case 3:
+			// The restored list is still open, so the SDK nudges once instead
+			// of accepting the stop.
+			for _, want := range []string{"todo checklist still has 2 open items", "including the in_progress item", "write tests"} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("todo hint missing %q:\n%s", want, body)
+				}
+			}
+			writeJSON(w, 200, chatFinalResponse("resumed"))
+		default:
+			t.Errorf("unexpected provider call %d", call)
+			http.Error(w, "unexpected call", http.StatusInternalServerError)
 		}
 	})
 	out := runHarness(t, bin, workspace, stateDir, resumed.url,
-		"-resume", run.id, "-task", "continue", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+		"-resume", run.id, "-task", "continue", "-model", "deepseek-v4.1-flash", "-max-turns", "8")
 	if out.exit != 0 {
 		t.Fatalf("resume exit = %d\nstderr:\n%s", out.exit, out.stderr)
 	}
@@ -144,6 +156,50 @@ func TestBinaryTodo(t *testing.T) {
 	}
 }
 
+// A tool-call-free stop with an unfinished checklist continues once with a
+// recorded todo hint, then accepts the next stop.
+func TestBinaryTodoHintContinuesTheRun(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	workspace := t.TempDir()
+	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		switch call {
+		case 1:
+			writeJSON(w, 200, chatTodoToolCallResponse())
+		case 2:
+			writeJSON(w, 200, chatFinalResponse("paused"))
+		case 3:
+			for _, want := range []string{
+				"todo checklist still has 2 open items",
+				"including the in_progress item", "write tests",
+				"Continue the task with tool calls",
+			} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("todo hint missing %q:\n%s", want, body)
+				}
+			}
+			writeJSON(w, 200, chatFinalResponse("finished"))
+		default:
+			t.Errorf("unexpected provider call %d", call)
+			http.Error(w, "unexpected call", http.StatusInternalServerError)
+		}
+	})
+	run := runHarness(t, bin, workspace, filepath.Join(t.TempDir(), "state"), provider.url,
+		"-task", "plan the work", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+	if run.exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+	}
+	if !strings.Contains(run.stdout, "finished") {
+		t.Errorf("stdout = %q, want the text after the hint", run.stdout)
+	}
+	if got := strings.Count(run.log, `"source":"todo-hint"`); got != 1 {
+		t.Errorf("todo-hint events = %d, want 1:\n%s", got, run.log)
+	}
+	if !strings.Contains(run.log, `"reason":"model completed the task"`) {
+		t.Errorf("run did not end completed:\n%s", run.log)
+	}
+}
+
 // sseTodoToolCall streams one todo tool call with two checklist items.
 func sseTodoToolCall(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
@@ -170,6 +226,13 @@ func TestBinaryUIJSONTodoWidget(t *testing.T) {
 			sseTodoToolCall(t, w)
 		case 2:
 			sseFinal(t, w, "planned")
+		case 3:
+			for _, want := range []string{"todo checklist still has 2 open items", "including the in_progress item", "write tests"} {
+				if !bytes.Contains(body, []byte(want)) {
+					t.Errorf("todo hint missing %q:\n%s", want, body)
+				}
+			}
+			sseFinal(t, w, "planned again")
 		default:
 			t.Errorf("unexpected provider call %d", call)
 			http.Error(w, "unexpected call", http.StatusInternalServerError)
