@@ -49,8 +49,9 @@ Non-negotiables:
 - The published image carries no project toolchain: it is a run artifact, and a
   compiler in it would be dead weight for most workspaces. The stack image
   (`compose/Dockerfile`) is the build environment and does carry Go, Rust,
-  Godot, and gh. A workspace that needs another language copies that file and
-  selects its own in `compose.local.yaml`
+  Godot rendering headlessly on Wayland via cage/Mesa, and gh. A workspace
+  that needs another language copies that file and selects its own in
+  `compose.local.yaml`
   ([container.md §6](docs/container.md#6-building-the-image)). Never add a
   toolchain to the published `Dockerfile`, and never work around a missing
   compiler by adding one to an image that only runs.

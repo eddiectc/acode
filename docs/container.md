@@ -53,12 +53,15 @@ loopback and binds `127.0.0.1` itself
 variable drives both, the stack ships no default, and under 32 bytes the sidecar
 refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
 
-The stack image adds the Go and Rust toolchains, the Godot engine, and gh, plus
+The stack image adds the Go and Rust toolchains, the Godot engine rendering
+headlessly on Wayland (cage with Mesa software rendering, §6), and gh, plus
 `goimports`, `golangci-lint`, and `govulncheck` at the versions
 [ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`,
 `make dod`, `cargo build`, and a push work on the workspace; it is built on
-first run. It also mounts the credentials of §5, always and read-only, and a
-machine without them still runs.
+first run. Godot captures wrap `godot` in cage as the image's render smoke
+does (§6); the project owns its capture scene, the image only the rendering
+capability. It also mounts the credentials of §5, always and read-only, and
+a machine without them still runs.
 
 `web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
 with `crawl4ai` is a startup error, and that list is what lets `web_render` name
@@ -363,9 +366,15 @@ build -trimpath -ldflags "-X main.version=vX.Y.Z" -o dist/linux/<arch>/acode
 
 The stack image, [`compose/Dockerfile`](../compose/Dockerfile), is a `golang`
 base with the released binary, gh, the Go check tools, and the Go, Rust, and
-Godot toolchains; that file states the pins and components, and a
-[`compose.local.yaml`](../compose.local.yaml.example) override sets the Godot
-version and its 2 GB export packs. §3 has no volume for the Rust registry cache.
+Godot toolchains — Godot rendering through cage's headless Wayland backend
+with Mesa software rendering (llvmpipe for OpenGL, lavapipe for Vulkan). Its
+render smoke there is the capture recipe: `godot` wrapped in cage with
+`WLR_BACKENDS=headless` and an inline `0700` `XDG_RUNTIME_DIR` (the §5
+allowlist carries neither), reading the viewport texture because cage sizes
+the window to its 1280x720 output. That file states the pins and components,
+and a [`compose.local.yaml`](../compose.local.yaml.example) override sets the
+Godot version and its 2 GB export packs. §3 has no volume for the Rust
+registry cache.
 
 A third language copies that file, swaps the toolchain stages for its own, and
 selects the copy per machine in
@@ -417,7 +426,12 @@ clean under `hadolint` 2.12.0 and both workflows parse under `actionlint`;
 `make dist` plus the §7 packaging loop produced a matching `SHA256SUMS`. The
 `goimports`, `golangci-lint`, and `govulncheck` pins install and run under the
 stack image's Go 1.27.4, and `make dod` passes with them. The Godot assets,
-sums, and a headless import and export were checked outside the image.
+sums, headless import/export, cage/Mesa packages (trixie EGL loader is
+`libegl1` beside `libegl-mesa0`), and the shipped render-smoke RUN body were
+checked outside the image against packages extracted to a scratch root:
+Godot 4.7.2 through cage's Wayland backend saved a PNG with the drawn green
+centre pixel, quit 0, and a Forward+ variant passed on lavapipe. weston was
+rejected (191 packages against cage's ~50 over Mesa). Not a built image.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and
@@ -438,7 +452,7 @@ Not verified: a `docker build` and `docker run` (the run above was rootless
 Podman); a TUI session on a real terminal; a real-provider run through the
 gateway; one end-to-end `release.yml` run. The current `compose/Dockerfile` has
 not been built: its `FROM`, `USER` switch, the gh fetch, the `go install`, the
-Rust and Godot steps, and a multi-arch build are open, and `hadolint` 2.12.0
+Rust, Godot, and cage steps, and a multi-arch build are open, and `hadolint` 2.12.0
 reports two DL3003 warnings. The launchers create the credential paths and read
 `image:` and `build:` from the merged config, checked against recorded
 `compose config` output, not a live engine; the `setns()`/`CAP_SYS_ADMIN`
