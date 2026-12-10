@@ -2,10 +2,10 @@
 
 # acode for the local compose stack: Go and Rust toolchains, the Godot engine
 # rendering headlessly on Wayland (cage with Mesa software rendering), the
-# released binary, the GitHub CLI, and the Go check tools, so the agent can
-# build, test, lint, and push the workspace it edits. The published image
-# stays toolchain-free; this one is a build environment. See
-# docs/container.md section 6.
+# GDScript toolkit (gdtoolkit), the released binary, the GitHub CLI, and the
+# Go check tools, so the agent can build, test, lint, and push the workspace
+# it edits. The published image stays toolchain-free; this one is a build
+# environment. See docs/container.md section 6.
 ARG ACODE_IMAGE=ghcr.io/eddiectc/acode:latest
 
 # The tag lives in the ARG default above, which hadolint cannot see through.
@@ -53,6 +53,10 @@ ARG GH_VERSION=2.105.0
 ARG GODOT_VERSION=4.7.2-stable
 ARG GODOT_EXPORT_TEMPLATES=0
 
+# The GDScript toolkit (gdlint, gdformat, gdparse) for Godot 4 projects,
+# installed with pip below.
+ARG GDTOOLKIT_VERSION=4.5.0
+
 # The check tools of docs/coding-standard.md section 8, at the versions
 # .github/workflows/ci.yml installs, so `make dod` here and CI run the same
 # formatter, linter, and vulnerability scan. Bump them together.
@@ -89,10 +93,12 @@ COPY --from=release /usr/local/bin/acode /usr/local/bin/acode
 # this locally built image, unlike the published one every workspace pulls.
 # Individual Debian package versions are not pinned, for the
 # reason the published Dockerfile gives: the base image digest is the control.
+# python3-pip supplies pip3 for the gdtoolkit install below: the golang base
+# carries python3 itself but no pip module.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      libfontconfig1 unzip \
+      libfontconfig1 unzip python3-pip \
       cage libgl1-mesa-dri libegl1 libegl-mesa0 \
       libvulkan1 mesa-vulkan-drivers \
       libwayland-egl1 libwayland-cursor0 libxkbcommon0 \
@@ -200,6 +206,26 @@ RUN set -eux; \
     fi; \
     rm -rf "${dir}"; \
     godot --headless --version
+
+# gdtoolkit, the GDScript parser, linter, and formatter a Godot project's
+# checks run beside the engine itself. --break-system-packages (PEP 668) is
+# needed because trixie marks the system Python externally managed and pip
+# refuses it otherwise; in this image that Python is the image's own and
+# nothing else manages it, so the override stays inside the build.
+# --no-cache-dir keeps pip's cache out of the layer. The smoke file is valid,
+# formatted GDScript, so all three tools must accept it — gdformat --check
+# included — and gdlint must report the pinned version.
+RUN set -eux; \
+    pip3 install --no-cache-dir --break-system-packages \
+      "gdtoolkit==${GDTOOLKIT_VERSION}"; \
+    smoke="$(mktemp -d)"; \
+    printf 'extends Node\n\n\nfunc _ready() -> void:\n\tprint("hi")\n' \
+      > "${smoke}/smoke.gd"; \
+    gdlint "${smoke}/smoke.gd"; \
+    gdparse "${smoke}/smoke.gd" > /dev/null; \
+    gdformat --check "${smoke}/smoke.gd"; \
+    rm -rf "${smoke}"; \
+    test "$(gdlint --version)" = "gdlint ${GDTOOLKIT_VERSION}"
 
 # Run as root because /usr/local/bin is root-owned. GOTOOLCHAIN=local keeps the
 # install on the base image's Go instead of fetching another toolchain. This RUN
