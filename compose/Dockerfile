@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 
-# acode for the local compose stack: Go and Rust toolchains, the Godot engine,
-# the released binary, the GitHub CLI, and the Go check tools, so the agent can
-# build, test, lint, and push the workspace it edits. The published image stays
-# toolchain-free; this one is a build environment. See docs/container.md
-# section 6.
+# acode for the local compose stack: Go and Rust toolchains, the Godot engine
+# rendering headlessly on Wayland (cage with Mesa software rendering), the
+# released binary, the GitHub CLI, and the Go check tools, so the agent can
+# build, test, lint, and push the workspace it edits. The published image
+# stays toolchain-free; this one is a build environment. See
+# docs/container.md section 6.
 ARG ACODE_IMAGE=ghcr.io/eddiectc/acode:latest
 
 # The tag lives in the ARG default above, which hadolint cannot see through.
@@ -64,15 +65,37 @@ ARG GOVULNCHECK_VERSION=v1.9.0
 # dpkg.
 COPY --from=release /usr/local/bin/acode /usr/local/bin/acode
 
-# The two packages that base does not supply. unzip is build-time only: it opens
+# The packages that base does not supply. unzip is build-time only: it opens
 # the Godot release zip and template pack below. libfontconfig1 is run time: the
 # engine opens it with dlopen for system font lookup, and without it every
 # headless import prints "Unable to load fontconfig, system font support is
-# disabled". Individual Debian package versions are not pinned, for the reason
-# the published Dockerfile gives: the base image digest is the control.
+# disabled". cage and Mesa are Godot's display and software renderers: cage
+# is a one-client wlroots compositor run on its headless backend, so Godot
+# renders through its Wayland driver — the driver a Wayland desktop runs —
+# with no host display; libgl1-mesa-dri with libegl1 and libegl-mesa0 (the
+# EGL loader and its Mesa vendor) is the OpenGL llvmpipe stack,
+# libwayland-egl1 and libwayland-cursor0 are the client libraries the
+# engine dlopens for OpenGL-on-Wayland and cursors, and libvulkan1 with
+# mesa-vulkan-drivers is Vulkan lavapipe. So a Godot project can render real
+# frames for screenshot evidence instead of the dummy headless driver, which
+# produces no pixels. cage, not weston: trixie's weston pulls libweston's
+# RDP, PipeWire, and GStreamer backends (191 additional packages) for a
+# general desktop this image never runs, where cage adds about 50 packages
+# over the Mesa set. cage pulls xwayland via wlroots, started lazily only
+# for X11 clients and never by a Wayland capture. This
+# stays in the stack image, like the Godot binary it serves: the published
+# image carries no toolchain. The rendering packages are about 300 MiB
+# installed, mostly LLVM behind llvmpipe and lavapipe: a one-off cost of
+# this locally built image, unlike the published one every workspace pulls.
+# Individual Debian package versions are not pinned, for the
+# reason the published Dockerfile gives: the base image digest is the control.
 # hadolint ignore=DL3008
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libfontconfig1 unzip \
+ && apt-get install -y --no-install-recommends \
+      libfontconfig1 unzip \
+      cage libgl1-mesa-dri libegl1 libegl-mesa0 \
+      libvulkan1 mesa-vulkan-drivers \
+      libwayland-egl1 libwayland-cursor0 libxkbcommon0 \
  && rm -rf /var/lib/apt/lists/*
 
 # The user, its HOME, the state directory, the cache directories of
@@ -131,8 +154,9 @@ RUN set -eux; \
     git config --system --add credential.https://github.com.helper '!gh auth git-credential'
 
 # Godot, from the release zip rather than a distribution package, because trixie
-# ships no Godot at all. Only the headless editor can run here — there is no
-# display — so `--headless` is what every command needs. The hash is compared
+# ships no Godot at all. Imports and editor checks run `--headless`; rendering
+# a project's frames runs non-headless under cage's headless Wayland backend
+# (the render smoke below). The hash is compared
 # against the release's own SHA512-SUMS.txt rather than typed in, the way the gh
 # step uses its list, because it differs per architecture; the same list covers
 # the template pack when that is enabled. The templates land where the engine
@@ -257,8 +281,8 @@ RUN set -eux; \
     rm "${RUSTUP_HOME}/toolchains/.writable"
 
 # Godot, as the agent's user and under the same allowlisted environment:
-# `--headless` is the only mode that can run without a display, and importing a
-# minimal project is what exercises the resource pipeline a tool call will use.
+# `--headless` suffices for the import check here, and importing a minimal
+# project is what exercises the resource pipeline a tool call will use.
 # The fontconfig message is an error that still exits 0, so the log decides, and
 # without libfontconfig1 and the chain it pulls every import prints it. With the
 # templates installed, the directory must be the one the engine names: an
@@ -287,6 +311,39 @@ RUN set -eux; \
       test "$(cat "${dir}/version.txt")" = "$(basename "${dir}")"; \
     fi; \
     rm -f "${log}"
+
+# Godot rendering evidence, as the image user: cage on wlroots' headless
+# backend supplies the Wayland display the container does not have, and
+# Mesa's llvmpipe rasterizes it in software, so a staged scene can save a
+# real PNG of its viewport and quit — the capture a Godot project's visual
+# checks attach. `gl_compatibility` pins the OpenGL stack whose llvmpipe
+# path this exercises; a Forward+ project uses lavapipe instead. The scene
+# draws a green rect sized to the viewport each frame — cage sizes the
+# window to its 1280x720 headless output, so no size is assumed — and the
+# build fails unless the saved centre pixel is that green: a wrong pixel
+# quits nonzero at once, and the dummy headless driver, which never posts
+# a frame, is stopped by the timeout instead. Neither passes. cage runs the
+# one client and exits with it, so there is no display server to start,
+# poll, or stop; XDG_RUNTIME_DIR and the backend selection are set inline
+# because a run_command child gets neither (docs/container.md section 5):
+# a tool call wraps its capture command in cage the same way.
+RUN set -eux; \
+    proj="$(mktemp -d)"; \
+    xdg="$(mktemp -d)"; \
+    chmod 700 "${xdg}"; \
+    printf 'config_version=5\n\n[application]\n\nconfig/name="render-smoke"\nrun/main_scene="res://main.tscn"\n\n[display]\n\nwindow/size/viewport_width=320\nwindow/size/viewport_height=180\n\n[rendering]\n\nrenderer/rendering_method="gl_compatibility"\nrenderer/rendering_method.mobile="gl_compatibility"\n' \
+      > "${proj}/project.godot"; \
+    printf '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n' \
+      > "${proj}/main.tscn"; \
+    printf 'extends Node2D\n\nfunc _ready() -> void:\n\tvar rect := ColorRect.new()\n\trect.color = Color(0.0, 1.0, 0.0)\n\trect.position = Vector2.ZERO\n\trect.size = Vector2(1280, 720)\n\tadd_child(rect)\n\tfor i in 6:\n\t\tawait get_tree().process_frame\n\t\trect.size = get_viewport_rect().size\n\t\tawait RenderingServer.frame_post_draw\n\t\tawait RenderingServer.frame_post_draw\n\tvar img := get_viewport().get_texture().get_image()\n\tif img == null or img.is_empty():\n\t\tpush_error("render smoke: empty viewport image")\n\t\tget_tree().quit(1)\n\t\treturn\n\timg.convert(Image.FORMAT_RGBA8)\n\tvar path := ProjectSettings.globalize_path("res://shot.png")\n\tif img.save_png(path) != OK:\n\t\tpush_error("render smoke: save_png failed")\n\t\tget_tree().quit(1)\n\t\treturn\n\tvar c := img.get_pixel(img.get_width() / 2, img.get_height() / 2)\n\tif c.r > 0.1 or c.g < 0.9 or c.b > 0.1:\n\t\tpush_error("render smoke: centre pixel " + str(c) + " is not green")\n\t\tget_tree().quit(1)\n\t\treturn\n\tprint("render smoke: ", DisplayServer.get_name(), " centre pixel ", c)\n\tget_tree().quit(0)\n' \
+      > "${proj}/main.gd"; \
+    godot --headless --path "${proj}" --import > /dev/null 2>&1; \
+    env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+      TMPDIR=/tmp XDG_RUNTIME_DIR="${xdg}" \
+      WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 LIBGL_ALWAYS_SOFTWARE=1 \
+      timeout 120 cage -- godot --display-driver wayland --path "${proj}"; \
+    test -s "${proj}/shot.png"; \
+    rm -rf "${xdg}" "${proj}"
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["acode"]
