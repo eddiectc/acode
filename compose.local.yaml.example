@@ -9,10 +9,11 @@
 services:
   acode:
     # The stack builds compose/Dockerfile: Go and Rust toolchains, the Godot
-    # engine, the released binary, gh, and the pinned Go check tools. A
-    # workspace in another language copies that file, swaps the toolchain stages
-    # for its own, and points this at the copy. The tracked image: has to be
-    # replaced too, or the build lands on the stack's own tag.
+    # engine, gdtoolkit for GDScript, the released binary, gh, and the pinned
+    # Go check tools. A workspace in another language copies that file, swaps
+    # the toolchain stages for its own, and points this at the copy. The
+    # tracked image: has to be replaced too, or the build lands on the stack's
+    # own tag.
     #
     # Two overrides, one of them and not both: a second build: in the same
     # mapping is a YAML error. Either way the image is only rebuilt when

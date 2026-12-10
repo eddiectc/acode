@@ -54,7 +54,8 @@ variable drives both, the stack ships no default, and under 32 bytes the sidecar
 refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
 
 The stack image adds the Go and Rust toolchains, the Godot engine rendering
-headlessly on Wayland (cage with Mesa software rendering, §6), and gh, plus
+headlessly on Wayland (cage with Mesa software rendering, §6), gdtoolkit
+(`gdlint`, `gdformat`, `gdparse`) for GDScript, and gh, plus
 `goimports`, `golangci-lint`, and `govulncheck` at the versions
 [ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`,
 `make dod`, `cargo build`, and a push work on the workspace; it is built on
@@ -367,7 +368,8 @@ build -trimpath -ldflags "-X main.version=vX.Y.Z" -o dist/linux/<arch>/acode
 The stack image, [`compose/Dockerfile`](../compose/Dockerfile), is a `golang`
 base with the released binary, gh, the Go check tools, and the Go, Rust, and
 Godot toolchains — Godot rendering through cage's headless Wayland backend
-with Mesa software rendering (llvmpipe for OpenGL, lavapipe for Vulkan). Its
+with Mesa software rendering (llvmpipe for OpenGL, lavapipe for Vulkan) — plus
+gdtoolkit (`gdlint`, `gdformat`, `gdparse`) for GDScript. Its
 render smoke there is the capture recipe: `godot` wrapped in cage with
 `WLR_BACKENDS=headless` and an inline `0700` `XDG_RUNTIME_DIR` (the §5
 allowlist carries neither), reading the viewport texture because cage sizes
@@ -432,6 +434,9 @@ checked outside the image against packages extracted to a scratch root:
 Godot 4.7.2 through cage's Wayland backend saved a PNG with the drawn green
 centre pixel, quit 0, and a Forward+ variant passed on lavapipe. weston was
 rejected (191 packages against cage's ~50 over Mesa). Not a built image.
+gdtoolkit 4.5.0 likewise installed with pip on Python 3.13 in a scratch venv
+outside the image, and its `gdlint`, `gdparse`, and `gdformat --check` smoke
+passed there.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and
@@ -452,7 +457,7 @@ Not verified: a `docker build` and `docker run` (the run above was rootless
 Podman); a TUI session on a real terminal; a real-provider run through the
 gateway; one end-to-end `release.yml` run. The current `compose/Dockerfile` has
 not been built: its `FROM`, `USER` switch, the gh fetch, the `go install`, the
-Rust, Godot, and cage steps, and a multi-arch build are open, and `hadolint` 2.12.0
+Rust, Godot, gdtoolkit, and cage steps, and a multi-arch build are open, and `hadolint` 2.12.0
 reports two DL3003 warnings. The launchers create the credential paths and read
 `image:` and `build:` from the merged config, checked against recorded
 `compose config` output, not a live engine; the `setns()`/`CAP_SYS_ADMIN`

@@ -8,12 +8,13 @@ name: acode-stack
 services:
   acode:
     # The stack image: Go and Rust toolchains, the Godot engine rendering
-    # headlessly on Wayland (cage with Mesa), the released binary, gh, and
-    # the pinned Go check tools, so `go build`, `go test`, `make dod`,
-    # `cargo build`, `godot --headless --import`, a rendered Godot frame
-    # through its Wayland driver for screenshot evidence, and a push work
-    # on the workspace (docs/container.md section 6). Another language
-    # copies compose/Dockerfile and points `dockerfile:` at it.
+    # headlessly on Wayland (cage with Mesa), gdtoolkit for GDScript, the
+    # released binary, gh, and the pinned Go check tools, so `go build`,
+    # `go test`, `make dod`, `cargo build`, `godot --headless --import`,
+    # `gdlint` on a GDScript file, a rendered Godot frame through its Wayland
+    # driver for screenshot evidence, and a push work on the workspace
+    # (docs/container.md section 6). Another language copies compose/Dockerfile
+    # and points `dockerfile:` at it.
     build:
       context: .
       dockerfile: compose/Dockerfile
