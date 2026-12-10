@@ -42,6 +42,19 @@ func TestDocumentedHostNumbers(t *testing.T) {
 			t.Errorf("docs/limits.md row %q: value %q, want %q (from %s)", tc.row, value, tc.want, tc.source)
 		}
 	}
+	// The -http-timeout row notes the SDK stream idle bound by value; bind
+	// the number so a change to model.DefaultStreamIdleTimeout cannot let
+	// the page drift.
+	if model.DefaultStreamIdleTimeout%time.Minute != 0 {
+		t.Fatalf("model.DefaultStreamIdleTimeout = %v is not a whole number of minutes; update the documented value and this check", model.DefaultStreamIdleTimeout)
+	}
+	idle, ok := tableRow(doc, "`-http-timeout`")
+	if !ok {
+		t.Fatalf("docs/limits.md: no table row %q", "`-http-timeout`")
+	}
+	if want := fmt.Sprintf("%d minutes without data", int(model.DefaultStreamIdleTimeout/time.Minute)); !strings.Contains(idle, want) {
+		t.Errorf("docs/limits.md row %q: lacks %q (from model.DefaultStreamIdleTimeout)", "`-http-timeout`", want)
+	}
 }
 
 func documentedHostNumbers() []documentedNumber {

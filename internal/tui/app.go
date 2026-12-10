@@ -1669,7 +1669,7 @@ func (m *App) ackMessage(ev agent.MessageRecorded) {
 		}
 		m.addItem(&transcriptItem{kind: itemUser, run: m.run.number, source: "steer", text: text, acked: true})
 		m.dirty = true
-	case "interrupt-hint", "continuation-hint", "stuck-hint", "todo-hint":
+	case "interrupt-hint", "continuation-hint", "stuck-hint", "todo-hint", "loop-hint":
 		m.addItem(&transcriptItem{kind: itemNotice, noticeKind: agent.NoticeWarning, text: text, source: ev.Source})
 		m.dirty = true
 	default:

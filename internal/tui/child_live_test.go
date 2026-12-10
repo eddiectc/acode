@@ -255,6 +255,21 @@ func TestChildFocusLiveTodoHintIsANotice(t *testing.T) {
 	}
 }
 
+// The SDK aborts a streamed reply that degenerates into repeated text and
+// continues with one loop hint; the focused child shows it as the warning
+// notice the canonical projection records, not as a user turn.
+func TestChildFocusLiveLoopHintIsANotice(t *testing.T) {
+	app, host, obs := focusedChild(t, liveChildItems())
+	deliverChild(t, app, host, obs, agent.MessageRecorded{
+		Turn: 1, Source: "loop-hint", Text: "the previous reply repeated itself and was aborted",
+	})
+	items := app.childFocus.items
+	last := items[len(items)-1]
+	if last.Kind != agent.HistoryNotice || last.NoticeKind != agent.NoticeWarning || last.Source != "loop-hint" {
+		t.Fatalf("loop hint item = kind %v notice %v source %q, want a warning notice", last.Kind, last.NoticeKind, last.Source)
+	}
+}
+
 func TestChildFocusLiveSteerAckDropsTheQueuedLine(t *testing.T) {
 	app, host, obs := focusedChild(t, liveChildItems())
 	typeText(t, app, "focus on the parser")

@@ -113,8 +113,11 @@ type config struct {
 	Limits         agent.Limits
 	SessionTimeout time.Duration
 	ModelTimeout   time.Duration
-	// HTTPTimeout bounds one provider request, including body reads. It is
-	// resolved to a positive duration before the adapter is built.
+	// HTTPTimeout is the total bound for one buffered provider request,
+	// including body reads. For streamed requests it bounds only waiting
+	// for response headers; the SDK fails a streamed body after its idle
+	// timeout without data instead. Resolved positive before the adapter
+	// is built.
 	HTTPTimeout time.Duration
 	// CatalogTimeout bounds one catalog request, including body reads.
 	CatalogTimeout time.Duration
@@ -557,7 +560,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	fs.IntVar(&maxContextTokens, "max-context-tokens", env.maxContext, "per-call context window (0: use the model catalog)")
 	fs.DurationVar(&sessionTimeout, "session-timeout", env.sessionTimeout, "per-run wall-clock timeout (0: no deadline; negative is invalid)")
 	fs.DurationVar(&modelTimeout, "model-timeout", env.modelTimeout, "per-model-call harness timeout (0: no deadline; negative is invalid)")
-	fs.DurationVar(&httpTimeout, "http-timeout", durationOr(env.httpTimeout, env.httpTimeoutSet, model.DefaultHTTPTimeout), "provider HTTP client timeout, including body reads (default: ACODE_HTTP_TIMEOUT, then "+model.DefaultHTTPTimeout.String()+"; must be positive)")
+	fs.DurationVar(&httpTimeout, "http-timeout", durationOr(env.httpTimeout, env.httpTimeoutSet, model.DefaultHTTPTimeout), "provider HTTP timeout: buffered requests are bounded in total including body reads; streamed requests bound the wait for response headers, and streamed bodies fail after the SDK idle timeout without data (default: ACODE_HTTP_TIMEOUT, then "+model.DefaultHTTPTimeout.String()+"; must be positive)")
 	fs.DurationVar(&catalogTimeout, "catalog-timeout", durationOr(env.catalogTimeout, env.catalogTimeoutSet, model.CatalogRequestTimeout), "catalog HTTP request timeout, including body reads (default: ACODE_CATALOG_TIMEOUT, then "+model.CatalogRequestTimeout.String()+"; must be positive)")
 	fs.IntVar(&maxOutputTokens, "max-output-tokens", env.maxOutput, "maximum output tokens per model call (0: no harness cap; negative is invalid)")
 	fs.StringVar(&thinkingEffort, "thinking-effort", env.thinkingEffort, "model-advertised reasoning effort for model calls, or \"default\" to clear (default: ACODE_THINKING_EFFORT)")

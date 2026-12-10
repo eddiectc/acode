@@ -1232,7 +1232,14 @@ func TestBinaryOversizedResponseRejectedBeforeTools(t *testing.T) {
 func TestBinaryOneMiBStreamedResponseRoundTrips(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
-	huge := strings.Repeat("x", 1<<20)
+	// The payload advances word by word; the SDK stream loop guard aborts
+	// degenerate repetition instead of the size cap rejecting it, and this
+	// test owns the cap boundary itself.
+	hugeBytes := make([]byte, 0, 1<<20)
+	for i := 0; len(hugeBytes) < 1<<20; i++ {
+		hugeBytes = fmt.Appendf(hugeBytes, "w%d ", i)
+	}
+	huge := string(hugeBytes[:1<<20])
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
@@ -1267,6 +1274,9 @@ func TestBinaryOneMiBStreamedResponseRoundTrips(t *testing.T) {
 		}
 		if !data.Streamed || len(data.Text) != 1<<20 {
 			t.Fatalf("model_response = streamed %v text %d, want true and %d", data.Streamed, len(data.Text), 1<<20)
+		}
+		if data.Text != huge {
+			t.Fatal("model_response text differs from the streamed payload")
 		}
 		return
 	}

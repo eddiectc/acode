@@ -728,6 +728,22 @@ func TestTodoHintRendersAsNotice(t *testing.T) {
 	}
 }
 
+// The SDK aborts a streamed reply that degenerates into repeated text,
+// records one loop hint, and continues; the hint is a warning notice, not
+// a user turn.
+func TestLoopHintRendersAsNotice(t *testing.T) {
+	app := newTestApp(t, newManualHost())
+	startTestRun(t, app, "task")
+	deliver(app, agent.MessageRecorded{Turn: 1, Source: "loop-hint", Text: "the previous reply repeated itself and was aborted"})
+	last := app.items[len(app.items)-1]
+	if last.kind != itemNotice || last.noticeKind != agent.NoticeWarning || last.source != "loop-hint" {
+		t.Fatalf("loop hint item = kind %v notice %v source %q, want a warning notice", last.kind, last.noticeKind, last.source)
+	}
+	if text := transcriptText(app); !strings.Contains(text, "repeated itself") {
+		t.Fatalf("transcript lacks the hint:\n%s", text)
+	}
+}
+
 func TestInterruptKeys(t *testing.T) {
 	host := newManualHost()
 	app := newTestApp(t, host)

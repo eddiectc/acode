@@ -89,7 +89,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `max_output_tokens` | integer | `-max-output-tokens` / `ACODE_MAX_OUTPUT_TOKENS` | 0 omits the request field. |
 | `session_timeout` | duration | `-session-timeout` / `ACODE_SESSION_TIMEOUT` | 0 means no deadline. |
 | `model_timeout` | duration | `-model-timeout` / `ACODE_MODEL_TIMEOUT` | 0 means no harness deadline. |
-| `http_timeout` | duration | `-http-timeout` / `ACODE_HTTP_TIMEOUT` | Must be positive; default 15m. |
+| `http_timeout` | duration | `-http-timeout` / `ACODE_HTTP_TIMEOUT` | Must be positive; default 15m. Total bound for buffered requests; for streamed requests it bounds the wait for response headers (streamed bodies are bounded by the SDK idle timeout). |
 | `catalog_timeout` | duration | `-catalog-timeout` / `ACODE_CATALOG_TIMEOUT` | Must be positive; default 15s. |
 | `require_usage` | boolean | `-require-usage` / `ACODE_REQUIRE_USAGE` | Per-run; not inherited. |
 | `log_requests` | boolean | `-log-requests` / `ACODE_LOG_REQUESTS` | Records each projected model request as a debug event; `/request` reads it. Every tool result is recorded in the session log regardless; enabling this adds the projected request that carried the conversation. A saved change applies at the next startup. |
@@ -256,7 +256,7 @@ deployment, the provider plan, or the task:
 
 | Limit | Why it is worth configuring | Layer |
 |---|---|---|
-| **HTTP client timeout** (15m) | The single most useful knob. A provider that stalls holds a run until the outer bound; a smaller value fails fast, a larger one tolerates long generations. | flag, env, config |
+| **HTTP client timeout** (15m) | The single most useful transport knob. A buffered request that stalls fails at this bound, so a smaller value fails fast; for streamed requests it bounds the wait for response headers while the SDK idle timeout bounds a silent body, so use the model call timeout for a streamed per-call total. | flag, env, config |
 | **Model call timeout** (none) | A per-attempt harness deadline distinct from the transport bound; useful when a stalled turn should retry. | flag, env, config |
 | **Session wall clock** (none) | Caps an unattended run regardless of how many turns or tokens it uses. | flag, env, config |
 | **Max turns / max total tokens** (unlimited) | Spend guard for CI or an automated sweep. | flag, env, config |
