@@ -342,7 +342,7 @@ func (f *childFocus) applyMessageRecorded(ev agent.MessageRecorded) bool {
 	case "interrupt-hint":
 		item.Kind = agent.HistoryNotice
 		item.NoticeKind = agent.NoticeInterrupt
-	case "continuation-hint", "stuck-hint", "todo-hint":
+	case "continuation-hint", "stuck-hint", "todo-hint", "loop-hint":
 		item.Kind = agent.HistoryNotice
 		item.NoticeKind = agent.NoticeWarning
 	}
