@@ -366,16 +366,16 @@ build -trimpath -ldflags "-X main.version=vX.Y.Z" -o dist/linux/<arch>/acode
 ### Adding a toolchain
 
 The stack image, [`compose/Dockerfile`](../compose/Dockerfile), is a `golang`
-base with the released binary, gh, the Go check tools, and the Go, Rust, and
-Godot toolchains — Godot rendering through cage's headless Wayland backend
-with Mesa software rendering (llvmpipe for OpenGL, lavapipe for Vulkan) — plus
-gdtoolkit (`gdlint`, `gdformat`, `gdparse`) for GDScript. Its
-render smoke there is the capture recipe: `godot` wrapped in cage with
-`WLR_BACKENDS=headless` and an inline `0700` `XDG_RUNTIME_DIR` (the §5
-allowlist carries neither), reading the viewport texture because cage sizes
-the window to its 1280x720 output. That file states the pins and components,
+base: the released binary, gh, the Go check tools, Go, Rust, and Godot —
+Godot rendering through cage's headless Wayland backend with Mesa software
+rendering (llvmpipe, lavapipe) — plus gdtoolkit for GDScript. Its render
+smoke there is the capture recipe. That file states the pins and components,
 and a [`compose.local.yaml`](../compose.local.yaml.example) override sets the
-Godot version and its 2 GB export packs. §3 has no volume for the Rust
+Godot version and its 2 GB export packs. One opt-in adds several GB more:
+`GODOT_ANDROID_EXPORT=1` builds in Temurin JDK 17 and the Android SDK/NDK at
+the tracked version's own source pins, licenses accepted, `adb`/`sdkmanager`
+on PATH, the Rust Android targets, and editor settings seeded to those paths;
+export also needs the templates, amd64 only. §3 has no volume for the Rust
 registry cache.
 
 A third language copies that file, swaps the toolchain stages for its own, and
@@ -427,16 +427,16 @@ Checked: the base image tags resolve; UID and GID 1000 are free in
 clean under `hadolint` 2.12.0 and both workflows parse under `actionlint`;
 `make dist` plus the §7 packaging loop produced a matching `SHA256SUMS`. The
 `goimports`, `golangci-lint`, and `govulncheck` pins install and run under the
-stack image's Go 1.27.4, and `make dod` passes with them. The Godot assets,
+stack image's Go 1.27.5, and `make dod` passes with them. The Godot assets,
 sums, headless import/export, cage/Mesa packages (trixie EGL loader is
 `libegl1` beside `libegl-mesa0`), and the shipped render-smoke RUN body were
 checked outside the image against packages extracted to a scratch root:
 Godot 4.7.2 through cage's Wayland backend saved a PNG with the drawn green
-centre pixel, quit 0, and a Forward+ variant passed on lavapipe. weston was
-rejected (191 packages against cage's ~50 over Mesa). Not a built image.
-gdtoolkit 4.5.0 likewise installed with pip on Python 3.13 in a scratch venv
-outside the image, and its `gdlint`, `gdparse`, and `gdformat --check` smoke
-passed there.
+centre pixel, quit 0, and a Forward+ variant passed on lavapipe. Not a built
+image. gdtoolkit 4.5.0 likewise passed its pip smoke in a scratch venv, as
+did the Android gate's pins: Temurin 17 with its checksum list, cmdline-tools
+20.0 with licenses accepted, platform-tools, build-tools 36.1.0, platform 36,
+cmake, NDK r29, seeded editor settings, and a cargo aarch64 `.so` at API 24.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and
@@ -457,14 +457,14 @@ Not verified: a `docker build` and `docker run` (the run above was rootless
 Podman); a TUI session on a real terminal; a real-provider run through the
 gateway; one end-to-end `release.yml` run. The current `compose/Dockerfile` has
 not been built: its `FROM`, `USER` switch, the gh fetch, the `go install`, the
-Rust, Godot, gdtoolkit, and cage steps, and a multi-arch build are open, and `hadolint` 2.12.0
-reports two DL3003 warnings. The launchers create the credential paths and read
-`image:` and `build:` from the merged config, checked against recorded
-`compose config` output, not a live engine; the `setns()`/`CAP_SYS_ADMIN`
-explanation is reasoned, and so is whether host networking clears the
-`conmon bytes ""` create failure. From inside the stack, acode reaching the four
-loopback ports, the healthcheck probes, the SearXNG override of `settings.yml`,
-the Crawl4AI and obscura tokens, the pass-through path, and the GitHub-side
-workflow behaviour are unverified, and `obscura` ran from the release binary, so
-its pinned tag, `CMD`, distroless healthcheck, and compose `network_mode: host`
-are unexercised.
+Rust, Godot, gdtoolkit, cage, and Android steps, and a multi-arch build are
+open, and `hadolint` 2.12.0 reports two DL3003 warnings. The launchers create
+the credential paths and read `image:` and `build:` from the merged config,
+checked against recorded `compose config` output, not a live engine; the
+`setns()`/`CAP_SYS_ADMIN` explanation is reasoned, and so is whether host
+networking clears the `conmon bytes ""` create failure. From inside the stack,
+acode reaching the four loopback ports, the healthcheck probes, the SearXNG
+override of `settings.yml`, the Crawl4AI and obscura tokens, the pass-through
+path, and the GitHub-side workflow behaviour are unverified, and `obscura` ran
+from the release binary, so its pinned tag, `CMD`, distroless healthcheck, and
+compose `network_mode: host` are unexercised.

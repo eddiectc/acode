@@ -29,11 +29,15 @@ services:
     # 2. The tracked image with a build argument added. Mappings merge key by
     #    key, so the tracked ACODE_IMAGE and IDs survive. GODOT_VERSION has to
     #    match the project's minor version, and the export templates are what
-    #    `--export-release` needs, at about 2 GB installed.
+    #    `--export-release` needs, at about 2 GB installed. GODOT_ANDROID_EXPORT
+    #    adds several GB more on top (Temurin JDK 17, the Android SDK/NDK at
+    #    /opt/android-sdk, adb/sdkmanager, the Rust Android targets; amd64
+    #    only) and an Android export needs it beside the templates.
     # build:
     #   args:
-    #     GODOT_VERSION: 4.3-stable
+    #     GODOT_VERSION: 4.7.2-stable
     #     GODOT_EXPORT_TEMPLATES: "1"
+    #     GODOT_ANDROID_EXPORT: "1"
     #
     # An explicit empty list, not a bare `volumes:`, which YAML reads as null:
     # podman-compose's container_to_args iterates `cnt.get("volumes", [])`, and

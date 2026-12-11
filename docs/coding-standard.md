@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-18
 - **Status:** normative for all Go code in this repository
-- **Toolchain:** Go 1.27.4; stdlib-first, with the approved TUI exception
+- **Toolchain:** Go 1.27.5; stdlib-first, with the approved TUI exception
 - **Related:** [application architecture](architecture.md), [TUI](tui.md), [limits](limits.md), and the [aharness SDK](https://github.com/eddiectc/aharness)
 - **Agent entry point:** [AGENTS.md](../AGENTS.md)
 
@@ -17,7 +17,7 @@ only with a recorded reason; **MAY** = optional.
 
 ## 1. Toolchain and module
 
-- Use Go **1.27.4**. Keep `go 1.27.4` in `go.mod`; do not lower it. Go 1.27's
+- Use Go **1.27.5**. Keep `go 1.27.5` in `go.mod`; do not lower it. Go 1.27's
   `go test` runs the `stdversion` vet check by default, so the `go` line must
   admit every standard-library symbol used.
 - The module is `github.com/eddiectc/acode`. It is the coding-agent
@@ -314,7 +314,7 @@ says why, and fails when it suppresses nothing. The tree has zero `//nolint` dir
 ## 9. Appendix: verified Go 1.27 facts
 
 Reference only; the rules are above. These were checked against the installed
-Go 1.27.4 toolchain, not recalled:
+Go 1.27.5 toolchain, not recalled:
 
 | Fact | Consequence |
 |---|---|
@@ -323,7 +323,7 @@ Go 1.27.4 toolchain, not recalled:
 | `os.Root` rejects `..`, absolute names, and symlink escapes. It rejects absolute symlinks even inside the root. It does not block bind mounts, `/proc`, or device files. Unix `Chmod`/`Chown`/`Chtimes` have a TOCTOU race. | Normalize absolute inputs; treat Root as an accident guard, not a sandbox. |
 | `exec.CommandContext` kills only the direct child; `Cmd.Cancel` and `Cmd.WaitDelay` control the group and inherited pipes. | Use the `Setpgid` + group-kill + `WaitDelay` pattern for child process groups. |
 | `testing/synctest` provides fake time; `httptest.NewTestServer` uses an in-memory network; `synctest.Sleep` exists. `t.Run`, `t.Parallel`, and `t.Deadline` are forbidden inside a bubble. | Use synctest for retry/deadline tests; use real short timeouts for subprocesses. |
-| `go test` invokes `stdversion` vet by default; `go mod init` writes `go 1.27.4`. | Keep the `go` line honest; new stdlib symbols require Go 1.27. |
+| `go test` invokes `stdversion` vet by default; `go mod init` writes `go 1.27.5`. | Keep the `go` line honest; new stdlib symbols require Go 1.27. |
 | `log.Exit`/`log.Exitf` are not in the Go 1.27 standard library. | Use `slog` and a returned exit code; do not copy the Google style guide literally here. |
 | `go fix` has `atomictypes`, `embedlit`, `slicesbackward`, and `unsafefuncs` modernizers; `go doc -ex` prints runnable examples. | Run `go fix ./...` before review; use `go doc -ex` while coding. |
 
