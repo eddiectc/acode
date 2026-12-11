@@ -427,7 +427,7 @@ Checked: the base image tags resolve; UID and GID 1000 are free in
 clean under `hadolint` 2.12.0 and both workflows parse under `actionlint`;
 `make dist` plus the §7 packaging loop produced a matching `SHA256SUMS`. The
 `goimports`, `golangci-lint`, and `govulncheck` pins install and run under the
-stack image's Go 1.27.4, and `make dod` passes with them. The Godot assets,
+stack image's Go 1.27.5, and `make dod` passes with them. The Godot assets,
 sums, headless import/export, cage/Mesa packages (trixie EGL loader is
 `libegl1` beside `libegl-mesa0`), and the shipped render-smoke RUN body were
 checked outside the image against packages extracted to a scratch root:

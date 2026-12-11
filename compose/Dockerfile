@@ -42,7 +42,7 @@ RUN set -eux; \
     fi; \
     rustc --version; cargo --version; cargo clippy --version; cargo fmt --version
 
-FROM golang:1.27.4-trixie
+FROM golang:1.27.5-trixie
 
 # The image user; a host UID/GID other than 1000 builds with --build-arg, and
 # rootless Podman maps the caller with compose.podman.yaml. Do not reuse a base
