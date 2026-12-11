@@ -2,11 +2,18 @@
 
 # acode for the local compose stack: Go and Rust toolchains, the Godot engine
 # rendering headlessly on Wayland (cage with Mesa software rendering), the
-# GDScript toolkit (gdtoolkit), the released binary, the GitHub CLI, and the
-# Go check tools, so the agent can build, test, lint, and push the workspace
-# it edits. The published image stays toolchain-free; this one is a build
-# environment. See docs/container.md section 6.
+# GDScript toolkit (gdtoolkit), the released binary, the GitHub CLI, the Go
+# check tools, and opt-in (GODOT_ANDROID_EXPORT) the Android export toolchain,
+# so the agent can build, test, lint, and push the workspace it edits. The
+# published image stays toolchain-free; this one is a build environment. See
+# docs/container.md section 6.
 ARG ACODE_IMAGE=ghcr.io/eddiectc/acode:latest
+
+# Whether the Android export toolchain is built in. It is several GB, so it is
+# off unless a machine opts in (compose.local.yaml): it adds the Rust Android
+# targets in the rust stage below and the JDK plus Android SDK in the final
+# stage. Declared before the first FROM so the rust stage can see it.
+ARG GODOT_ANDROID_EXPORT=0
 
 # The tag lives in the ARG default above, which hadolint cannot see through.
 # hadolint ignore=DL3006
@@ -24,9 +31,15 @@ FROM rust:1.100.1-slim-trixie AS rust
 # clippy and no rustfmt, so `cargo clippy` and `cargo fmt --check` would fail on
 # a missing component. The image makes its toolchain directories world-writable
 # before this RUN, and the copy below keeps those mode bits, which is also what
-# lets the image user add a component or a target without a rebuild.
+# lets the image user add a component or a target without a rebuild. The
+# Android targets stand beside them, gated the same way: aarch64 for a real
+# device, x86_64 for an emulator, and nothing when the gate is off.
+ARG GODOT_ANDROID_EXPORT
 RUN set -eux; \
     rustup component add clippy rustfmt; \
+    if [ "${GODOT_ANDROID_EXPORT}" = "1" ]; then \
+      rustup target add aarch64-linux-android x86_64-linux-android; \
+    fi; \
     rustc --version; cargo --version; cargo clippy --version; cargo fmt --version
 
 FROM golang:1.27.4-trixie
@@ -52,6 +65,24 @@ ARG GH_VERSION=2.105.0
 # for every platform, and the editor alone imports, runs, and tests a project.
 ARG GODOT_VERSION=4.7.2-stable
 ARG GODOT_EXPORT_TEMPLATES=0
+
+# The Android export toolchain, when GODOT_ANDROID_EXPORT=1 (see the RUN
+# below): a pinned Temurin JDK 17, because trixie ships no openjdk-17 package
+# and Godot 4.7 requires Java 17; the Google commandline-tools build whose
+# sdkmanager is still the classic tool (newer builds replace it with a shim
+# that looks for a sibling `android` binary and fails through a symlink), its
+# SHA1 from Google's repository index; and the SDK component versions the
+# 4.7.2-stable source pins (platform 36, build-tools 36.1.0, NDK r29), which
+# the Godot docs lag behind at 35 / 35.0.1 / r28b. Bumping GODOT_VERSION past
+# a minor that changes those pins means bumping them here too.
+ARG GODOT_ANDROID_EXPORT
+ARG TEMURIN_VERSION=17.0.21.1+2
+ARG CMDLINE_TOOLS_BUILD=14742923
+ARG CMDLINE_TOOLS_SHA1=48833c34b761c10cb20bcd16582129395d121b27
+ARG ANDROID_PLATFORM=36
+ARG ANDROID_BUILD_TOOLS_VERSION=36.1.0
+ARG ANDROID_CMAKE_VERSION=3.10.2.4988404
+ARG ANDROID_NDK_VERSION=29.0.14206865
 
 # The GDScript toolkit (gdlint, gdformat, gdparse) for Godot 4 projects,
 # installed with pip below.
@@ -207,6 +238,81 @@ RUN set -eux; \
     rm -rf "${dir}"; \
     godot --headless --version
 
+# The Android export toolchain, when GODOT_ANDROID_EXPORT=1: Temurin JDK 17
+# and the Android SDK at /opt/android-sdk, with licenses accepted here so
+# nothing prompts or downloads at run time. java, javac, keytool, adb, and
+# sdkmanager are symlinked into /usr/local/bin because a run_command child
+# gets only the allowlisted environment (docs/container.md section 5):
+# JAVA_HOME and ANDROID_HOME set here would never reach a tool call, while
+# PATH does. The SDK tree is chowned to the image user, like the Rust homes,
+# so a later sdkmanager install from a tool call can write into it.
+# Godot itself reads the SDK paths from its editor settings, which
+# the last RUN seeds. Only amd64: Google publishes no linux-arm64 host tools
+# for build-tools or the NDK, so an arm64 build would ship a toolchain whose
+# clang cannot run. platform-tools is unversioned because that is the only
+# package path Google publishes for it; sdkmanager installs the current
+# stable revision and verifies every package against its repository index.
+# The downloads stay in the one RUN and are deleted with it, like the
+# template pack above, so neither the JDK tarball nor the tools zip reaches
+# a layer. Exporting also needs the templates: set GODOT_EXPORT_TEMPLATES=1
+# beside this gate (compose.local.yaml.example shows both).
+RUN set -eux; \
+    if [ "${GODOT_ANDROID_EXPORT}" = "1" ]; then \
+      arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+      if [ "${arch}" != "amd64" ]; then \
+        echo "godot-android: no linux-${arch} SDK/NDK host tools; build on amd64" >&2; \
+        exit 1; \
+      fi; \
+      if [ "${GODOT_EXPORT_TEMPLATES}" != "1" ]; then \
+        echo "godot-android: GODOT_EXPORT_TEMPLATES is off; an Android export also needs it" >&2; \
+      fi; \
+      dir="$(mktemp -d)"; \
+      printf %s "${TEMURIN_VERSION}" > "${dir}/ver"; \
+      sed -i 's/+/%2B/' "${dir}/ver"; \
+      tag="$(cat "${dir}/ver")"; \
+      printf %s "${TEMURIN_VERSION}" > "${dir}/ver"; \
+      sed -i 's/+/_/' "${dir}/ver"; \
+      us="$(cat "${dir}/ver")"; \
+      asset="OpenJDK17U-jdk_x64_linux_hotspot_${us}.tar.gz"; \
+      base="https://github.com/adoptium/temurin17-binaries/releases/download/jdk-${tag}"; \
+      curl -fsSLo "${dir}/${asset}" "${base}/${asset}"; \
+      curl -fsSLo "${dir}/${asset}.sha256.txt" "${base}/${asset}.sha256.txt"; \
+      want="$(awk '{ print $1 }' "${dir}/${asset}.sha256.txt")"; \
+      got="$(sha256sum "${dir}/${asset}")"; \
+      test -n "${want}"; \
+      test "${want}" = "${got%% *}"; \
+      mkdir -p /opt/jdk-17; \
+      tar -xzf "${dir}/${asset}" -C /opt/jdk-17 --strip-components=1; \
+      ln -s /opt/jdk-17/bin/java /usr/local/bin/java; \
+      ln -s /opt/jdk-17/bin/javac /usr/local/bin/javac; \
+      ln -s /opt/jdk-17/bin/keytool /usr/local/bin/keytool; \
+      toolzip="commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip"; \
+      curl -fsSLo "${dir}/${toolzip}" \
+        "https://dl.google.com/android/repository/${toolzip}"; \
+      got="$(sha1sum "${dir}/${toolzip}")"; \
+      test "${CMDLINE_TOOLS_SHA1}" = "${got%% *}"; \
+      sdk=/opt/android-sdk; \
+      mkdir -p "${sdk}/cmdline-tools/latest"; \
+      unzip -q "${dir}/${toolzip}" -d "${dir}/ct"; \
+      mv "${dir}/ct/cmdline-tools"/* "${sdk}/cmdline-tools/latest/"; \
+      ln -s "${sdk}/cmdline-tools/latest/bin/sdkmanager" \
+        /usr/local/bin/sdkmanager; \
+      export JAVA_HOME=/opt/jdk-17; \
+      printf 'y\n%.0s' $(seq 100) > "${dir}/yes.txt"; \
+      sdkmanager --sdk_root="${sdk}" --licenses < "${dir}/yes.txt" \
+        > /dev/null; \
+      sdkmanager --sdk_root="${sdk}" "platform-tools" \
+        "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+        "platforms;android-${ANDROID_PLATFORM}" \
+        "cmake;${ANDROID_CMAKE_VERSION}" "ndk;${ANDROID_NDK_VERSION}"; \
+      ln -s "${sdk}/platform-tools/adb" /usr/local/bin/adb; \
+      chown -R "${UID}:${GID}" "${sdk}"; \
+      rm -rf "${dir}"; \
+      java -version; \
+      adb --version; \
+      sdkmanager --version; \
+    fi
+
 # gdtoolkit, the GDScript parser, linter, and formatter a Godot project's
 # checks run beside the engine itself. --break-system-packages (PEP 668) is
 # needed because trixie marks the system Python externally managed and pip
@@ -335,6 +441,8 @@ RUN set -eux; \
       dir="$HOME/.local/share/godot/export_templates/${v%%.official*}"; \
       test -f "${dir}/version.txt"; \
       test "$(cat "${dir}/version.txt")" = "$(basename "${dir}")"; \
+      test -f "${dir}/android_debug.apk"; \
+      test -f "${dir}/android_release.apk"; \
     fi; \
     rm -f "${log}"
 
@@ -370,6 +478,73 @@ RUN set -eux; \
       timeout 120 cage -- godot --display-driver wayland --path "${proj}"; \
     test -s "${proj}/shot.png"; \
     rm -rf "${xdg}" "${proj}"
+
+# Android, as the image user and under the allowlisted environment, when the
+# gate is on: Godot reads the JDK and SDK paths from its editor settings,
+# not from the environment a tool call cannot carry (section 5), and a fresh
+# HOME has the defaults (an empty java path, a ~/Android/Sdk that does not
+# exist), so the editor generates its settings file headlessly and the two
+# export/android keys are seeded to the installed paths after it exits,
+# before any later editor run can overwrite them. The probes then run with
+# only HOME, PATH, LANG, LC_ALL, TERM, and TMPDIR set: java, javac, keytool,
+# adb, sdkmanager, and the Rust Android targets must resolve through the
+# symlinks and the homes under HOME, the installed packages must list at
+# their pins, and a trivial crate must cross-compile for aarch64 with
+# CLANG_PATH and the NDK linker set inline (API 24 is Godot 4.7's minSdk).
+# That proves the linker chain a pure-Rust extension needs; a crate that
+# compiles C sets its per-target CC_/AR_ names (cc's convention, pointed at
+# the API-suffixed NDK clang) and bindgen reads CLANG_PATH — none of those
+# names reaches a tool call either, so a project's Makefile sets them inline.
+RUN set -eux; \
+    if [ "${GODOT_ANDROID_EXPORT}" = "1" ]; then \
+      proj="$(mktemp -d)"; \
+      printf 'config_version=5\n\n[application]\n\nconfig/name="android-smoke"\n' \
+        > "${proj}/project.godot"; \
+      env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+        TMPDIR=/tmp sh -ec \
+        "godot --headless --editor --path '${proj}' --quit" > /dev/null 2>&1; \
+      set -- "$HOME"/.config/godot/editor_settings-*.tres; \
+      test "$#" -eq 1; \
+      settings="$1"; \
+      test -f "${settings}"; \
+      sed -i 's|^export/android/java_sdk_path = .*|export/android/java_sdk_path = "/opt/jdk-17"|; s|^export/android/android_sdk_path = .*|export/android/android_sdk_path = "/opt/android-sdk"|' \
+        "${settings}"; \
+      grep -Fx 'export/android/java_sdk_path = "/opt/jdk-17"' "${settings}"; \
+      grep -Fx 'export/android/android_sdk_path = "/opt/android-sdk"' \
+        "${settings}"; \
+      rm -rf "${proj}"; \
+      ndk="/opt/android-sdk/ndk/${ANDROID_NDK_VERSION}"; \
+      clang="${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin"; \
+      test -x "${clang}/aarch64-linux-android24-clang"; \
+      : > /opt/android-sdk/.writable; \
+      rm /opt/android-sdk/.writable; \
+      log="$(mktemp)"; \
+      env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+        TMPDIR=/tmp sh -ec 'java -version; javac -version; \
+          keytool -help > /dev/null 2>&1; adb --version; \
+          rustup target list --installed; \
+          sdkmanager --sdk_root=/opt/android-sdk --list_installed' \
+        > "${log}" 2>&1; \
+      grep -qx 'aarch64-linux-android' "${log}"; \
+      grep -qx 'x86_64-linux-android' "${log}"; \
+      grep -qF 'platform-tools' "${log}"; \
+      grep -qF "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" "${log}"; \
+      grep -qF "platforms;android-${ANDROID_PLATFORM}" "${log}"; \
+      grep -qF "cmake;${ANDROID_CMAKE_VERSION}" "${log}"; \
+      grep -qF "ndk;${ANDROID_NDK_VERSION}" "${log}"; \
+      smoke="$(mktemp -d)"; \
+      printf '[package]\nname="smoke"\nversion="0.1.0"\nedition="2021"\n\n[lib]\ncrate-type=["cdylib","rlib"]\n' \
+        > "${smoke}/Cargo.toml"; \
+      mkdir -p "${smoke}/src"; \
+      printf 'pub fn answer() -> i32 { 42 }\n' > "${smoke}/src/lib.rs"; \
+      env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+        TMPDIR=/tmp CLANG_PATH="${clang}" \
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${clang}/aarch64-linux-android24-clang" \
+        sh -ec "cd '${smoke}' && cargo build --quiet --target aarch64-linux-android"; \
+      test -s "${smoke}/target/aarch64-linux-android/debug/libsmoke.so"; \
+      rm -rf "${smoke}"; \
+      rm -f "${log}"; \
+    fi
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["acode"]
