@@ -35,7 +35,7 @@ services:
     #    only) and an Android export needs it beside the templates.
     # build:
     #   args:
-    #     GODOT_VERSION: 4.7.2-stable
+    #     GODOT_VERSION: 4.8-stable
     #     GODOT_EXPORT_TEMPLATES: "1"
     #     GODOT_ANDROID_EXPORT: "1"
     #
