@@ -431,12 +431,13 @@ stack image's Go 1.27.5, and `make dod` passes with them. The Godot assets,
 sums, headless import/export, cage/Mesa packages (trixie EGL loader is
 `libegl1` beside `libegl-mesa0`), and the shipped render-smoke RUN body were
 checked outside the image against packages extracted to a scratch root:
-Godot 4.7.2 through cage's Wayland backend saved a PNG with the drawn green
+Godot 4.8 through cage's Wayland backend saved a PNG with the drawn green
 centre pixel, quit 0, and a Forward+ variant passed on lavapipe. Not a built
-image. gdtoolkit 4.5.0 likewise passed its pip smoke in a scratch venv, as
+image. gdtoolkit 4.8.0 likewise passed its pip smoke in a scratch venv, as
 did the Android gate's pins: Temurin 17 with its checksum list, cmdline-tools
-20.0 with licenses accepted, platform-tools, build-tools 36.1.0, platform 36,
-cmake, NDK r29, seeded editor settings, and a cargo aarch64 `.so` at API 24.
+20.0 with licenses accepted, platform-tools, build-tools 36.1.0, platform
+36, cmake 3.22.1, NDK r29, seeded editor settings, and a cargo aarch64 `.so`
+at API 24.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and

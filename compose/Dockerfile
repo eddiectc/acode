@@ -63,30 +63,30 @@ ARG GH_VERSION=2.105.0
 # has to be on the same minor: a newer editor offers to upgrade it on first
 # open. The templates are off by default because they are around 2 GB installed
 # for every platform, and the editor alone imports, runs, and tests a project.
-ARG GODOT_VERSION=4.7.2-stable
+ARG GODOT_VERSION=4.8-stable
 ARG GODOT_EXPORT_TEMPLATES=0
 
 # The Android export toolchain, when GODOT_ANDROID_EXPORT=1 (see the RUN
 # below): a pinned Temurin JDK 17, because trixie ships no openjdk-17 package
-# and Godot 4.7 requires Java 17; the Google commandline-tools build whose
+# and Godot 4.8 requires Java 17; the Google commandline-tools build whose
 # sdkmanager is still the classic tool (newer builds replace it with a shim
 # that looks for a sibling `android` binary and fails through a symlink), its
 # SHA1 from Google's repository index; and the SDK component versions the
-# 4.7.2-stable source pins (platform 36, build-tools 36.1.0, NDK r29), which
-# the Godot docs lag behind at 35 / 35.0.1 / r28b. Bumping GODOT_VERSION past
-# a minor that changes those pins means bumping them here too.
+# 4.8-stable source and docs pin (platform 36, build-tools 36.1.0, NDK r29,
+# CMake 3.22.1). Bumping GODOT_VERSION past a minor that changes those pins
+# means bumping them here too.
 ARG GODOT_ANDROID_EXPORT
 ARG TEMURIN_VERSION=17.0.21.1+2
 ARG CMDLINE_TOOLS_BUILD=14742923
 ARG CMDLINE_TOOLS_SHA1=48833c34b761c10cb20bcd16582129395d121b27
 ARG ANDROID_PLATFORM=36
 ARG ANDROID_BUILD_TOOLS_VERSION=36.1.0
-ARG ANDROID_CMAKE_VERSION=3.10.2.4988404
+ARG ANDROID_CMAKE_VERSION=3.22.1
 ARG ANDROID_NDK_VERSION=29.0.14206865
 
 # The GDScript toolkit (gdlint, gdformat, gdparse) for Godot 4 projects,
 # installed with pip below.
-ARG GDTOOLKIT_VERSION=4.5.0
+ARG GDTOOLKIT_VERSION=4.8.0
 
 # The check tools of docs/coding-standard.md section 8, at the versions
 # .github/workflows/ci.yml installs, so `make dod` here and CI run the same
@@ -482,15 +482,16 @@ RUN set -eux; \
 # Android, as the image user and under the allowlisted environment, when the
 # gate is on: Godot reads the JDK and SDK paths from its editor settings,
 # not from the environment a tool call cannot carry (section 5), and a fresh
-# HOME has the defaults (an empty java path, a ~/Android/Sdk that does not
-# exist), so the editor generates its settings file headlessly and the two
-# export/android keys are seeded to the installed paths after it exits,
-# before any later editor run can overwrite them. The probes then run with
+# HOME's defaults point at per-user download locations under
+# ~/.local/share/godot/ that do not exist, so the editor generates its
+# settings file headlessly and the two export/android keys are seeded to the
+# installed paths after it exits, before any later editor run can overwrite
+# them. The probes then run with
 # only HOME, PATH, LANG, LC_ALL, TERM, and TMPDIR set: java, javac, keytool,
 # adb, sdkmanager, and the Rust Android targets must resolve through the
 # symlinks and the homes under HOME, the installed packages must list at
 # their pins, and a trivial crate must cross-compile for aarch64 with
-# CLANG_PATH and the NDK linker set inline (API 24 is Godot 4.7's minSdk).
+# CLANG_PATH and the NDK linker set inline (API 24 is Godot 4.8's minSdk).
 # That proves the linker chain a pure-Rust extension needs; a crate that
 # compiles C sets its per-target CC_/AR_ names (cc's convention, pointed at
 # the API-suffixed NDK clang) and bindgen reads CLANG_PATH — none of those
