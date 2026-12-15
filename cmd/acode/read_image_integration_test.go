@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -20,6 +22,14 @@ import (
 // writeTestPNG writes one small deterministic PNG into the workspace.
 func writeTestPNG(t *testing.T, path string) {
 	t.Helper()
+	if err := os.WriteFile(path, testPNGBytes(t), 0o600); err != nil {
+		t.Fatalf("write fixture PNG: %v", err)
+	}
+}
+
+// testPNGBytes encodes the small deterministic PNG those fixtures share.
+func testPNGBytes(t *testing.T) []byte {
+	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	for y := range 4 {
 		for x := range 4 {
@@ -30,8 +40,25 @@ func writeTestPNG(t *testing.T, path string) {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatalf("encode fixture PNG: %v", err)
 	}
-	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
-		t.Fatalf("write fixture PNG: %v", err)
+	return buf.Bytes()
+}
+
+// writeUndecodablePNG writes a PNG whose IHDR color type disagrees with its
+// scanlines: DecodeConfig accepts the header, a full decode rejects it. It is
+// the shape aharness#83 forwarded to the provider before v0.12.1.
+func writeUndecodablePNG(t *testing.T, path string) {
+	t.Helper()
+	out := testPNGBytes(t)
+	out[25] ^= 4 // IHDR color-type byte: 2 <-> 6, either way scanlines disagree
+	binary.BigEndian.PutUint32(out[29:33], crc32.ChecksumIEEE(out[12:29]))
+	if _, _, err := image.DecodeConfig(bytes.NewReader(out)); err != nil {
+		t.Fatalf("undecodable fixture header must still parse: %v", err)
+	}
+	if _, _, err := image.Decode(bytes.NewReader(out)); err == nil {
+		t.Fatal("undecodable fixture decoded; the regression test would pass vacuously")
+	}
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		t.Fatalf("write undecodable fixture PNG: %v", err)
 	}
 }
 
@@ -227,5 +254,56 @@ func TestBinaryReadImageRefusesTextOnlyModelBeforeReading(t *testing.T) {
 		if strings.Contains(run.log, unwanted) {
 			t.Errorf("session log contains %q:\n%s", unwanted, run.log)
 		}
+	}
+}
+
+// TestBinaryReadImageRejectsUndecodablePNG pins the aharness#83 fix at the
+// host boundary: a header-valid PNG a full decoder rejects is an
+// invalid_image tool failure the model can act on, not a recorded success
+// forwarded to the provider (where it 400s and wedges every later resume).
+// The run must still complete, no image part may reach the second request,
+// and the log must record the failure without image bytes.
+func TestBinaryReadImageRejectsUndecodablePNG(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	workspace := t.TempDir()
+	writeUndecodablePNG(t, filepath.Join(workspace, "shot.png"))
+
+	model := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		if call == 1 {
+			writeJSON(w, 200, readImageToolCallResponse("read the screenshot", "shot.png"))
+			return
+		}
+		if bytes.Contains(body, []byte("data:image/png;base64,")) {
+			t.Errorf("second provider request carries the undecodable image:\n%s", body)
+		}
+		writeJSON(w, 200, chatFinalResponse("the image could not be read"))
+	})
+
+	run := runHarness(t, bin, workspace, filepath.Join(t.TempDir(), "state"), model.url,
+		"-task", "read the screenshot",
+		"-model", "deepseek-v4.1-flash",
+		"-max-turns", "5",
+	)
+	if run.exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+	}
+	if got := len(providerBodies(model)); got != 2 {
+		t.Fatalf("provider calls = %d, want the tool round and the answer", got)
+	}
+	if !strings.Contains(run.stdout, "the image could not be read") {
+		t.Errorf("stdout = %q, want the final assistant text", run.stdout)
+	}
+	for _, want := range []string{
+		`"name":"read_image"`,
+		`"ok":false`,
+		`"code":"invalid_image"`,
+	} {
+		if !strings.Contains(run.log, want) {
+			t.Errorf("session log missing %q:\n%s", want, run.log)
+		}
+	}
+	if strings.Contains(run.log, `"images":[`) {
+		t.Errorf("session log records the undecodable image:\n%s", run.log)
 	}
 }

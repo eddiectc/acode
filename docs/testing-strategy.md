@@ -118,7 +118,8 @@ Cover at least:
   reaches the model, the image part appears in the next provider request, and
   the recorded `tool_result` carries the media type, plus the `unavailable`
   result for a model the catalog marks text-only and for a mid-session switch
-  to one;
+  to one, and the `invalid_image` result (run completes, no image recorded
+  or delivered) for a header-valid PNG a full decoder rejects;
 - TUI and `-ui-json` end to end: startup/seed, streaming before completion,
   slash commands including `/prompt` and `/request` with and without
   `log_requests`, settings, model/effort selection, resume/fork, steering,
