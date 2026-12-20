@@ -55,14 +55,15 @@ refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
 
 The stack image adds the Go and Rust toolchains, the Godot engine rendering
 headlessly on Wayland (cage with Mesa software rendering, §6), gdtoolkit
-(`gdlint`, `gdformat`, `gdparse`) for GDScript, and gh, plus
-`goimports`, `golangci-lint`, and `govulncheck` at the versions
-[ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`,
-`make dod`, `cargo build`, and a push work on the workspace; it is built on
-first run. Godot captures wrap `godot` in cage as the image's render smoke
-does (§6); the project owns its capture scene, the image only the rendering
-capability. It also mounts the credentials of §5, always and read-only, and
-a machine without them still runs.
+(`gdlint`, `gdformat`, `gdparse`) for GDScript, Blender and ffmpeg for asset
+work, and gh, plus `goimports`, `golangci-lint`, and `govulncheck` at the
+versions [ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`,
+`make dod`, `cargo build`, `blender --background`, `ffmpeg`, and a push work
+on the workspace; it is built on first run. Godot captures wrap `godot` in
+cage as the image's render smoke does (§6); the project owns its capture
+scene, the image only the rendering capability. It also mounts the
+credentials of §5, always and read-only, and a machine without them still
+runs.
 
 `web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
 with `crawl4ai` is a startup error, and that list is what lets `web_render` name
@@ -179,7 +180,7 @@ still leave a process behind.
 |---|---|---|
 | Workspace | the project directory, read-write | The code the agent edits. Mount it at the **same absolute path** it has on the host. |
 | State | `/home/acode/.acode`, a named volume | Sessions, the catalog cache, and the config file. |
-| Build caches | named volumes | `/home/acode/go/pkg/mod` and `/home/acode/.cache/go-build`, so a rebuild is not cold. |
+| Build caches | named volumes | `/home/acode/go/pkg/mod`, `/home/acode/.cache/go-build`, and `/home/acode/.cargo/registry`, so a rebuild is not cold and a checked-in Rust asset crate does not refetch crates per one-off container. |
 | Credentials | three read-only binds from `compose.yaml` | Always mounted: the `gh` login, the commit identity, and `.ssh` (§5). An absent one is simply absent. |
 
 A session records its workspace and `-resume` reuses that recorded path, so an
@@ -366,17 +367,28 @@ build -trimpath -ldflags "-X main.version=vX.Y.Z" -o dist/linux/<arch>/acode
 ### Adding a toolchain
 
 The stack image, [`compose/Dockerfile`](../compose/Dockerfile), is a `golang`
-base: the released binary, gh, the Go check tools, Go, Rust, and Godot —
-Godot rendering through cage's headless Wayland backend with Mesa software
-rendering (llvmpipe, lavapipe) — plus gdtoolkit for GDScript. Its render
-smoke there is the capture recipe. That file states the pins and components,
-and a [`compose.local.yaml`](../compose.local.yaml.example) override sets the
-Godot version and its 2 GB export packs. One opt-in adds several GB more:
-`GODOT_ANDROID_EXPORT=1` builds in Temurin JDK 17 and the Android SDK/NDK at
-the tracked version's own source pins, licenses accepted, `adb`/`sdkmanager`
-on PATH, the Rust Android targets, and editor settings seeded to those paths;
-export also needs the templates, amd64 only. §3 has no volume for the Rust
-registry cache.
+base: the released binary, gh, the Go check tools, Go, Rust, Godot —
+rendering through cage's headless Wayland backend with Mesa software
+rendering (llvmpipe, lavapipe) — gdtoolkit for GDScript, Blender, and ffmpeg.
+Its render smoke there is the capture recipe. That file states the pins and
+components, and a [`compose.local.yaml`](../compose.local.yaml.example)
+override sets the Godot version and its 2 GB export packs. One opt-in adds
+several GB more: `GODOT_ANDROID_EXPORT=1` builds in Temurin JDK 17 and the
+Android SDK/NDK at the tracked version's own source pins, licenses accepted,
+`adb`/`sdkmanager` on PATH, the Rust Android targets, and editor settings
+seeded to those paths; export also needs the templates, amd64 only.
+
+Blender is amd64 only, so the stack image is too. It comes from the official
+tarball with its embedded Python, which is not the system `python3` kept for
+gdtoolkit only; `--background` scripting and glTF export need no display, and
+a run that needs one is expected to use the same cage and Mesa software stack
+as a Godot capture (the render smoke wraps the client that way), with no X11
+server or Xvfb added; that display run is unverified (§7). Scripted pixel work
+uses the Go and Rust toolchains the image already carries, not Pillow or
+numpy: a checked-in Go program, or a Rust crate with `Cargo.lock` committed,
+is the asset's source of truth. ffmpeg encodes captured frames into clips.
+The Dockerfile smokes a Blender cube `.glb` through Godot's import and an
+ffmpeg encode of the captured render frame.
 
 A third language copies that file, swaps the toolchain stages for its own, and
 selects the copy per machine in
@@ -402,42 +414,27 @@ Do not add a toolchain to the published `Dockerfile`: the distribution's
 `golang-go` trails `go.mod`, a distroless base has no `/bin/sh`, which is what
 `run_command` runs, and it would be dead weight for every other workspace.
 
-## 7. Continuous integration
-
-| Workflow | Trigger | Result |
-|---|---|---|
-| [ci.yml](../.github/workflows/ci.yml) | push to `main`, pull request, manual | Runs `make dod`: the coding standard's §8 gates plus `docs-check`. |
-| [release.yml](../.github/workflows/release.yml) | push to `main` or a `v*` tag, pull request, manual | Builds the binaries, attaches them to a tag's GitHub Release, and publishes `ghcr.io/eddiectc/acode` from those binaries. |
-
-| Event | Image tags | Release assets |
-|---|---|---|
-| Push to `main` | `latest`, `sha-<short>` | none |
-| Tag `vX.Y.Z` | `vX.Y.Z`, `vX.Y`, `vX`, `sha-<short>` | tarballs, `SHA256SUMS`, attestation |
-| Pull request | none; all four binaries and a `linux/amd64` image build | none |
-
-A manual dispatch publishes nothing, and `latest` tracks `main` HEAD, so pin a
-tag or digest. Windows is not built: `/bin/sh`, the manual PTY smoke, and
-`syscall.SIGTERM` are Unix. The branch and tagging contract is in
-[release.md](release.md).
-
-## 8. Verification status
+## 7. Verification status
 
 Checked: the base image tags resolve; UID and GID 1000 are free in
 `debian:trixie-slim`; `CGO_ENABLED=0` yields a static binary; the Dockerfile is
 clean under `hadolint` 2.12.0 and both workflows parse under `actionlint`;
-`make dist` plus the §7 packaging loop produced a matching `SHA256SUMS`. The
-`goimports`, `golangci-lint`, and `govulncheck` pins install and run under the
-stack image's Go 1.27.5, and `make dod` passes with them. The Godot assets,
-sums, headless import/export, cage/Mesa packages (trixie EGL loader is
-`libegl1` beside `libegl-mesa0`), and the shipped render-smoke RUN body were
-checked outside the image against packages extracted to a scratch root:
-Godot 4.8 through cage's Wayland backend saved a PNG with the drawn green
-centre pixel, quit 0, and a Forward+ variant passed on lavapipe. Not a built
-image. gdtoolkit 4.8.0 likewise passed its pip smoke in a scratch venv, as
-did the Android gate's pins: Temurin 17 with its checksum list, cmdline-tools
-20.0 with licenses accepted, platform-tools, build-tools 36.1.0, platform
-36, cmake 3.22.1, NDK r29, seeded editor settings, and a cargo aarch64 `.so`
-at API 24.
+`make dist` plus the release packaging loop produced a matching `SHA256SUMS`.
+The `goimports`, `golangci-lint`, and `govulncheck` pins install and run under
+the stack image's Go 1.27.5, and `make dod` passes with them. Off-image, against
+packages extracted to a scratch root: Godot 4.8's assets, sums, headless
+import/export, cage/Mesa packages (trixie's EGL loader is `libegl1` beside
+`libegl-mesa0`), and shipped render-smoke body saved a PNG with the drawn green
+centre pixel and quit 0, and a Forward+ variant passed on lavapipe; gdtoolkit
+4.8.0 passed its pip smoke in a scratch venv; the Android gate's pins passed
+(Temurin 17 with its checksum list, cmdline-tools 20.0 with licenses accepted,
+platform-tools, build-tools 36.1.0, platform 36, cmake 3.22.1, NDK r29, seeded
+editor settings, and a cargo aarch64 `.so` at API 24); Blender 5.2.6's tarball
+matched the release's `.sha256`, ran with the cage/Mesa libraries plus
+`libxi6`, `libxfixes3`, and `libopengl0`, exported a cube `.glb` through its
+embedded Python, and Godot imported the scene; ffmpeg 7.1.6 encoded the
+captured Godot frame into a 10-frame H.264 1280x720 MP4 and decoded a frame
+back. Not a built image.
 
 For §1, both engines resolve `compose.yaml` alone and merged with
 `compose.podman.yaml`, the launchers' argv was accepted by the real parsers, and
@@ -458,11 +455,12 @@ Not verified: a `docker build` and `docker run` (the run above was rootless
 Podman); a TUI session on a real terminal; a real-provider run through the
 gateway; one end-to-end `release.yml` run. The current `compose/Dockerfile` has
 not been built: its `FROM`, `USER` switch, the gh fetch, the `go install`, the
-Rust, Godot, gdtoolkit, cage, and Android steps, and a multi-arch build are
-open, and `hadolint` 2.12.0 reports two DL3003 warnings. The launchers create
-the credential paths and read `image:` and `build:` from the merged config,
-checked against recorded `compose config` output, not a live engine; the
-`setns()`/`CAP_SYS_ADMIN` explanation is reasoned, and so is whether host
+Rust, Godot, gdtoolkit, Blender, ffmpeg, cage, and Android steps are open, and
+`hadolint` 2.12.0 reports two DL3003 warnings. A Blender run needing a display
+under cage is unverified, as is a volume-backed Cargo registry. The launchers
+create the credential paths and read `image:` and `build:` from the merged
+config, checked against recorded `compose config` output, not a live engine;
+the `setns()`/`CAP_SYS_ADMIN` explanation is reasoned, and so is whether host
 networking clears the `conmon bytes ""` create failure. From inside the stack,
 acode reaching the four loopback ports, the healthcheck probes, the SearXNG
 override of `settings.yml`, the Crawl4AI and obscura tokens, the pass-through

@@ -2,7 +2,8 @@
 
 # acode for the local compose stack: Go and Rust toolchains, the Godot engine
 # rendering headlessly on Wayland (cage with Mesa software rendering), the
-# GDScript toolkit (gdtoolkit), the released binary, the GitHub CLI, the Go
+# GDScript toolkit (gdtoolkit), Blender for headless 3D asset export, ffmpeg
+# for frame-to-clip encoding, the released binary, the GitHub CLI, the Go
 # check tools, and opt-in (GODOT_ANDROID_EXPORT) the Android export toolchain,
 # so the agent can build, test, lint, and push the workspace it edits. The
 # published image stays toolchain-free; this one is a build environment. See
@@ -66,6 +67,13 @@ ARG GH_VERSION=2.105.0
 ARG GODOT_VERSION=4.8-stable
 ARG GODOT_EXPORT_TEMPLATES=0
 
+# The Blender release the image carries, from Blender's official tarball.
+# Blender publishes a Linux x64 build only, so the stack image is amd64 only
+# and the RUN below fails on another architecture. The hash is compared
+# against the release's own .sha256 list rather than typed in, the way the
+# Godot step uses its list.
+ARG BLENDER_VERSION=5.2.6
+
 # The Android export toolchain, when GODOT_ANDROID_EXPORT=1 (see the RUN
 # below): a pinned Temurin JDK 17, because trixie ships no openjdk-17 package
 # and Godot 4.8 requires Java 17; the Google commandline-tools build whose
@@ -100,8 +108,9 @@ ARG GOVULNCHECK_VERSION=v1.9.0
 # dpkg.
 COPY --from=release /usr/local/bin/acode /usr/local/bin/acode
 
-# The packages that base does not supply. unzip is build-time only: it opens
-# the Godot release zip and template pack below. libfontconfig1 is run time: the
+# The packages that base does not supply. unzip and xz-utils are used only at
+# build time: they open the Godot release zip and template pack and the Blender
+# release tarball below. libfontconfig1 is run time: the
 # engine opens it with dlopen for system font lookup, and without it every
 # headless import prints "Unable to load fontconfig, system font support is
 # disabled". cage and Mesa are Godot's display and software renderers: cage
@@ -125,14 +134,19 @@ COPY --from=release /usr/local/bin/acode /usr/local/bin/acode
 # Individual Debian package versions are not pinned, for the
 # reason the published Dockerfile gives: the base image digest is the control.
 # python3-pip supplies pip3 for the gdtoolkit install below: the golang base
-# carries python3 itself but no pip module.
+# carries python3 itself but no pip module. ffmpeg encodes captured frames into
+# clips. Blender bundles most of its shared libraries in /opt/blender; the
+# cage/Mesa packages above provide the X11, GL, Vulkan, and xkbcommon libraries
+# it links, and libxi6, libxfixes3, and libopengl0 are the three it needs that
+# set does not supply.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      libfontconfig1 unzip python3-pip \
+      libfontconfig1 unzip xz-utils python3-pip ffmpeg \
       cage libgl1-mesa-dri libegl1 libegl-mesa0 \
       libvulkan1 mesa-vulkan-drivers \
       libwayland-egl1 libwayland-cursor0 libxkbcommon0 \
+      libxi6 libxfixes3 libopengl0 \
  && rm -rf /var/lib/apt/lists/*
 
 # The user, its HOME, the state directory, the cache directories of
@@ -142,10 +156,12 @@ RUN apt-get update \
 # volume, so every level of the user's GOPATH is listed here and the final ENV
 # points GOPATH at it. install -d applies ownership to each operand, not to the
 # parents it has to create, so one line per level is what makes the tree
-# writable. The two Rust homes are created under HOME and owned by the user,
-# because the COPY below merges into an existing directory and keeps that
-# ownership: rustup and cargo have to create entries in them, while the toolchain
-# files the copy brings stay root-owned.
+# writable. The two Rust homes and the cargo registry cache directory under
+# .cargo are created under HOME and owned by the user, because the COPY below
+# merges into an existing directory and keeps that ownership: rustup and cargo
+# have to create entries in them, while the toolchain files the copy brings
+# stay root-owned. The registry directory is the mountpoint for the cache
+# volume of docs/container.md section 3.
 USER root
 RUN groupadd --gid "${GID}" acode \
  && useradd --uid "${UID}" --gid "${GID}" --create-home \
@@ -167,7 +183,7 @@ RUN groupadd --gid "${GID}" acode \
       /home/acode/.local/share/godot \
       /home/acode/.local/share/godot/export_templates \
  && install -d -o "${UID}" -g "${GID}" -m 0755 \
-      /home/acode/.rustup /home/acode/.cargo
+      /home/acode/.rustup /home/acode/.cargo /home/acode/.cargo/registry
 
 # gh, from the release .deb rather than apt-get: trixie ships 2.46.0, which the
 # CLI maintainers call broken. The checksum comes from the release's own list
@@ -237,6 +253,38 @@ RUN set -eux; \
     fi; \
     rm -rf "${dir}"; \
     godot --headless --version
+
+# Blender, from the official release tarball rather than a distribution
+# package: trixie ships no Blender, and the official build embeds its own
+# Python, which is not wired to the system python3 the gdtoolkit step uses.
+# Only a Linux x64 tarball is published, so the stack image builds on amd64
+# only and fails here on another architecture with the reason. The hash is
+# compared against the release's own .sha256 list rather than typed in, the
+# way the Godot step uses its list. The tarball is unpacked and dropped in
+# this one RUN so the download never reaches a layer.
+RUN set -eux; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    if [ "${arch}" != "amd64" ]; then \
+      echo "blender: no official linux-${arch} release; build on amd64" >&2; \
+      exit 1; \
+    fi; \
+    series="${BLENDER_VERSION%.*}"; \
+    base="https://download.blender.org/release/Blender${series}"; \
+    txz="blender-${BLENDER_VERSION}-linux-x64.tar.xz"; \
+    dir="$(mktemp -d)"; \
+    curl -fsSLo "${dir}/${txz}" "${base}/${txz}"; \
+    curl -fsSLo "${dir}/blender-${BLENDER_VERSION}.sha256" \
+      "${base}/blender-${BLENDER_VERSION}.sha256"; \
+    want="$(awk -v f="${txz}" '($2 == f) { print $1 }' \
+      "${dir}/blender-${BLENDER_VERSION}.sha256")"; \
+    got="$(sha256sum "${dir}/${txz}")"; \
+    test -n "${want}"; \
+    test "${want}" = "${got%% *}"; \
+    tar -xJf "${dir}/${txz}" -C /opt; \
+    mv "/opt/blender-${BLENDER_VERSION}-linux-x64" /opt/blender; \
+    ln -s /opt/blender/blender /usr/local/bin/blender; \
+    rm -rf "${dir}"; \
+    blender --background --version
 
 # The Android export toolchain, when GODOT_ANDROID_EXPORT=1: Temurin JDK 17
 # and the Android SDK at /opt/android-sdk, with licenses accepted here so
@@ -393,8 +441,9 @@ RUN set -eux; \
 # matters and an inherited ENV would hide a home a child cannot find. A real link
 # proves the C toolchain and libc headers, clippy and rustfmt prove the two
 # components the minimal profile omits, and the probes prove that the bin
-# directory `cargo install` writes to and the toolchain root rustup adds under
-# accept a new entry. The official image's `cargo/env` is a PATH export naming
+# directory `cargo install` writes to, the registry cache directory the volume
+# mounts, and the toolchain root rustup adds under accept a new entry. The
+# official image's `cargo/env` is a PATH export naming
 # /usr/local/cargo, which the copy above moves and no `/bin/sh -c` child sources.
 RUN set -eux; \
     smoke="$(mktemp -d)"; \
@@ -409,6 +458,8 @@ RUN set -eux; \
     rm -f "${CARGO_HOME}/env"; \
     : > "${CARGO_HOME}/bin/.writable"; \
     rm "${CARGO_HOME}/bin/.writable"; \
+    : > "${CARGO_HOME}/registry/.writable"; \
+    rm "${CARGO_HOME}/registry/.writable"; \
     : > "${RUSTUP_HOME}/toolchains/.writable"; \
     rm "${RUSTUP_HOME}/toolchains/.writable"
 
@@ -460,7 +511,10 @@ RUN set -eux; \
 # one client and exits with it, so there is no display server to start,
 # poll, or stop; XDG_RUNTIME_DIR and the backend selection are set inline
 # because a run_command child gets neither (docs/container.md section 5):
-# a tool call wraps its capture command in cage the same way.
+# a tool call wraps its capture command in cage the same way. The captured
+# shot.png then feeds the ffmpeg smoke: loop it into a one-second H.264 clip,
+# assert the codec and 1280x720 geometry with ffprobe, and decode a frame back,
+# so the build proves captured frames become a clip.
 RUN set -eux; \
     proj="$(mktemp -d)"; \
     xdg="$(mktemp -d)"; \
@@ -477,7 +531,52 @@ RUN set -eux; \
       WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 LIBGL_ALWAYS_SOFTWARE=1 \
       timeout 120 cage -- godot --display-driver wayland --path "${proj}"; \
     test -s "${proj}/shot.png"; \
+    env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+      TMPDIR=/tmp ffmpeg -v error -y -loop 1 -framerate 10 \
+      -i "${proj}/shot.png" -frames:v 10 -c:v libx264 -pix_fmt yuv420p \
+      "${proj}/clip.mp4"; \
+    test -s "${proj}/clip.mp4"; \
+    probe="$(env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+      TERM=xterm TMPDIR=/tmp ffprobe -v error -select_streams v:0 \
+      -show_entries stream=codec_name,width,height -of csv=p=0 \
+      "${proj}/clip.mp4")"; \
+    test "${probe}" = "h264,1280,720"; \
+    env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+      TMPDIR=/tmp ffmpeg -v error -y -i "${proj}/clip.mp4" \
+      -frames:v 1 "${proj}/frame.png"; \
+    test -s "${proj}/frame.png"; \
     rm -rf "${xdg}" "${proj}"
+
+# Blender and the Godot import of its output, as the image user and under the
+# allowlisted environment: `--background` scripting needs no display (a run
+# that needs one is expected to use the cage wrapper above; that display run
+# is unverified), the script exports a cube as
+# GLB through Blender's embedded Python, and Godot's headless import must
+# produce the imported scene. The GLB magic is checked beside the non-empty
+# file, and the import makes the smoke evidence of an asset Godot can load
+# rather than an export alone.
+RUN set -eux; \
+    proj="$(mktemp -d)"; \
+    log="$(mktemp)"; \
+    printf 'config_version=5\n\n[application]\n\nconfig/name="glb-smoke"\n' \
+      > "${proj}/project.godot"; \
+    printf 'import sys\nimport bpy\n\nout = sys.argv[sys.argv.index("--") + 1]\nbpy.ops.wm.read_factory_settings(use_empty=True)\nbpy.ops.mesh.primitive_cube_add()\nbpy.ops.export_scene.gltf(filepath=out, export_format="GLB")\n' \
+      > "${proj}/cube.py"; \
+    env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+      TMPDIR=/tmp timeout 120 \
+      blender --background --python "${proj}/cube.py" -- "${proj}/cube.glb" \
+      > "${log}" 2>&1 || { cat "${log}" >&2; exit 1; }; \
+    test -s "${proj}/cube.glb" || { cat "${log}" >&2; exit 1; }; \
+    test "$(head -c 4 "${proj}/cube.glb")" = "glTF" \
+      || { cat "${log}" >&2; exit 1; }; \
+    env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm \
+      TMPDIR=/tmp godot --headless --path "${proj}" --import \
+      > "${log}" 2>&1 || { cat "${log}" >&2; exit 1; }; \
+    test -n "$(find "${proj}/.godot/imported" \
+      -name 'cube.glb-*.scn' -size +0 2>/dev/null)" \
+      || { cat "${log}" >&2; exit 1; }; \
+    rm -rf "${proj}"; \
+    rm -f "${log}"
 
 # Android, as the image user and under the allowlisted environment, when the
 # gate is on: Godot reads the JDK and SDK paths from its editor settings,
