@@ -22,8 +22,8 @@ feature branches, not GitFlow.
 There is no `develop` branch, no `release/*` branch, and no `hotfix/*` branch.
 GitFlow's two long-lived branches exist to buffer a release while `develop`
 moves on; this project publishes `latest` from `main` on every commit
-([container §7](container.md#7-continuous-integration)), so a second long-lived
-branch would either diverge from `latest` or be a second name for `main`.
+([§5](#5-continuous-integration)), so a second long-lived branch would either
+diverge from `latest` or be a second name for `main`.
 
 A release is a **tag on a `main` commit**, not a branch. That keeps the shipped
 image, the tagged source, and the version the binary reports as one identity.
@@ -90,7 +90,7 @@ A release is three steps, in this order:
    which stamps the version from the tag, builds the `linux` and `darwin`
    binaries, attaches their tarballs and a `SHA256SUMS` file to the GitHub
    Release, and publishes the container image built from the same linux
-   binaries ([container §7](container.md#7-continuous-integration)). The
+   binaries ([§5](#5-continuous-integration)). The
    annotated tag message is the release note; the job reads it from the tag
    object, and fails rather than publishing if the tag carries none.
 
@@ -110,7 +110,24 @@ patch. If the bad release is already published, do not delete the tag: publish
 the next patch and mark the old one as withdrawn. Deleting a tag leaves a
 published image and a GitHub Release that no longer have a matching source tag.
 
-## 5. What is enforced, and what is convention
+## 5. Continuous integration
+
+| Workflow | Trigger | Result |
+|---|---|---|
+| [ci.yml](../.github/workflows/ci.yml) | push to `main`, pull request, manual | Runs `make dod`: the coding standard's §8 gates plus `docs-check`. |
+| [release.yml](../.github/workflows/release.yml) | push to `main` or a `v*` tag, pull request, manual | Builds the binaries, attaches them to a tag's GitHub Release, and publishes `ghcr.io/eddiectc/acode` from those binaries. |
+
+| Event | Image tags | Release assets |
+|---|---|---|
+| Push to `main` | `latest`, `sha-<short>` | none |
+| Tag `vX.Y.Z` | `vX.Y.Z`, `vX.Y`, `vX`, `sha-<short>` | tarballs, `SHA256SUMS`, attestation |
+| Pull request | none; all four binaries and a `linux/amd64` image build | none |
+
+A manual dispatch publishes nothing, and `latest` tracks `main` HEAD, so pin a
+tag or digest. Windows is not built: `/bin/sh`, the manual PTY smoke, and
+`syscall.SIGTERM` are Unix.
+
+## 6. What is enforced, and what is convention
 
 | Rule | Enforced by |
 |---|---|

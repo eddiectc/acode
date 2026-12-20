@@ -8,13 +8,14 @@ name: acode-stack
 services:
   acode:
     # The stack image: Go and Rust toolchains, the Godot engine rendering
-    # headlessly on Wayland (cage with Mesa), gdtoolkit for GDScript, the
-    # released binary, gh, and the pinned Go check tools, so `go build`,
-    # `go test`, `make dod`, `cargo build`, `godot --headless --import`,
-    # `gdlint` on a GDScript file, a rendered Godot frame through its Wayland
-    # driver for screenshot evidence, and a push work on the workspace
-    # (docs/container.md section 6). Another language copies compose/Dockerfile
-    # and points `dockerfile:` at it.
+    # headlessly on Wayland (cage with Mesa), gdtoolkit for GDScript, Blender
+    # and ffmpeg for asset work, the released binary, gh, and the pinned Go
+    # check tools, so `go build`, `go test`, `make dod`, `cargo build`,
+    # `godot --headless --import`, `gdlint` on a GDScript file, a rendered
+    # Godot frame through its Wayland driver for screenshot evidence,
+    # `blender --background --python`, `ffmpeg`, and a push work on the
+    # workspace (docs/container.md section 6). Another language copies
+    # compose/Dockerfile and points `dockerfile:` at it.
     build:
       context: .
       dockerfile: compose/Dockerfile
@@ -74,6 +75,7 @@ services:
       - acode-state:/home/acode/.acode
       - go-mod-cache:/home/acode/go/pkg/mod
       - go-build-cache:/home/acode/.cache/go-build
+      - cargo-registry-cache:/home/acode/.cargo/registry
       # Always on, and read-only. A machine with none of these still runs: the
       # launchers create an empty directory or file first, so gh reports no
       # login and ssh finds no key instead of the engine leaving root-owned
@@ -235,4 +237,5 @@ volumes:
   acode-state:
   go-mod-cache:
   go-build-cache:
+  cargo-registry-cache:
   searxng-cache:

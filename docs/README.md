@@ -46,11 +46,11 @@ and limits.
 | [configuration.md](configuration.md) | Flag > environment > config file > default precedence, the JSON config file, and environment variables |
 | [coding-standard.md](coding-standard.md) | Normative Go practice, dependencies, testing, and §8 review gates |
 | [commands.md](commands.md) | Shipped slash commands: invocation, autocomplete, arguments, key equivalents, scope, and `-ui-json` mapping |
-| [container.md](container.md) | The compose stack and its launcher scripts, the published image, mounts, user mapping, secrets, network modes, image builds, and the release CI |
+| [container.md](container.md) | The compose stack and its launcher scripts, the published image, mounts, user mapping, secrets, network modes, and image builds |
 | [definition-of-done.md](definition-of-done.md) | Normative completion checklist for every change |
 | [isolation.md](isolation.md) | The execution boundary, the bubblewrap launcher, and when to use a container or VM |
 | [limits.md](limits.md) | CLI, input, TUI, and `-ui-json` caps; SDK-owned caps link to aharness |
-| [release.md](release.md) | Branch model, commit wording, pull-request gating, and release tagging |
+| [release.md](release.md) | Branch model, commit wording, pull-request gating, continuous integration and image publishing, and release tagging |
 | [review.md](review.md) | How a change is reviewed: reviewer independence, review size, what a review must produce, review by an agent, rounds, and the evidence for each rule |
 | [testing-strategy.md](testing-strategy.md) | Config, integration, TUI/headless, fuzz, and manual smoke layers |
 | [web-render.md](web-render.md) | The `web_render` host tool: configuration, call contract, output, safety, deployment, and verification |

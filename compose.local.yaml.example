@@ -9,9 +9,10 @@
 services:
   acode:
     # The stack builds compose/Dockerfile: Go and Rust toolchains, the Godot
-    # engine, gdtoolkit for GDScript, the released binary, gh, and the pinned
-    # Go check tools. A workspace in another language copies that file, swaps
-    # the toolchain stages for its own, and points this at the copy. The
+    # engine, gdtoolkit for GDScript, Blender for headless 3D asset export,
+    # ffmpeg for frame-to-clip encoding, the released binary, gh, and the
+    # pinned Go check tools. A workspace in another language copies that file,
+    # swaps the toolchain stages for its own, and points this at the copy. The
     # tracked image: has to be replaced too, or the build lands on the stack's
     # own tag.
     #
