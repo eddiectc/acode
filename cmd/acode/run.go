@@ -307,14 +307,17 @@ func executeEngineRun(cfg config, host *engine.Host, stdin io.Reader, stdout, st
 		"search_timeout_ms", tools.SearchTimeout.Milliseconds(),
 		"web_timeout_ms", cfg.WebTimeout.Milliseconds(),
 		"web_fetch_provider", cfg.WebFetchProvider,
-		"web_fetch_host", webFetchHost(cfg.WebFetchURL),
+		"web_fetch_host", endpointHost(cfg.WebFetchURL),
 		"web_allowed_origins", len(cfg.WebAllowedOrigins),
 		"web_render_configured", cfg.WebRenderURL != "",
-		"web_render_host", webRenderHost(cfg.WebRenderURL),
+		"web_render_host", endpointHost(cfg.WebRenderURL),
 		"web_render_timeout_ms", cfg.WebRenderTimeout.Milliseconds(),
 		// A batch run reaches web_render only when this invocation named the
 		// origins; see webRenderPolicy.
 		"web_render_approved", cfg.WebAllowedOriginsFlagged,
+		"image_generation_configured", cfg.ImageGenerationURL != "",
+		"image_generation_host", endpointHost(cfg.ImageGenerationURL),
+		"image_generation_timeout_ms", cfg.ImageGenerationTimeout.Milliseconds(),
 		"config", configState(cfg.ConfigPath),
 	)
 	if cfg.Token == "" && !baseURLIsLoopback(cfg.BaseURL) {
@@ -402,16 +405,20 @@ func engineExitCode(err error) int {
 // explicit model leaves it nil and read_image lets the provider decide.
 func toolOptions(cfg config, tmpDir, workDir string) tools.Options {
 	return tools.Options{
-		TmpDir:            tmpDir,
-		WorkDir:           workDir,
-		SearXNGURL:        cfg.SearXNGURL,
-		UserAgent:         acodeUserAgent(cfg.HarnessVersion),
-		WebTimeout:        cfg.WebTimeout,
-		WebFetchProvider:  cfg.WebFetchProvider,
-		WebFetchURL:       cfg.WebFetchURL,
-		WebFetchKey:       cfg.WebFetchKey,
-		WebAllowedOrigins: cfg.WebAllowedOrigins,
-		ImageInput:        cfg.ImageInput,
+		TmpDir:                 tmpDir,
+		WorkDir:                workDir,
+		SearXNGURL:             cfg.SearXNGURL,
+		UserAgent:              acodeUserAgent(cfg.HarnessVersion),
+		WebTimeout:             cfg.WebTimeout,
+		WebFetchProvider:       cfg.WebFetchProvider,
+		WebFetchURL:            cfg.WebFetchURL,
+		WebFetchKey:            cfg.WebFetchKey,
+		WebAllowedOrigins:      cfg.WebAllowedOrigins,
+		ImageInput:             cfg.ImageInput,
+		ImageGenerationURL:     cfg.ImageGenerationURL,
+		ImageGenerationKey:     cfg.ImageGenerationKey,
+		ImageGenerationModel:   cfg.ImageGenerationModel,
+		ImageGenerationTimeout: cfg.ImageGenerationTimeout,
 	}
 }
 

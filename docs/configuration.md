@@ -45,18 +45,14 @@ before the file is read, and a key in the file cannot move its own location.
 {
   "model": "deepseek-v4.1-flash",
   "provider_base_url": "https://opencode.ai/inference/go/v1",
-  "searxng_url": "http://127.0.0.1:8080",
   "web_allowed_origins": ["http://127.0.0.1:8888"],
   "max_turns": 40,
-  "max_subagents": 8,
   "http_timeout": "10m",
   "thinking_effort": "high",
   "ui_rich": true,
-  "ui_expand_all": false,
-  "ui_theme": "solarized-dark",
-  "agent_overrides": {
-    "reviewer": {"model": "kimi-k2.7-code", "max_turns": 12}
-  }
+  "image_generation_url": "https://images.example.test/v1",
+  "image_generation_model": "gpt-image-1",
+  "agent_overrides": {"reviewer": {"model": "kimi-k2.7-code", "max_turns": 12}}
 }
 ```
 
@@ -81,6 +77,10 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `web_render_url` | string | `-web-render-url` / `ACODE_WEB_RENDER_URL` | CDP endpoint for `web_render`: absolute `ws`, `wss`, `http`, or `https` with no userinfo, query, or fragment. Empty keeps the tool registered and it returns `unavailable`. With no `web_allowed_origins` entry it starts and denies every target. In `-batch` and `-ui-json` it also needs `-web-allowed-origins` on the invocation. [web-render.md](web-render.md) owns the behavior. |
 | `web_render_key` | string | `-web-render-key` / `ACODE_WEB_RENDER_KEY` | Optional CDP bearer token; sent in the WebSocket upgrade and, when the endpoint is resolved through `/json/version`, in that discovery request; never logged. Requires an endpoint. Prefer the environment. |
 | `web_render_timeout` | duration | `-web-render-timeout` / `ACODE_WEB_RENDER_TIMEOUT` | One `web_render` call, from discovery through capture. Must be positive and at most 120s; default 30s. |
+| `image_generation_url` | string | `-image-generation-url` / `ACODE_IMAGE_GENERATION_URL` | OpenAI-compatible `generate_image` base URL: absolute http(s), no userinfo, query, or fragment; trailing slashes are trimmed; at most 8 KiB. Empty keeps the tool registered and it returns `unavailable`. A model or key without the endpoint, or an endpoint without the model, is a config error (exit 2) at startup. |
+| `image_generation_model` | string | `-image-generation-model` / `ACODE_IMAGE_GENERATION_MODEL` | Provider image model, required with the endpoint; at most 256 bytes; control characters are rejected. |
+| `image_generation_key` | string | `-image-generation-key` / `ACODE_IMAGE_GENERATION_KEY` | Optional bearer token sent only to the image provider; at most 4 KiB; control characters are rejected; never logged. Prefer the environment. |
+| `image_generation_timeout` | duration | `-image-generation-timeout` / `ACODE_IMAGE_GENERATION_TIMEOUT` | One `generate_image` provider request, including body reads. Must be positive and at most 600s; default 120s. |
 | `thinking_effort` | string | `-thinking-effort` / `ACODE_THINKING_EFFORT` | `default` clears. |
 | `max_turns` | integer | `-max-turns` / `ACODE_MAX_TURNS` | 0 is unlimited; negative is invalid. |
 | `max_total_tokens` | integer | `-max-total-tokens` / `ACODE_MAX_TOTAL_TOKENS` | 0 is unlimited; negative is invalid. Child (delegated) tokens count against it. |
@@ -104,10 +104,10 @@ shows the saved value or the current effective value, the winning layer (`file`,
 `flag`, `env`, or `current`), and validates the file's own values before each
 atomic 0600 replacement. A saved value applies at the next startup; `ui_rich`,
 `ui_expand_all`, and `ui_theme` also apply to the current process immediately.
-`web_fetch_key` and `web_render_key` are never displayed, prefilled, or echoed;
-each row reports whether it is set. A `web_fetch` provider/endpoint pair that
-the next startup would reject is a warning in the browser, not a refused write,
-because either half can be entered first.
+`web_fetch_key`, `web_render_key`, and `image_generation_key` are never
+displayed, prefilled, or echoed; each row reports whether it is set. A partial
+`web_fetch` pair or `generate_image` provider the next startup would reject is a
+warning in the browser, not a refused write: fields can be entered in either order.
 `web_allowed_origins` is edited as a comma-separated list; a non-empty list with
 `crawl4ai` is refused, including when a flag or environment layer supplies the
 other half, because that provider cannot enforce it. A `web_render_key` with no
@@ -124,14 +124,14 @@ Deliberately **not** configurable in the file:
 |---|---|
 | Provider token (`ACODE_PROVIDER_TOKEN`) | A secret does not belong on disk in this harness; keep it in the environment or a secret manager. |
 | State directory (`-state-dir` / `ACODE_STATE_DIR`) | It locates the file itself, so it cannot be self-referential. |
-| Task, `-task-file`, `-resume`, `-fork` | Per-invocation inputs; a sticky task or session would be a footgun. |
+| Task, `-task-file`, `-resume`, `-fork`, `-batch`, `-ui-json`, `-ui-size`, `-stream`, `-version`, `-list-models`, `-refresh-models` | Per-invocation inputs: a sticky task or session would be a footgun, and front-end and terminal-action selection is per invocation. |
 | Workspace instructions (`AGENTS.md`) | Fixed policy: a new session seeds the workspace-root file into the prompt; no flag, environment variable, or config key disables, repoints, or resizes it ([limits](limits.md) records the cap). |
 | Agent definitions | They are files under `<state-dir>/agents/`, not config keys: a definition carries a tool grant and a prompt, and a settings surface must not widen authority without editing a file. The `agent_overrides` object changes only routing settings (§2.2). |
-| `-batch`, `-ui-json`, `-ui-size`, `-stream`, `-version`, `-list-models`, `-refresh-models` | Front-end and terminal-action selection is per invocation. |
 | `ACODE_IMAGE_PROTOCOL` | A terminal capability, not harness configuration. |
 
-Every key is validated even when a higher layer wins, so a broken file is
-reported instead of hiding behind a flag.
+A key is validated in its own layer even when a higher layer wins, and
+cross-field rules are checked on the resolved values. The `generate_image` model
+and key have no field-level validator, so an overridden bad value is not reported.
 
 The agent directory is derived, not configured. Operator definitions live in
 `<state-dir>/agents/*.md`, replacing a role shipped with acode by exact name:
@@ -230,6 +230,10 @@ browsers report that settings cannot be saved.
 | `ACODE_WEB_RENDER_URL` | `-web-render-url` |
 | `ACODE_WEB_RENDER_KEY` | `-web-render-key` |
 | `ACODE_WEB_RENDER_TIMEOUT` | `-web-render-timeout` |
+| `ACODE_IMAGE_GENERATION_URL` | `-image-generation-url` |
+| `ACODE_IMAGE_GENERATION_MODEL` | `-image-generation-model` |
+| `ACODE_IMAGE_GENERATION_KEY` | `-image-generation-key` |
+| `ACODE_IMAGE_GENERATION_TIMEOUT` | `-image-generation-timeout` |
 | `ACODE_THINKING_EFFORT` | `-thinking-effort` |
 | `ACODE_MAX_TURNS` | `-max-turns` |
 | `ACODE_MAX_TOTAL_TOKENS` | `-max-total-tokens` |
@@ -244,8 +248,8 @@ browsers report that settings cannot be saved.
 | `ACODE_LOG_REQUESTS` | `-log-requests` |
 
 An **empty** variable means unset, so the config file below it applies. A
-malformed value in any layer is a config error naming the variable; it never
-falls through to the next layer.
+malformed endpoint or timeout names the variable; an image generation model or
+key is named once the provider resolves, and no malformed value falls through.
 
 ## 4. Which limits are worth configuring
 
@@ -256,21 +260,17 @@ deployment, the provider plan, or the task:
 
 | Limit | Why it is worth configuring | Layer |
 |---|---|---|
-| **HTTP client timeout** (15m) | The single most useful transport knob. A buffered request that stalls fails at this bound, so a smaller value fails fast; for streamed requests it bounds the wait for response headers while the SDK idle timeout bounds a silent body, so use the model call timeout for a streamed per-call total. | flag, env, config |
-| **Model call timeout** (none) | A per-attempt harness deadline distinct from the transport bound; useful when a stalled turn should retry. | flag, env, config |
-| **Session wall clock** (none) | Caps an unattended run regardless of how many turns or tokens it uses. | flag, env, config |
-| **Max turns / max total tokens** (unlimited) | Spend guard for CI or an automated sweep. | flag, env, config |
-| **Max context / max output tokens** (catalog / unset) | Lower the context for a small model or pin an output budget for reproducibility. | flag, env, config |
-| **Thinking effort** (unset) | A per-model choice an operator reuses across runs. | flag, env, config |
+| **HTTP, model-call, and session timeouts** (15m / none / none) | The HTTP bound is the single most useful transport knob: a smaller value fails a stalled buffered request fast, while a per-attempt harness deadline retries a stalled turn and a wall clock caps an unattended run regardless of turns or tokens. For streamed requests the HTTP timeout bounds only the wait for response headers, so use the model call timeout for a streamed per-call total. | flag, env, config |
+| **Turn, total-token, context, and output budgets** (unlimited / catalog / unset) | A spend guard for CI or an automated sweep; lower the context for a small model or pin an output budget for reproducibility. | flag, env, config |
 | **Catalog request timeout** (15s) | Mirrors and offline/air-gapped setups need a different bound. | flag, env, config |
 | **Catalog URL** (`models.dev`) | Test and mirror override. | env, config |
 | **SearXNG base URL** (unset) | The self-hosted search backend differs per operator; unset disables `web_search`. The URL is validated, and only loopback instances may use HTTP. | flag, env, config |
 | **Web request timeout** (30s) | A web fetch is not a model generation; the 15-minute provider timeout is wrong for it. The 120s ceiling keeps a single tool call bounded. | flag, env, config |
-| **Web fetch provider** (`builtin`) | A JavaScript-heavy page needs an operator-run renderer. `builtin` keeps everything in-process; `crawl4ai` delegates rendering and moves the target egress boundary to the provider. | flag, env, config |
-| **Web provider endpoint/key** (unset) | The Crawl4AI host and token differ per deployment; the endpoint is required only for that provider, and the key belongs in the environment where possible. | flag, env, config |
+| **Web fetch provider and endpoint/key** (`builtin` / unset) | A JavaScript-heavy page needs an operator-run renderer: `builtin` keeps everything in-process, while `crawl4ai` delegates rendering and moves the target egress boundary to the provider. The Crawl4AI host and token differ per deployment; the endpoint is required only for that provider, and the key belongs in the environment where possible. | flag, env, config |
 | **Web render endpoint/key/timeout** (unset, unset, 30s) | The sidecar address, its token, and the call bound are deployment facts, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
 | **Web fetch allowed origins** (none) | A local dev server needs its exact origin named by the operator, while the default refusal of loopback, private, and shared addresses stays in force. The list is never widened by model input or fetched content. | flag, env, config |
-| **Model / provider / base URL / workspace** | The everyday selectors. | flag, env, config |
+| **Image generation endpoint/model/key/timeout** (unset, unset, unset, 120s) | The OpenAI-compatible `generate_image` provider is a deployment fact; the model is required with the endpoint, the key belongs in the environment where possible, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
+| **Model, provider, base URL, workspace, and thinking effort** (effort unset) | The everyday selectors, plus a per-model reasoning effort an operator reuses across runs. | flag, env, config |
 
 Intentionally **not** configurable. Each is a container-format or protocol
 invariant; changing one changes what the harness means, not how it is deployed:
@@ -302,13 +302,13 @@ not.
 
 ## 5. Inspecting the effective configuration
 
-The batch startup log line records the resolved values, including
-`http_timeout_ms`, `search_configured`, the fixed `search_timeout_ms`, the
-allowlist size as `web_allowed_origins`, `web_render_configured`,
-`web_render_host`, `web_render_timeout_ms`, `web_render_approved`, and `config`
-(the resolved path, or `none` when disabled). It deliberately does not log the
-SearXNG URL, the render endpoint or key, or the allowed origins themselves. The
-TUI details overlay shows the run timeouts;
-`/settings` shows every config-file key with the winning layer and edits them
-through the atomic writer; `acode -h` lists the environment variables and
-the precedence order.
+The batch startup log line records the resolved values: `http_timeout_ms`,
+`search_configured`, the fixed `search_timeout_ms`, the allowlist size as
+`web_allowed_origins`, `web_render_configured`, `web_render_host`,
+`web_render_timeout_ms`, `web_render_approved`, `image_generation_configured`,
+`image_generation_host`, `image_generation_timeout_ms`, and `config` (the
+resolved path, or `none` when disabled). It deliberately does not log the
+SearXNG URL, the render or image generation endpoint or key, or the allowed
+origins. The TUI details overlay shows the run timeouts; `/settings` shows
+every config-file key with the winning layer and edits them through the atomic
+writer; `acode -h` lists the environment variables and the precedence order.
