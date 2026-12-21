@@ -130,6 +130,26 @@ func documentedHostNumbers() []documentedNumber {
 			source: "tools.ImageTimeoutDefault, tools.ImageTimeoutMax",
 		},
 		{
+			row:    "Model generation endpoint",
+			want:   sizeLabel(tools.MaxModelGenerationEndpointBytes),
+			source: "tools.MaxModelGenerationEndpointBytes",
+		},
+		{
+			row:    "Model generation model",
+			want:   sizeLabel(tools.MaxModelGenerationModelBytes),
+			source: "tools.MaxModelGenerationModelBytes",
+		},
+		{
+			row:    "Model generation key",
+			want:   sizeLabel(tools.MaxModelGenerationKeyBytes),
+			source: "tools.MaxModelGenerationKeyBytes",
+		},
+		{
+			row:    "Model generation timeout",
+			want:   fmt.Sprintf("%d seconds, max %d", int(tools.ModelGenerationTimeoutDefault/time.Second), int(tools.ModelGenerationTimeoutMax/time.Second)),
+			source: "tools.ModelGenerationTimeoutDefault, tools.ModelGenerationTimeoutMax",
+		},
+		{
 			row:    "Workspace instructions",
 			want:   fmt.Sprintf("%d KiB", maxWorkspaceInstructionsBytes/(1<<10)),
 			source: "maxWorkspaceInstructionsBytes",

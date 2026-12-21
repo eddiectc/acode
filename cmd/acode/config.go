@@ -105,6 +105,17 @@ type config struct {
 	ImageGenerationKey string
 	// ImageGenerationTimeout bounds one generate_image provider request.
 	ImageGenerationTimeout time.Duration
+	// ModelGenerationURL is the validated OpenAI-compatible 3D model provider
+	// base URL for generate_model. Empty keeps the tool registered and makes it
+	// return unavailable.
+	ModelGenerationURL string
+	// ModelGenerationModel is the provider 3D model identifier.
+	ModelGenerationModel string
+	// ModelGenerationKey is the optional provider bearer token. It is never
+	// logged.
+	ModelGenerationKey string
+	// ModelGenerationTimeout bounds one generate_model provider request.
+	ModelGenerationTimeout time.Duration
 
 	MaxTurns         int
 	MaxTotalTokens   int
@@ -241,6 +252,14 @@ type envSettings struct {
 	imageGenerationKeySet     bool
 	imageGenerationTimeout    time.Duration
 	imageGenerationTimeoutSet bool
+	modelGenerationURL        string
+	modelGenerationURLSet     bool
+	modelGenerationModel      string
+	modelGenerationModelSet   bool
+	modelGenerationKey        string
+	modelGenerationKeySet     bool
+	modelGenerationTimeout    time.Duration
+	modelGenerationTimeoutSet bool
 	modelsDevURL              string
 	thinkingEffort            string
 	thinkingEffortSet         bool
@@ -375,6 +394,9 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		imageGenerationURL:   getenv("ACODE_IMAGE_GENERATION_URL"),
 		imageGenerationModel: getenv("ACODE_IMAGE_GENERATION_MODEL"),
 		imageGenerationKey:   getenv("ACODE_IMAGE_GENERATION_KEY"),
+		modelGenerationURL:   getenv("ACODE_MODEL_GENERATION_URL"),
+		modelGenerationModel: getenv("ACODE_MODEL_GENERATION_MODEL"),
+		modelGenerationKey:   getenv("ACODE_MODEL_GENERATION_KEY"),
 		modelsDevURL:         getenv("ACODE_MODELS_DEV_URL"),
 		thinkingEffort:       getenv("ACODE_THINKING_EFFORT"),
 		config:               getenv("ACODE_CONFIG"),
@@ -391,6 +413,9 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	env.imageGenerationURLSet = env.imageGenerationURL != ""
 	env.imageGenerationModelSet = env.imageGenerationModel != ""
 	env.imageGenerationKeySet = env.imageGenerationKey != ""
+	env.modelGenerationURLSet = env.modelGenerationURL != ""
+	env.modelGenerationModelSet = env.modelGenerationModel != ""
+	env.modelGenerationKeySet = env.modelGenerationKey != ""
 	env.thinkingEffortSet = env.thinkingEffort != ""
 
 	var err error
@@ -450,6 +475,21 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	if env.imageGenerationTimeoutSet {
 		if err := validateImageGenerationTimeout(env.imageGenerationTimeout); err != nil {
 			return envSettings{}, fmt.Errorf("ACODE_IMAGE_GENERATION_TIMEOUT: %w", err)
+		}
+	}
+	if env.modelGenerationURLSet {
+		normalized, err := tools.ParseModelGenerationEndpoint(env.modelGenerationURL)
+		if err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_MODEL_GENERATION_URL: %w", err)
+		}
+		env.modelGenerationURL = normalized
+	}
+	if env.modelGenerationTimeout, env.modelGenerationTimeoutSet, err = envDuration(getenv, "ACODE_MODEL_GENERATION_TIMEOUT"); err != nil {
+		return envSettings{}, err
+	}
+	if env.modelGenerationTimeoutSet {
+		if err := validateModelGenerationTimeout(env.modelGenerationTimeout); err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_MODEL_GENERATION_TIMEOUT: %w", err)
 		}
 	}
 	// An empty value means unset so the file layer applies. A whitespace-only
@@ -569,6 +609,10 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		imageGenerationModel   string
 		imageGenerationKey     string
 		imageGenerationTimeout time.Duration
+		modelGenerationURL     string
+		modelGenerationModel   string
+		modelGenerationKey     string
+		modelGenerationTimeout time.Duration
 		requireUsage           bool
 		logRequests            bool
 		showVersion            bool
@@ -636,6 +680,12 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	// environment secret; resolution below still prefers an explicit flag.
 	fs.StringVar(&imageGenerationKey, "image-generation-key", "", "image provider bearer token (default: ACODE_IMAGE_GENERATION_KEY, then the config file; never logged)")
 	fs.DurationVar(&imageGenerationTimeout, "image-generation-timeout", durationOr(env.imageGenerationTimeout, env.imageGenerationTimeoutSet, tools.ImageTimeoutDefault), "generate_image provider request timeout (default: ACODE_IMAGE_GENERATION_TIMEOUT, then "+tools.ImageTimeoutDefault.String()+"; maximum "+tools.ImageTimeoutMax.String()+")")
+	fs.StringVar(&modelGenerationURL, "model-generation-url", env.modelGenerationURL, "OpenAI-compatible base URL for generate_model (default: ACODE_MODEL_GENERATION_URL, then the config file; empty keeps the tool registered and it answers unavailable)")
+	fs.StringVar(&modelGenerationModel, "model-generation-model", env.modelGenerationModel, "3D model for generate_model (default: ACODE_MODEL_GENERATION_MODEL, then the config file; required with the URL)")
+	// The key default stays empty so -h and flag-error text never echo the
+	// environment secret; resolution below still prefers an explicit flag.
+	fs.StringVar(&modelGenerationKey, "model-generation-key", "", "3D model provider bearer token (default: ACODE_MODEL_GENERATION_KEY, then the config file; never logged)")
+	fs.DurationVar(&modelGenerationTimeout, "model-generation-timeout", durationOr(env.modelGenerationTimeout, env.modelGenerationTimeoutSet, tools.ModelGenerationTimeoutDefault), "generate_model provider request timeout (default: ACODE_MODEL_GENERATION_TIMEOUT, then "+tools.ModelGenerationTimeoutDefault.String()+"; maximum "+tools.ModelGenerationTimeoutMax.String()+")")
 	fs.BoolVar(&requireUsage, "require-usage", false, "fail with protocol_error when a completed model response omits provider usage")
 	fs.BoolVar(&logRequests, "log-requests", false, "record each projected model request as a debug event (default: ACODE_LOG_REQUESTS)")
 	fs.BoolVar(&showVersion, "version", false, "print build information and exit")
@@ -714,6 +764,21 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	if visited["image-generation-timeout"] {
 		if err := validateImageGenerationTimeout(imageGenerationTimeout); err != nil {
 			return config{}, fmt.Errorf("-image-generation-timeout: %w", err)
+		}
+	}
+	// An explicit empty -model-generation-url, -model-generation-model, or
+	// -model-generation-key clears that lower layer, so only a non-empty URL is
+	// parsed here.
+	if visited["model-generation-url"] && modelGenerationURL != "" {
+		normalized, err := tools.ParseModelGenerationEndpoint(modelGenerationURL)
+		if err != nil {
+			return config{}, fmt.Errorf("-model-generation-url: %w", err)
+		}
+		modelGenerationURL = normalized
+	}
+	if visited["model-generation-timeout"] {
+		if err := validateModelGenerationTimeout(modelGenerationTimeout); err != nil {
+			return config{}, fmt.Errorf("-model-generation-timeout: %w", err)
 		}
 	}
 	var webOriginsFlag []string
@@ -939,6 +1004,32 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 			return config{}, fmt.Errorf("image generation config: %w", err)
 		}
 	}
+	modelGenerationTimeoutLayer := durationLayer(modelGenerationTimeout, visited["model-generation-timeout"],
+		env.modelGenerationTimeout, env.modelGenerationTimeoutSet, file.ModelGenerationTimeout, tools.ModelGenerationTimeoutDefault)
+	if err := validateModelGenerationTimeout(modelGenerationTimeoutLayer.value()); err != nil {
+		return config{}, fmt.Errorf("model_generation_timeout: %w", err)
+	}
+	modelGenerationURL = layered(modelGenerationURL, visited["model-generation-url"], env.modelGenerationURL,
+		env.modelGenerationURLSet, file.ModelGenerationURL, "").value()
+	if modelGenerationURL != "" {
+		normalized, parseErr := tools.ParseModelGenerationEndpoint(modelGenerationURL)
+		if parseErr != nil {
+			return config{}, fmt.Errorf("model_generation_url: %w", parseErr)
+		}
+		modelGenerationURL = normalized
+	}
+	modelGenerationModel = layered(modelGenerationModel, visited["model-generation-model"], env.modelGenerationModel,
+		env.modelGenerationModelSet, file.ModelGenerationModel, "").value()
+	modelGenerationKey = layered(modelGenerationKey, visited["model-generation-key"], env.modelGenerationKey,
+		env.modelGenerationKeySet, file.ModelGenerationKey, "").value()
+	// Any configured provider field requires the endpoint and the model. An
+	// incomplete or invalid provider is a startup config error, not a per-call
+	// unavailable result.
+	if modelGenerationURL != "" || modelGenerationModel != "" || modelGenerationKey != "" {
+		if err := tools.ValidateModelGenerationConfig(modelGenerationURL, modelGenerationKey, modelGenerationModel); err != nil {
+			return config{}, fmt.Errorf("model generation config: %w", err)
+		}
+	}
 
 	taskText, taskSource, taskSet, err := resolveTask(task, taskFile)
 	if err != nil {
@@ -1002,6 +1093,10 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		ImageGenerationModel:     imageGenerationModel,
 		ImageGenerationKey:       imageGenerationKey,
 		ImageGenerationTimeout:   imageGenerationTimeoutLayer.value(),
+		ModelGenerationURL:       modelGenerationURL,
+		ModelGenerationModel:     modelGenerationModel,
+		ModelGenerationKey:       modelGenerationKey,
+		ModelGenerationTimeout:   modelGenerationTimeoutLayer.value(),
 		MaxTurns:                 maxTurnsLayer.value(),
 		MaxTotalTokens:           maxTotalTokensLayer.value(),
 		MaxSubagents:             maxSubagentsLayer.value(),
@@ -1129,6 +1224,10 @@ func configSettingSources(visited map[string]bool, env envSettings, file fileCon
 		"image_generation_model":   source("image-generation-model", "ACODE_IMAGE_GENERATION_MODEL", env.imageGenerationModelSet, file.ImageGenerationModel != nil),
 		"image_generation_key":     source("image-generation-key", "ACODE_IMAGE_GENERATION_KEY", env.imageGenerationKeySet, file.ImageGenerationKey != nil),
 		"image_generation_timeout": source("image-generation-timeout", "ACODE_IMAGE_GENERATION_TIMEOUT", env.imageGenerationTimeoutSet, file.ImageGenerationTimeout != nil),
+		"model_generation_url":     source("model-generation-url", "ACODE_MODEL_GENERATION_URL", env.modelGenerationURLSet, file.ModelGenerationURL != nil),
+		"model_generation_model":   source("model-generation-model", "ACODE_MODEL_GENERATION_MODEL", env.modelGenerationModelSet, file.ModelGenerationModel != nil),
+		"model_generation_key":     source("model-generation-key", "ACODE_MODEL_GENERATION_KEY", env.modelGenerationKeySet, file.ModelGenerationKey != nil),
+		"model_generation_timeout": source("model-generation-timeout", "ACODE_MODEL_GENERATION_TIMEOUT", env.modelGenerationTimeoutSet, file.ModelGenerationTimeout != nil),
 		"thinking_effort":          source("thinking-effort", "ACODE_THINKING_EFFORT", env.thinkingEffortSet, file.ThinkingEffort != nil),
 		"max_turns":                source("max-turns", "ACODE_MAX_TURNS", env.maxTurnsSet, file.MaxTurns != nil),
 		"max_total_tokens":         source("max-total-tokens", "ACODE_MAX_TOTAL_TOKENS", env.maxTotalTokensSet, file.MaxTotalTokens != nil),
@@ -1203,6 +1302,17 @@ func validateImageGenerationTimeout(value time.Duration) error {
 	return nil
 }
 
+// validateModelGenerationTimeout bounds one generate_model provider request.
+func validateModelGenerationTimeout(value time.Duration) error {
+	if value <= 0 {
+		return fmt.Errorf("must be positive, got %s", value)
+	}
+	if value > tools.ModelGenerationTimeoutMax {
+		return fmt.Errorf("must be at most %s, got %s", tools.ModelGenerationTimeoutMax, value)
+	}
+	return nil
+}
+
 // endpointHost returns a provider endpoint host for startup visibility. It
 // never includes the token or the request path.
 func endpointHost(raw string) string {
@@ -1271,6 +1381,8 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_RENDER_URL, ACODE_WEB_RENDER_KEY, ACODE_WEB_RENDER_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_IMAGE_GENERATION_URL, ACODE_IMAGE_GENERATION_MODEL,")
 	_, _ = fmt.Fprintln(w, "ACODE_IMAGE_GENERATION_KEY, ACODE_IMAGE_GENERATION_TIMEOUT,")
+	_, _ = fmt.Fprintln(w, "ACODE_MODEL_GENERATION_URL, ACODE_MODEL_GENERATION_MODEL,")
+	_, _ = fmt.Fprintln(w, "ACODE_MODEL_GENERATION_KEY, ACODE_MODEL_GENERATION_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_MODELS_DEV_URL, ACODE_THINKING_EFFORT")
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "precedence: flag > environment > config file > default;")

@@ -56,6 +56,10 @@ names which sources exist for that row.
 | Image generation model | 256 bytes | flag, `ACODE_IMAGE_GENERATION_MODEL`, `image_generation_model` | Provider image model, required with the endpoint; control characters are rejected. |
 | Image generation key | 4 KiB | flag, `ACODE_IMAGE_GENERATION_KEY`, `image_generation_key` | Optional bearer token sent only to the image provider; control characters are rejected; never logged. |
 | Image generation timeout | 120 seconds, max 600 | flag, `ACODE_IMAGE_GENERATION_TIMEOUT`, `image_generation_timeout` | One `generate_image` provider request, covering connect, headers, and body reads. Must be positive in every layer. |
+| Model generation endpoint | 8 KiB | flag, `ACODE_MODEL_GENERATION_URL`, `model_generation_url` | `generate_model` OpenAI-compatible 3D provider base URL. Absolute http(s), no userinfo, query, or fragment; trailing slashes are trimmed; loopback and private hosts are allowed because it is the operator's service. Empty keeps the tool registered and it returns `unavailable`. A model or key without the endpoint, or an endpoint without the model, is a config error (exit 2) at startup. The SDK owns the request, GLB, and output caps ([SDK limits](https://github.com/eddiectc/aharness/blob/main/docs/limits.md)). |
+| Model generation model | 256 bytes | flag, `ACODE_MODEL_GENERATION_MODEL`, `model_generation_model` | Provider 3D model, required with the endpoint; control characters are rejected. |
+| Model generation key | 4 KiB | flag, `ACODE_MODEL_GENERATION_KEY`, `model_generation_key` | Optional bearer token sent only to the 3D model provider; control characters are rejected; never logged. |
+| Model generation timeout | 300 seconds, max 900 | flag, `ACODE_MODEL_GENERATION_TIMEOUT`, `model_generation_timeout` | One `generate_model` provider request, covering connect, headers, and body reads. Must be positive in every layer. |
 | Catalog URL | no length cap | env, `models_dev_url` | Default `https://models.dev/api.json`; must be HTTPS except loopback HTTP. |
 | State directory path | OS path limit | flag, `ACODE_STATE_DIR` | No explicit application cap. Deliberately not a config key: it locates the default config file. |
 | Session log retention | none | — | No rotation or automatic deletion. |
@@ -95,14 +99,14 @@ reasonably disagree for the same binary:
   the session wall clock, the turn/total-token budgets, the context/output
   budgets, thinking effort, the catalog timeout and URL, the SearXNG base URL,
   the web fetch allowed-origin list, the web render endpoint/key/timeout, the
-  image generation endpoint/model/key/timeout, and the model / provider /
-  base-URL / workspace selectors.
+  image and model generation endpoint/model/key/timeout, and the model /
+  provider / base-URL / workspace selectors.
 - **Intentionally fixed:** body and stream caps, tool result caps, the search
   response/result/output/snippet caps, the 15-second search timeout, the
   session line and schema versions, file modes, retention, the retry policy,
   the 16 KiB workspace-instructions cap and its skip rule, UI display caps,
-  the SDK's `generate_image` provider and output caps, the `web_render` tool
-  caps, and the `-ui-json` protocol caps. Each defines the wire format, the
+  the SDK's `generate_image` and `generate_model` provider and output caps, the
+  `web_render` tool caps, and the `-ui-json` protocol caps. Each defines the wire format, the
   replay contract, or a display-only safety boundary.
 
 ## 2. TUI and `-ui-json`
@@ -131,7 +135,7 @@ contract. See [tui.md](tui.md) for shipped behavior and
 | System prompt view | Whole prompt, recorded or reconstructed | `/prompt` shows the recorded text or a version-based rebuild labelled `reconstructed`; when the SDK's record cap truncated it, the header says so. Long lines wrap at the overlay width. |
 | Model exchange view | 64 KiB per payload (32 KiB head + 32 KiB tail) | `/request` keeps both ends of the pretty-printed recorded payload before sanitization and inserts one `[omitted N bytes]` marker counting bytes of that payload. The session log keeps the full event. Long lines wrap. |
 | Status-line error notice | 512 bytes | A prompt or request read/format error is capped and shown as a notice; the overlay never opens partially. |
-| Config settings editor | 512 bytes | One config-file value (the origin allowlist is a comma-separated list); longer input is refused, values use the startup validation rules, and `web_fetch_key`, `web_render_key`, and `image_generation_key` are masked and never rendered. |
+| Config settings editor | 512 bytes | One config-file value (the origin allowlist is a comma-separated list); longer input is refused, values use the startup validation rules, and `web_fetch_key`, `web_render_key`, `image_generation_key`, and `model_generation_key` are masked and never rendered. |
 | Image file / dimensions | 8 MiB / 4096×4096 | Larger files are rejected with a placeholder. `image.DecodeConfig` runs first. |
 | Decoded image pixels | 16 Mi (4096×4096 max) | Larger images are rejected before full decode. |
 | Images per transcript | 32 | Oldest displayed thumbnails are dropped; the transcript item remains. |

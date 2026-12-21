@@ -326,6 +326,47 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 		}
 		converted := configDuration(duration)
 		file.ImageGenerationTimeout = &converted
+	case "model_generation_url":
+		if value == "" {
+			file.ModelGenerationURL = nil
+			return nil
+		}
+		normalized, err := tools.ParseModelGenerationEndpoint(value)
+		if err != nil {
+			return fmt.Errorf("model_generation_url: %w", err)
+		}
+		file.ModelGenerationURL = &normalized
+		return validateModelGenerationForWrite(h.cfg, *file, key)
+	case "model_generation_model":
+		if value == "" {
+			file.ModelGenerationModel = nil
+			return nil
+		}
+		file.ModelGenerationModel = &value
+		return validateModelGenerationForWrite(h.cfg, *file, key)
+	case "model_generation_key":
+		if value == "" {
+			// Removing a key cannot make a provider invalid, so it is never gated;
+			// ResetSetting clears the same way.
+			file.ModelGenerationKey = nil
+			return nil
+		}
+		file.ModelGenerationKey = &value
+		return validateModelGenerationForWrite(h.cfg, *file, key)
+	case "model_generation_timeout":
+		if value == "" {
+			file.ModelGenerationTimeout = nil
+			return nil
+		}
+		duration, err := parseSettingDuration(key, value)
+		if err != nil {
+			return err
+		}
+		if err := validateModelGenerationTimeout(duration); err != nil {
+			return fmt.Errorf("model_generation_timeout: %w", err)
+		}
+		converted := configDuration(duration)
+		file.ModelGenerationTimeout = &converted
 	case "thinking_effort":
 		if value == "" || strings.EqualFold(value, "default") {
 			file.ThinkingEffort = nil
@@ -512,6 +553,46 @@ func imageGenerationProviderError(url, key, model string) error {
 	return tools.ValidateImageGenerationConfig(url, key, model)
 }
 
+// validateModelGenerationForWrite rejects a complete model generation provider
+// the next startup would refuse for an invalid model or key. A partial provider
+// passes so the URL and the model can be entered in either order; the settings
+// view warns about it and startup reports it as a config error. Both the file
+// alone and the effective mix are checked.
+func validateModelGenerationForWrite(cfg config, file fileConfig, key string) error {
+	if err := modelGenerationProviderError(fileModelGenerationProvider(file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	if err := modelGenerationProviderError(prospectiveModelGeneration(cfg, file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	return nil
+}
+
+// fileModelGenerationProvider returns the provider triple the file itself
+// names.
+func fileModelGenerationProvider(file fileConfig) (url, key, model string) {
+	if file.ModelGenerationURL != nil {
+		url = *file.ModelGenerationURL
+	}
+	if file.ModelGenerationKey != nil {
+		key = *file.ModelGenerationKey
+	}
+	if file.ModelGenerationModel != nil {
+		model = *file.ModelGenerationModel
+	}
+	return url, key, model
+}
+
+// modelGenerationProviderError validates one resolved provider triple. An
+// incomplete triple is allowed here because startup reports it as a config
+// error and a partial provider must be enterable one field at a time.
+func modelGenerationProviderError(url, key, model string) error {
+	if url == "" || model == "" {
+		return nil
+	}
+	return tools.ValidateModelGenerationConfig(url, key, model)
+}
+
 // parseSettingDuration parses an optional duration; an empty value is zero.
 func parseSettingDuration(key, value string) (time.Duration, error) {
 	if value == "" {
@@ -641,6 +722,14 @@ func clearConfigSetting(cfg config, file *fileConfig, key string) (bool, error) 
 		return clearString(&file.ImageGenerationKey)
 	case "image_generation_timeout":
 		return clearDuration(&file.ImageGenerationTimeout)
+	case "model_generation_url":
+		return clearString(&file.ModelGenerationURL)
+	case "model_generation_model":
+		return clearString(&file.ModelGenerationModel)
+	case "model_generation_key":
+		return clearString(&file.ModelGenerationKey)
+	case "model_generation_timeout":
+		return clearDuration(&file.ModelGenerationTimeout)
 	case "thinking_effort":
 		return clearString(&file.ThinkingEffort)
 	case "max_turns":

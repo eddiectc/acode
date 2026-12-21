@@ -78,6 +78,9 @@ Each area links to the reference that owns its detail.
 - **Image generation** — `generate_image` saves operator-configured
   OpenAI-compatible provider output in the workspace, ready for `read_image`
   ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md)).
+- **Model generation** — `generate_model` saves an operator-configured
+  OpenAI-compatible 3D provider's validated `.glb` in the workspace
+  ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md)).
 - **Isolation** — no built-in sandbox and no approvals: run acode under
   bubblewrap, a container, or a VM ([isolation.md](docs/isolation.md)).
 - **Limits and exit codes** — every cap and the status-to-code mapping
