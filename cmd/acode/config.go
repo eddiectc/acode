@@ -94,6 +94,17 @@ type config struct {
 	WebRenderKey string
 	// WebRenderTimeout bounds one web_render call.
 	WebRenderTimeout time.Duration
+	// ImageGenerationURL is the validated OpenAI-compatible image provider base
+	// URL for generate_image. Empty keeps the tool registered and makes it
+	// return unavailable.
+	ImageGenerationURL string
+	// ImageGenerationModel is the provider image model identifier.
+	ImageGenerationModel string
+	// ImageGenerationKey is the optional provider bearer token. It is never
+	// logged.
+	ImageGenerationKey string
+	// ImageGenerationTimeout bounds one generate_image provider request.
+	ImageGenerationTimeout time.Duration
 
 	MaxTurns         int
 	MaxTotalTokens   int
@@ -195,59 +206,67 @@ type config struct {
 // value carries a "set" bit because an empty variable means unset, which lets
 // the config-file layer below it apply.
 type envSettings struct {
-	model                string
-	provider             string
-	providerSet          bool
-	workspace            string
-	workspaceSet         bool
-	stateDir             string
-	token                string
-	baseURL              string
-	baseURLSet           bool
-	searxngURL           string
-	searxngURLSet        bool
-	webTimeout           time.Duration
-	webTimeoutSet        bool
-	webFetchProvider     string
-	webFetchProviderSet  bool
-	webFetchURL          string
-	webFetchURLSet       bool
-	webFetchKey          string
-	webFetchKeySet       bool
-	webAllowedOrigins    []string
-	webAllowedOriginsSet bool
-	webRenderURL         string
-	webRenderURLSet      bool
-	webRenderKey         string
-	webRenderKeySet      bool
-	webRenderTimeout     time.Duration
-	webRenderTimeoutSet  bool
-	modelsDevURL         string
-	thinkingEffort       string
-	thinkingEffortSet    bool
-	maxTurns             int
-	maxTurnsSet          bool
-	maxTotalTokens       int
-	maxTotalTokensSet    bool
-	maxSubagents         int
-	maxSubagentsSet      bool
-	maxContext           int
-	maxContextSet        bool
-	maxOutput            int
-	maxOutputSet         bool
-	sessionTimeout       time.Duration
-	sessionTimeoutSet    bool
-	modelTimeout         time.Duration
-	modelTimeoutSet      bool
-	httpTimeout          time.Duration
-	httpTimeoutSet       bool
-	catalogTimeout       time.Duration
-	catalogTimeoutSet    bool
-	requireUsage         bool
-	requireUsageSet      bool
-	logRequests          bool
-	logRequestsSet       bool
-	config               string
+	model                     string
+	provider                  string
+	providerSet               bool
+	workspace                 string
+	workspaceSet              bool
+	stateDir                  string
+	token                     string
+	baseURL                   string
+	baseURLSet                bool
+	searxngURL                string
+	searxngURLSet             bool
+	webTimeout                time.Duration
+	webTimeoutSet             bool
+	webFetchProvider          string
+	webFetchProviderSet       bool
+	webFetchURL               string
+	webFetchURLSet            bool
+	webFetchKey               string
+	webFetchKeySet            bool
+	webAllowedOrigins         []string
+	webAllowedOriginsSet      bool
+	webRenderURL              string
+	webRenderURLSet           bool
+	webRenderKey              string
+	webRenderKeySet           bool
+	webRenderTimeout          time.Duration
+	webRenderTimeoutSet       bool
+	imageGenerationURL        string
+	imageGenerationURLSet     bool
+	imageGenerationModel      string
+	imageGenerationModelSet   bool
+	imageGenerationKey        string
+	imageGenerationKeySet     bool
+	imageGenerationTimeout    time.Duration
+	imageGenerationTimeoutSet bool
+	modelsDevURL              string
+	thinkingEffort            string
+	thinkingEffortSet         bool
+	maxTurns                  int
+	maxTurnsSet               bool
+	maxTotalTokens            int
+	maxTotalTokensSet         bool
+	maxSubagents              int
+	maxSubagentsSet           bool
+	maxContext                int
+	maxContextSet             bool
+	maxOutput                 int
+	maxOutputSet              bool
+	sessionTimeout            time.Duration
+	sessionTimeoutSet         bool
+	modelTimeout              time.Duration
+	modelTimeoutSet           bool
+	httpTimeout               time.Duration
+	httpTimeoutSet            bool
+	catalogTimeout            time.Duration
+	catalogTimeoutSet         bool
+	requireUsage              bool
+	requireUsageSet           bool
+	logRequests               bool
+	logRequestsSet            bool
+	config                    string
 }
 
 // envInt reads an optional integer environment variable.
@@ -341,21 +360,24 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		getenv = os.Getenv
 	}
 	env := envSettings{
-		model:            getenv("ACODE_MODEL"),
-		provider:         getenv("ACODE_PROVIDER"),
-		workspace:        getenv("ACODE_WORKSPACE"),
-		stateDir:         getenv("ACODE_STATE_DIR"),
-		token:            getenv("ACODE_PROVIDER_TOKEN"),
-		baseURL:          getenv("ACODE_PROVIDER_BASE_URL"),
-		searxngURL:       getenv("ACODE_SEARXNG_URL"),
-		webFetchProvider: getenv("ACODE_WEB_FETCH_PROVIDER"),
-		webFetchURL:      getenv("ACODE_WEB_FETCH_URL"),
-		webFetchKey:      getenv("ACODE_WEB_FETCH_KEY"),
-		webRenderURL:     getenv("ACODE_WEB_RENDER_URL"),
-		webRenderKey:     getenv("ACODE_WEB_RENDER_KEY"),
-		modelsDevURL:     getenv("ACODE_MODELS_DEV_URL"),
-		thinkingEffort:   getenv("ACODE_THINKING_EFFORT"),
-		config:           getenv("ACODE_CONFIG"),
+		model:                getenv("ACODE_MODEL"),
+		provider:             getenv("ACODE_PROVIDER"),
+		workspace:            getenv("ACODE_WORKSPACE"),
+		stateDir:             getenv("ACODE_STATE_DIR"),
+		token:                getenv("ACODE_PROVIDER_TOKEN"),
+		baseURL:              getenv("ACODE_PROVIDER_BASE_URL"),
+		searxngURL:           getenv("ACODE_SEARXNG_URL"),
+		webFetchProvider:     getenv("ACODE_WEB_FETCH_PROVIDER"),
+		webFetchURL:          getenv("ACODE_WEB_FETCH_URL"),
+		webFetchKey:          getenv("ACODE_WEB_FETCH_KEY"),
+		webRenderURL:         getenv("ACODE_WEB_RENDER_URL"),
+		webRenderKey:         getenv("ACODE_WEB_RENDER_KEY"),
+		imageGenerationURL:   getenv("ACODE_IMAGE_GENERATION_URL"),
+		imageGenerationModel: getenv("ACODE_IMAGE_GENERATION_MODEL"),
+		imageGenerationKey:   getenv("ACODE_IMAGE_GENERATION_KEY"),
+		modelsDevURL:         getenv("ACODE_MODELS_DEV_URL"),
+		thinkingEffort:       getenv("ACODE_THINKING_EFFORT"),
+		config:               getenv("ACODE_CONFIG"),
 	}
 	env.providerSet = env.provider != ""
 	env.workspaceSet = env.workspace != ""
@@ -366,6 +388,9 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	env.webFetchKeySet = env.webFetchKey != ""
 	env.webRenderURLSet = env.webRenderURL != ""
 	env.webRenderKeySet = env.webRenderKey != ""
+	env.imageGenerationURLSet = env.imageGenerationURL != ""
+	env.imageGenerationModelSet = env.imageGenerationModel != ""
+	env.imageGenerationKeySet = env.imageGenerationKey != ""
 	env.thinkingEffortSet = env.thinkingEffort != ""
 
 	var err error
@@ -410,6 +435,21 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	if env.webRenderTimeoutSet {
 		if err := validateWebRenderTimeout(env.webRenderTimeout); err != nil {
 			return envSettings{}, fmt.Errorf("ACODE_WEB_RENDER_TIMEOUT: %w", err)
+		}
+	}
+	if env.imageGenerationURLSet {
+		normalized, err := tools.ParseImageGenerationEndpoint(env.imageGenerationURL)
+		if err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_IMAGE_GENERATION_URL: %w", err)
+		}
+		env.imageGenerationURL = normalized
+	}
+	if env.imageGenerationTimeout, env.imageGenerationTimeoutSet, err = envDuration(getenv, "ACODE_IMAGE_GENERATION_TIMEOUT"); err != nil {
+		return envSettings{}, err
+	}
+	if env.imageGenerationTimeoutSet {
+		if err := validateImageGenerationTimeout(env.imageGenerationTimeout); err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_IMAGE_GENERATION_TIMEOUT: %w", err)
 		}
 	}
 	// An empty value means unset so the file layer applies. A whitespace-only
@@ -490,44 +530,48 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	fs.SetOutput(io.Discard)
 
 	var (
-		configFile       string
-		task             string
-		taskFile         string
-		workspace        string
-		stateDir         string
-		modelName        string
-		providerNameFlag string
-		listModels       bool
-		refreshModels    bool
-		resumeID         string
-		forkID           string
-		batch            bool
-		uiJSON           bool
-		uiSize           string
-		stream           bool
-		maxTurns         int
-		maxTotalTokens   int
-		maxSubagents     int
-		maxContextTokens int
-		maxOutputTokens  int
-		thinkingEffort   string
-		sessionTimeout   time.Duration
-		modelTimeout     time.Duration
-		httpTimeout      time.Duration
-		catalogTimeout   time.Duration
-		providerBaseURL  string
-		searxngURL       string
-		webTimeout       time.Duration
-		webFetchProvider string
-		webFetchURL      string
-		webFetchKey      string
-		webOrigins       string
-		webRenderURL     string
-		webRenderKey     string
-		webRenderTimeout time.Duration
-		requireUsage     bool
-		logRequests      bool
-		showVersion      bool
+		configFile             string
+		task                   string
+		taskFile               string
+		workspace              string
+		stateDir               string
+		modelName              string
+		providerNameFlag       string
+		listModels             bool
+		refreshModels          bool
+		resumeID               string
+		forkID                 string
+		batch                  bool
+		uiJSON                 bool
+		uiSize                 string
+		stream                 bool
+		maxTurns               int
+		maxTotalTokens         int
+		maxSubagents           int
+		maxContextTokens       int
+		maxOutputTokens        int
+		thinkingEffort         string
+		sessionTimeout         time.Duration
+		modelTimeout           time.Duration
+		httpTimeout            time.Duration
+		catalogTimeout         time.Duration
+		providerBaseURL        string
+		searxngURL             string
+		webTimeout             time.Duration
+		webFetchProvider       string
+		webFetchURL            string
+		webFetchKey            string
+		webOrigins             string
+		webRenderURL           string
+		webRenderKey           string
+		webRenderTimeout       time.Duration
+		imageGenerationURL     string
+		imageGenerationModel   string
+		imageGenerationKey     string
+		imageGenerationTimeout time.Duration
+		requireUsage           bool
+		logRequests            bool
+		showVersion            bool
 	)
 	fs.StringVar(&configFile, "config", env.config, "JSON config file (default: ACODE_CONFIG, then "+configFileHint+"; \"\" disables it)")
 	fs.StringVar(&task, "task", "", "task text; seeds the first message in TUI modes")
@@ -586,6 +630,12 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	// environment secret; resolution below still prefers an explicit flag.
 	fs.StringVar(&webRenderKey, "web-render-key", "", "CDP bearer token for web_render (default: ACODE_WEB_RENDER_KEY, then the config file; never logged)")
 	fs.DurationVar(&webRenderTimeout, "web-render-timeout", durationOr(env.webRenderTimeout, env.webRenderTimeoutSet, render.DefaultTimeout), "web_render call timeout (default: ACODE_WEB_RENDER_TIMEOUT, then "+render.DefaultTimeout.String()+"; maximum "+render.MaxTimeout.String()+")")
+	fs.StringVar(&imageGenerationURL, "image-generation-url", env.imageGenerationURL, "OpenAI-compatible base URL for generate_image (default: ACODE_IMAGE_GENERATION_URL, then the config file; empty keeps the tool registered and it answers unavailable)")
+	fs.StringVar(&imageGenerationModel, "image-generation-model", env.imageGenerationModel, "image model for generate_image (default: ACODE_IMAGE_GENERATION_MODEL, then the config file; required with the URL)")
+	// The key default stays empty so -h and flag-error text never echo the
+	// environment secret; resolution below still prefers an explicit flag.
+	fs.StringVar(&imageGenerationKey, "image-generation-key", "", "image provider bearer token (default: ACODE_IMAGE_GENERATION_KEY, then the config file; never logged)")
+	fs.DurationVar(&imageGenerationTimeout, "image-generation-timeout", durationOr(env.imageGenerationTimeout, env.imageGenerationTimeoutSet, tools.ImageTimeoutDefault), "generate_image provider request timeout (default: ACODE_IMAGE_GENERATION_TIMEOUT, then "+tools.ImageTimeoutDefault.String()+"; maximum "+tools.ImageTimeoutMax.String()+")")
 	fs.BoolVar(&requireUsage, "require-usage", false, "fail with protocol_error when a completed model response omits provider usage")
 	fs.BoolVar(&logRequests, "log-requests", false, "record each projected model request as a debug event (default: ACODE_LOG_REQUESTS)")
 	fs.BoolVar(&showVersion, "version", false, "print build information and exit")
@@ -649,6 +699,21 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	if visited["web-render-timeout"] {
 		if err := validateWebRenderTimeout(webRenderTimeout); err != nil {
 			return config{}, fmt.Errorf("-web-render-timeout: %w", err)
+		}
+	}
+	// An explicit empty -image-generation-url, -image-generation-model, or
+	// -image-generation-key clears that lower layer, so only a non-empty URL is
+	// parsed here.
+	if visited["image-generation-url"] && imageGenerationURL != "" {
+		normalized, err := tools.ParseImageGenerationEndpoint(imageGenerationURL)
+		if err != nil {
+			return config{}, fmt.Errorf("-image-generation-url: %w", err)
+		}
+		imageGenerationURL = normalized
+	}
+	if visited["image-generation-timeout"] {
+		if err := validateImageGenerationTimeout(imageGenerationTimeout); err != nil {
+			return config{}, fmt.Errorf("-image-generation-timeout: %w", err)
 		}
 	}
 	var webOriginsFlag []string
@@ -848,6 +913,33 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	// the list, and a startup error would make that switch take two variables.
 	// web_render then denies every target, naming the origin and the key.
 
+	imageGenerationTimeoutLayer := durationLayer(imageGenerationTimeout, visited["image-generation-timeout"],
+		env.imageGenerationTimeout, env.imageGenerationTimeoutSet, file.ImageGenerationTimeout, tools.ImageTimeoutDefault)
+	if err := validateImageGenerationTimeout(imageGenerationTimeoutLayer.value()); err != nil {
+		return config{}, fmt.Errorf("image_generation_timeout: %w", err)
+	}
+	imageGenerationURL = layered(imageGenerationURL, visited["image-generation-url"], env.imageGenerationURL,
+		env.imageGenerationURLSet, file.ImageGenerationURL, "").value()
+	if imageGenerationURL != "" {
+		normalized, parseErr := tools.ParseImageGenerationEndpoint(imageGenerationURL)
+		if parseErr != nil {
+			return config{}, fmt.Errorf("image_generation_url: %w", parseErr)
+		}
+		imageGenerationURL = normalized
+	}
+	imageGenerationModel = layered(imageGenerationModel, visited["image-generation-model"], env.imageGenerationModel,
+		env.imageGenerationModelSet, file.ImageGenerationModel, "").value()
+	imageGenerationKey = layered(imageGenerationKey, visited["image-generation-key"], env.imageGenerationKey,
+		env.imageGenerationKeySet, file.ImageGenerationKey, "").value()
+	// Any configured provider field requires the endpoint and the model. An
+	// incomplete or invalid provider is a startup config error, not a per-call
+	// unavailable result.
+	if imageGenerationURL != "" || imageGenerationModel != "" || imageGenerationKey != "" {
+		if err := tools.ValidateImageGenerationConfig(imageGenerationURL, imageGenerationKey, imageGenerationModel); err != nil {
+			return config{}, fmt.Errorf("image generation config: %w", err)
+		}
+	}
+
 	taskText, taskSource, taskSet, err := resolveTask(task, taskFile)
 	if err != nil {
 		return config{}, err
@@ -906,6 +998,10 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		WebRenderURL:             webRenderURL,
 		WebRenderKey:             webRenderKey,
 		WebRenderTimeout:         webRenderTimeoutLayer.value(),
+		ImageGenerationURL:       imageGenerationURL,
+		ImageGenerationModel:     imageGenerationModel,
+		ImageGenerationKey:       imageGenerationKey,
+		ImageGenerationTimeout:   imageGenerationTimeoutLayer.value(),
 		MaxTurns:                 maxTurnsLayer.value(),
 		MaxTotalTokens:           maxTotalTokensLayer.value(),
 		MaxSubagents:             maxSubagentsLayer.value(),
@@ -1015,36 +1111,40 @@ func configSettingSources(visited map[string]bool, env envSettings, file fileCon
 		}
 	}
 	return map[string]string{
-		"model":               source("model", "ACODE_MODEL", env.model != "", file.Model != nil),
-		"provider":            source("provider", "ACODE_PROVIDER", env.providerSet, file.Provider != nil),
-		"workspace":           source("workspace", "ACODE_WORKSPACE", env.workspaceSet, file.Workspace != nil),
-		"provider_base_url":   source("provider-base-url", "ACODE_PROVIDER_BASE_URL", env.baseURLSet, file.ProviderBaseURL != nil),
-		"models_dev_url":      source("", "ACODE_MODELS_DEV_URL", env.modelsDevURL != "", file.ModelsDevURL != nil),
-		"searxng_url":         source("searxng-url", "ACODE_SEARXNG_URL", env.searxngURLSet, file.SearXNGURL != nil),
-		"web_timeout":         source("web-timeout", "ACODE_WEB_TIMEOUT", env.webTimeoutSet, file.WebTimeout != nil),
-		"web_fetch_provider":  source("web-fetch-provider", "ACODE_WEB_FETCH_PROVIDER", env.webFetchProviderSet, file.WebFetchProvider != nil),
-		"web_fetch_url":       source("web-fetch-url", "ACODE_WEB_FETCH_URL", env.webFetchURLSet, file.WebFetchURL != nil),
-		"web_fetch_key":       source("web-fetch-key", "ACODE_WEB_FETCH_KEY", env.webFetchKeySet, file.WebFetchKey != nil),
-		"web_allowed_origins": source("web-allowed-origins", "ACODE_WEB_ALLOWED_ORIGINS", env.webAllowedOriginsSet, file.WebAllowedOrigins != nil),
-		"web_render_url":      source("web-render-url", "ACODE_WEB_RENDER_URL", env.webRenderURLSet, file.WebRenderURL != nil),
-		"web_render_key":      source("web-render-key", "ACODE_WEB_RENDER_KEY", env.webRenderKeySet, file.WebRenderKey != nil),
-		"web_render_timeout":  source("web-render-timeout", "ACODE_WEB_RENDER_TIMEOUT", env.webRenderTimeoutSet, file.WebRenderTimeout != nil),
-		"thinking_effort":     source("thinking-effort", "ACODE_THINKING_EFFORT", env.thinkingEffortSet, file.ThinkingEffort != nil),
-		"max_turns":           source("max-turns", "ACODE_MAX_TURNS", env.maxTurnsSet, file.MaxTurns != nil),
-		"max_total_tokens":    source("max-total-tokens", "ACODE_MAX_TOTAL_TOKENS", env.maxTotalTokensSet, file.MaxTotalTokens != nil),
-		"max_subagents":       source("max-subagents", "ACODE_MAX_SUBAGENTS", env.maxSubagentsSet, file.MaxSubagents != nil),
-		"max_context_tokens":  source("max-context-tokens", "ACODE_MAX_CONTEXT_TOKENS", env.maxContextSet, file.MaxContextTokens != nil),
-		"max_output_tokens":   source("max-output-tokens", "ACODE_MAX_OUTPUT_TOKENS", env.maxOutputSet, file.MaxOutputTokens != nil),
-		"session_timeout":     source("session-timeout", "ACODE_SESSION_TIMEOUT", env.sessionTimeoutSet, file.SessionTimeout != nil),
-		"model_timeout":       source("model-timeout", "ACODE_MODEL_TIMEOUT", env.modelTimeoutSet, file.ModelTimeout != nil),
-		"http_timeout":        source("http-timeout", "ACODE_HTTP_TIMEOUT", env.httpTimeoutSet, file.HTTPTimeout != nil),
-		"catalog_timeout":     source("catalog-timeout", "ACODE_CATALOG_TIMEOUT", env.catalogTimeoutSet, file.CatalogTimeout != nil),
-		"require_usage":       source("require-usage", "ACODE_REQUIRE_USAGE", env.requireUsageSet, file.RequireUsage != nil),
-		"log_requests":        source("log-requests", "ACODE_LOG_REQUESTS", env.logRequestsSet, file.LogRequests != nil),
-		"ui_rich":             source("", "", false, file.UIRich != nil),
-		"ui_expand_all":       source("", "", false, file.UIExpandAll != nil),
-		"ui_theme":            source("", "", false, file.UITheme != nil),
-		"agent_overrides":     source("", "", false, len(file.AgentOverrides) > 0),
+		"model":                    source("model", "ACODE_MODEL", env.model != "", file.Model != nil),
+		"provider":                 source("provider", "ACODE_PROVIDER", env.providerSet, file.Provider != nil),
+		"workspace":                source("workspace", "ACODE_WORKSPACE", env.workspaceSet, file.Workspace != nil),
+		"provider_base_url":        source("provider-base-url", "ACODE_PROVIDER_BASE_URL", env.baseURLSet, file.ProviderBaseURL != nil),
+		"models_dev_url":           source("", "ACODE_MODELS_DEV_URL", env.modelsDevURL != "", file.ModelsDevURL != nil),
+		"searxng_url":              source("searxng-url", "ACODE_SEARXNG_URL", env.searxngURLSet, file.SearXNGURL != nil),
+		"web_timeout":              source("web-timeout", "ACODE_WEB_TIMEOUT", env.webTimeoutSet, file.WebTimeout != nil),
+		"web_fetch_provider":       source("web-fetch-provider", "ACODE_WEB_FETCH_PROVIDER", env.webFetchProviderSet, file.WebFetchProvider != nil),
+		"web_fetch_url":            source("web-fetch-url", "ACODE_WEB_FETCH_URL", env.webFetchURLSet, file.WebFetchURL != nil),
+		"web_fetch_key":            source("web-fetch-key", "ACODE_WEB_FETCH_KEY", env.webFetchKeySet, file.WebFetchKey != nil),
+		"web_allowed_origins":      source("web-allowed-origins", "ACODE_WEB_ALLOWED_ORIGINS", env.webAllowedOriginsSet, file.WebAllowedOrigins != nil),
+		"web_render_url":           source("web-render-url", "ACODE_WEB_RENDER_URL", env.webRenderURLSet, file.WebRenderURL != nil),
+		"web_render_key":           source("web-render-key", "ACODE_WEB_RENDER_KEY", env.webRenderKeySet, file.WebRenderKey != nil),
+		"web_render_timeout":       source("web-render-timeout", "ACODE_WEB_RENDER_TIMEOUT", env.webRenderTimeoutSet, file.WebRenderTimeout != nil),
+		"image_generation_url":     source("image-generation-url", "ACODE_IMAGE_GENERATION_URL", env.imageGenerationURLSet, file.ImageGenerationURL != nil),
+		"image_generation_model":   source("image-generation-model", "ACODE_IMAGE_GENERATION_MODEL", env.imageGenerationModelSet, file.ImageGenerationModel != nil),
+		"image_generation_key":     source("image-generation-key", "ACODE_IMAGE_GENERATION_KEY", env.imageGenerationKeySet, file.ImageGenerationKey != nil),
+		"image_generation_timeout": source("image-generation-timeout", "ACODE_IMAGE_GENERATION_TIMEOUT", env.imageGenerationTimeoutSet, file.ImageGenerationTimeout != nil),
+		"thinking_effort":          source("thinking-effort", "ACODE_THINKING_EFFORT", env.thinkingEffortSet, file.ThinkingEffort != nil),
+		"max_turns":                source("max-turns", "ACODE_MAX_TURNS", env.maxTurnsSet, file.MaxTurns != nil),
+		"max_total_tokens":         source("max-total-tokens", "ACODE_MAX_TOTAL_TOKENS", env.maxTotalTokensSet, file.MaxTotalTokens != nil),
+		"max_subagents":            source("max-subagents", "ACODE_MAX_SUBAGENTS", env.maxSubagentsSet, file.MaxSubagents != nil),
+		"max_context_tokens":       source("max-context-tokens", "ACODE_MAX_CONTEXT_TOKENS", env.maxContextSet, file.MaxContextTokens != nil),
+		"max_output_tokens":        source("max-output-tokens", "ACODE_MAX_OUTPUT_TOKENS", env.maxOutputSet, file.MaxOutputTokens != nil),
+		"session_timeout":          source("session-timeout", "ACODE_SESSION_TIMEOUT", env.sessionTimeoutSet, file.SessionTimeout != nil),
+		"model_timeout":            source("model-timeout", "ACODE_MODEL_TIMEOUT", env.modelTimeoutSet, file.ModelTimeout != nil),
+		"http_timeout":             source("http-timeout", "ACODE_HTTP_TIMEOUT", env.httpTimeoutSet, file.HTTPTimeout != nil),
+		"catalog_timeout":          source("catalog-timeout", "ACODE_CATALOG_TIMEOUT", env.catalogTimeoutSet, file.CatalogTimeout != nil),
+		"require_usage":            source("require-usage", "ACODE_REQUIRE_USAGE", env.requireUsageSet, file.RequireUsage != nil),
+		"log_requests":             source("log-requests", "ACODE_LOG_REQUESTS", env.logRequestsSet, file.LogRequests != nil),
+		"ui_rich":                  source("", "", false, file.UIRich != nil),
+		"ui_expand_all":            source("", "", false, file.UIExpandAll != nil),
+		"ui_theme":                 source("", "", false, file.UITheme != nil),
+		"agent_overrides":          source("", "", false, len(file.AgentOverrides) > 0),
 	}
 }
 
@@ -1092,22 +1192,20 @@ func validateWebRenderTimeout(value time.Duration) error {
 	return nil
 }
 
-// webRenderHost returns the CDP endpoint host for startup visibility. It never
-// includes the token or the path.
-func webRenderHost(raw string) string {
-	if raw == "" {
-		return ""
+// validateImageGenerationTimeout bounds one generate_image provider request.
+func validateImageGenerationTimeout(value time.Duration) error {
+	if value <= 0 {
+		return fmt.Errorf("must be positive, got %s", value)
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "endpoint"
+	if value > tools.ImageTimeoutMax {
+		return fmt.Errorf("must be at most %s, got %s", tools.ImageTimeoutMax, value)
 	}
-	return u.Host
+	return nil
 }
 
-// webFetchHost returns the provider endpoint host for startup visibility. It
-// never includes the key or the request path.
-func webFetchHost(raw string) string {
+// endpointHost returns a provider endpoint host for startup visibility. It
+// never includes the token or the request path.
+func endpointHost(raw string) string {
 	if raw == "" {
 		return ""
 	}
@@ -1171,6 +1269,8 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_FETCH_URL, ACODE_WEB_FETCH_KEY, ACODE_WEB_ALLOWED_ORIGINS,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_RENDER_URL, ACODE_WEB_RENDER_KEY, ACODE_WEB_RENDER_TIMEOUT,")
+	_, _ = fmt.Fprintln(w, "ACODE_IMAGE_GENERATION_URL, ACODE_IMAGE_GENERATION_MODEL,")
+	_, _ = fmt.Fprintln(w, "ACODE_IMAGE_GENERATION_KEY, ACODE_IMAGE_GENERATION_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_MODELS_DEV_URL, ACODE_THINKING_EFFORT")
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "precedence: flag > environment > config file > default;")

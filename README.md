@@ -75,6 +75,9 @@ Each area links to the reference that owns its detail.
   screenshots through an operator-provided CDP sidecar
   ([configuration.md](docs/configuration.md), [web-render.md](docs/web-render.md),
   [limits.md](docs/limits.md)).
+- **Image generation** — `generate_image` saves operator-configured
+  OpenAI-compatible provider output in the workspace, ready for `read_image`
+  ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md)).
 - **Isolation** — no built-in sandbox and no approvals: run acode under
   bubblewrap, a container, or a VM ([isolation.md](docs/isolation.md)).
 - **Limits and exit codes** — every cap and the status-to-code mapping

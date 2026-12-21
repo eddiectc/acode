@@ -114,6 +114,11 @@ Cover at least:
   of that session that cannot dispatch `delegate`);
 - web search against a fake SearXNG and web fetch against fake builtin/Crawl4AI
   endpoints, including unconfigured and failure results;
+- image generation against a fake OpenAI-compatible images endpoint: the tool is
+  offered and answers `unavailable` with no provider, a configured call saves
+  the workspace image that `read_image` opens in the same session, an incomplete
+  provider is a startup config error (exit 2), and the key never reaches the
+  startup log, session log, `/request`, or settings view;
 - a workspace image read through `read_image`, asserting the declaration
   reaches the model, the image part appears in the next provider request, and
   the recorded `tool_result` carries the media type, plus the `unavailable`

@@ -33,36 +33,40 @@ const configFileHint = "<state-dir>/config.json"
 // and mode flags are deliberately absent: the token never belongs on disk, the
 // state directory locates this file, and the rest are per-invocation inputs.
 type fileConfig struct {
-	Model             *string                      `json:"model,omitzero"`
-	Provider          *string                      `json:"provider,omitzero"`
-	Workspace         *string                      `json:"workspace,omitzero"`
-	ProviderBaseURL   *string                      `json:"provider_base_url,omitzero"`
-	ModelsDevURL      *string                      `json:"models_dev_url,omitzero"`
-	SearXNGURL        *string                      `json:"searxng_url,omitzero"`
-	WebTimeout        *configDuration              `json:"web_timeout,omitzero"`
-	WebFetchProvider  *string                      `json:"web_fetch_provider,omitzero"`
-	WebFetchURL       *string                      `json:"web_fetch_url,omitzero"`
-	WebFetchKey       *string                      `json:"web_fetch_key,omitzero"`
-	WebAllowedOrigins *[]string                    `json:"web_allowed_origins,omitzero"`
-	WebRenderURL      *string                      `json:"web_render_url,omitzero"`
-	WebRenderKey      *string                      `json:"web_render_key,omitzero"`
-	WebRenderTimeout  *configDuration              `json:"web_render_timeout,omitzero"`
-	ThinkingEffort    *string                      `json:"thinking_effort,omitzero"`
-	MaxTurns          *int                         `json:"max_turns,omitzero"`
-	MaxTotalTokens    *int                         `json:"max_total_tokens,omitzero"`
-	MaxSubagents      *int                         `json:"max_subagents,omitzero"`
-	MaxContextTokens  *int                         `json:"max_context_tokens,omitzero"`
-	MaxOutputTokens   *int                         `json:"max_output_tokens,omitzero"`
-	SessionTimeout    *configDuration              `json:"session_timeout,omitzero"`
-	ModelTimeout      *configDuration              `json:"model_timeout,omitzero"`
-	HTTPTimeout       *configDuration              `json:"http_timeout,omitzero"`
-	CatalogTimeout    *configDuration              `json:"catalog_timeout,omitzero"`
-	RequireUsage      *bool                        `json:"require_usage,omitzero"`
-	LogRequests       *bool                        `json:"log_requests,omitzero"`
-	UIRich            *bool                        `json:"ui_rich,omitzero"`
-	UIExpandAll       *bool                        `json:"ui_expand_all,omitzero"`
-	UITheme           *string                      `json:"ui_theme,omitzero"`
-	AgentOverrides    map[string]fileAgentOverride `json:"agent_overrides,omitzero"`
+	Model                  *string                      `json:"model,omitzero"`
+	Provider               *string                      `json:"provider,omitzero"`
+	Workspace              *string                      `json:"workspace,omitzero"`
+	ProviderBaseURL        *string                      `json:"provider_base_url,omitzero"`
+	ModelsDevURL           *string                      `json:"models_dev_url,omitzero"`
+	SearXNGURL             *string                      `json:"searxng_url,omitzero"`
+	WebTimeout             *configDuration              `json:"web_timeout,omitzero"`
+	WebFetchProvider       *string                      `json:"web_fetch_provider,omitzero"`
+	WebFetchURL            *string                      `json:"web_fetch_url,omitzero"`
+	WebFetchKey            *string                      `json:"web_fetch_key,omitzero"`
+	WebAllowedOrigins      *[]string                    `json:"web_allowed_origins,omitzero"`
+	WebRenderURL           *string                      `json:"web_render_url,omitzero"`
+	WebRenderKey           *string                      `json:"web_render_key,omitzero"`
+	WebRenderTimeout       *configDuration              `json:"web_render_timeout,omitzero"`
+	ImageGenerationURL     *string                      `json:"image_generation_url,omitzero"`
+	ImageGenerationModel   *string                      `json:"image_generation_model,omitzero"`
+	ImageGenerationKey     *string                      `json:"image_generation_key,omitzero"`
+	ImageGenerationTimeout *configDuration              `json:"image_generation_timeout,omitzero"`
+	ThinkingEffort         *string                      `json:"thinking_effort,omitzero"`
+	MaxTurns               *int                         `json:"max_turns,omitzero"`
+	MaxTotalTokens         *int                         `json:"max_total_tokens,omitzero"`
+	MaxSubagents           *int                         `json:"max_subagents,omitzero"`
+	MaxContextTokens       *int                         `json:"max_context_tokens,omitzero"`
+	MaxOutputTokens        *int                         `json:"max_output_tokens,omitzero"`
+	SessionTimeout         *configDuration              `json:"session_timeout,omitzero"`
+	ModelTimeout           *configDuration              `json:"model_timeout,omitzero"`
+	HTTPTimeout            *configDuration              `json:"http_timeout,omitzero"`
+	CatalogTimeout         *configDuration              `json:"catalog_timeout,omitzero"`
+	RequireUsage           *bool                        `json:"require_usage,omitzero"`
+	LogRequests            *bool                        `json:"log_requests,omitzero"`
+	UIRich                 *bool                        `json:"ui_rich,omitzero"`
+	UIExpandAll            *bool                        `json:"ui_expand_all,omitzero"`
+	UITheme                *string                      `json:"ui_theme,omitzero"`
+	AgentOverrides         map[string]fileAgentOverride `json:"agent_overrides,omitzero"`
 }
 
 // fileAgentOverride is the JSON shape of one operator override. Only routing
@@ -170,7 +174,8 @@ func loadFileConfig(path string, explicit bool) (fileConfig, error) {
 
 // validate rejects config values that are invalid regardless of which layer
 // ultimately wins, so a broken file is reported even when a flag overrides the
-// offending key.
+// offending key. Image generation model and key shapes are cross-field SDK
+// rules, so they are checked on the resolved provider instead.
 func (c fileConfig) validate(path string) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("config file %s: %s", path, fmt.Sprintf(format, args...))
@@ -256,6 +261,17 @@ func (c fileConfig) validate(path string) error {
 		value := time.Duration(*c.WebRenderTimeout)
 		if value <= 0 || value > render.MaxTimeout {
 			return fail("web_render_timeout must be positive and at most %s, got %s", render.MaxTimeout, value)
+		}
+	}
+	if c.ImageGenerationURL != nil && *c.ImageGenerationURL != "" {
+		if _, err := tools.ParseImageGenerationEndpoint(*c.ImageGenerationURL); err != nil {
+			return fail("image_generation_url: %v", err)
+		}
+	}
+	if c.ImageGenerationTimeout != nil {
+		value := time.Duration(*c.ImageGenerationTimeout)
+		if value <= 0 || value > tools.ImageTimeoutMax {
+			return fail("image_generation_timeout must be positive and at most %s, got %s", tools.ImageTimeoutMax, value)
 		}
 	}
 	for _, timeout := range []struct {

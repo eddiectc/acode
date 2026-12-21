@@ -110,6 +110,26 @@ func documentedHostNumbers() []documentedNumber {
 			source: "tools.MaxWebKeyBytes",
 		},
 		{
+			row:    "Image generation endpoint",
+			want:   sizeLabel(tools.MaxImageEndpointBytes),
+			source: "tools.MaxImageEndpointBytes",
+		},
+		{
+			row:    "Image generation model",
+			want:   sizeLabel(tools.MaxImageModelBytes),
+			source: "tools.MaxImageModelBytes",
+		},
+		{
+			row:    "Image generation key",
+			want:   sizeLabel(tools.MaxImageKeyBytes),
+			source: "tools.MaxImageKeyBytes",
+		},
+		{
+			row:    "Image generation timeout",
+			want:   fmt.Sprintf("%d seconds, max %d", int(tools.ImageTimeoutDefault/time.Second), int(tools.ImageTimeoutMax/time.Second)),
+			source: "tools.ImageTimeoutDefault, tools.ImageTimeoutMax",
+		},
+		{
 			row:    "Workspace instructions",
 			want:   fmt.Sprintf("%d KiB", maxWorkspaceInstructionsBytes/(1<<10)),
 			source: "maxWorkspaceInstructionsBytes",

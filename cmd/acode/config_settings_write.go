@@ -114,7 +114,7 @@ func (h *tuiHost) updateConfigFile(mutate func(*fileConfig) (bool, error)) (bool
 }
 
 // applyConfigSetting parses and validates one value, then stores it in file. An
-// empty string removes the key for every string-like kind. The web fetch key is
+// empty string removes the key for every string-like kind. A secret value is
 // never included in an error message.
 func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error {
 	value = strings.TrimSpace(value)
@@ -285,6 +285,47 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 		}
 		converted := configDuration(duration)
 		file.WebRenderTimeout = &converted
+	case "image_generation_url":
+		if value == "" {
+			file.ImageGenerationURL = nil
+			return nil
+		}
+		normalized, err := tools.ParseImageGenerationEndpoint(value)
+		if err != nil {
+			return fmt.Errorf("image_generation_url: %w", err)
+		}
+		file.ImageGenerationURL = &normalized
+		return validateImageGenerationForWrite(h.cfg, *file, key)
+	case "image_generation_model":
+		if value == "" {
+			file.ImageGenerationModel = nil
+			return nil
+		}
+		file.ImageGenerationModel = &value
+		return validateImageGenerationForWrite(h.cfg, *file, key)
+	case "image_generation_key":
+		if value == "" {
+			// Removing a key cannot make a provider invalid, so it is never gated;
+			// ResetSetting clears the same way.
+			file.ImageGenerationKey = nil
+			return nil
+		}
+		file.ImageGenerationKey = &value
+		return validateImageGenerationForWrite(h.cfg, *file, key)
+	case "image_generation_timeout":
+		if value == "" {
+			file.ImageGenerationTimeout = nil
+			return nil
+		}
+		duration, err := parseSettingDuration(key, value)
+		if err != nil {
+			return err
+		}
+		if err := validateImageGenerationTimeout(duration); err != nil {
+			return fmt.Errorf("image_generation_timeout: %w", err)
+		}
+		converted := configDuration(duration)
+		file.ImageGenerationTimeout = &converted
 	case "thinking_effort":
 		if value == "" || strings.EqualFold(value, "default") {
 			file.ThinkingEffort = nil
@@ -431,6 +472,46 @@ func webRenderPairError(url, key string) error {
 	return nil
 }
 
+// validateImageGenerationForWrite rejects a complete image generation provider
+// the next startup would refuse for an invalid model or key. A partial provider
+// passes so the URL and the model can be entered in either order; the settings
+// view warns about it and startup reports it as a config error. Both the file
+// alone and the effective mix are checked.
+func validateImageGenerationForWrite(cfg config, file fileConfig, key string) error {
+	if err := imageGenerationProviderError(fileImageGenerationProvider(file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	if err := imageGenerationProviderError(prospectiveImageGeneration(cfg, file)); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	return nil
+}
+
+// fileImageGenerationProvider returns the provider triple the file itself
+// names.
+func fileImageGenerationProvider(file fileConfig) (url, key, model string) {
+	if file.ImageGenerationURL != nil {
+		url = *file.ImageGenerationURL
+	}
+	if file.ImageGenerationKey != nil {
+		key = *file.ImageGenerationKey
+	}
+	if file.ImageGenerationModel != nil {
+		model = *file.ImageGenerationModel
+	}
+	return url, key, model
+}
+
+// imageGenerationProviderError validates one resolved provider triple. An
+// incomplete triple is allowed here because startup reports it as a config
+// error and a partial provider must be enterable one field at a time.
+func imageGenerationProviderError(url, key, model string) error {
+	if url == "" || model == "" {
+		return nil
+	}
+	return tools.ValidateImageGenerationConfig(url, key, model)
+}
+
 // parseSettingDuration parses an optional duration; an empty value is zero.
 func parseSettingDuration(key, value string) (time.Duration, error) {
 	if value == "" {
@@ -552,6 +633,14 @@ func clearConfigSetting(cfg config, file *fileConfig, key string) (bool, error) 
 		return clearString(&file.WebRenderKey)
 	case "web_render_timeout":
 		return clearDuration(&file.WebRenderTimeout)
+	case "image_generation_url":
+		return clearString(&file.ImageGenerationURL)
+	case "image_generation_model":
+		return clearString(&file.ImageGenerationModel)
+	case "image_generation_key":
+		return clearString(&file.ImageGenerationKey)
+	case "image_generation_timeout":
+		return clearDuration(&file.ImageGenerationTimeout)
 	case "thinking_effort":
 		return clearString(&file.ThinkingEffort)
 	case "max_turns":

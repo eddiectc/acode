@@ -83,6 +83,14 @@ func configSettingDefs() []configSettingDef {
 			hint: "positive, at most 120s"},
 		{key: "web_render_key", label: "web render key", kind: tui.SettingSecret,
 			hint: "never displayed; prefer ACODE_WEB_RENDER_KEY"},
+		{key: "image_generation_url", label: "image generation URL", kind: tui.SettingText,
+			hint: "OpenAI-compatible base URL; empty answers unavailable"},
+		{key: "image_generation_model", label: "image generation model", kind: tui.SettingText,
+			hint: "required with the URL"},
+		{key: "image_generation_key", label: "image generation key", kind: tui.SettingSecret,
+			hint: "never displayed; prefer ACODE_IMAGE_GENERATION_KEY"},
+		{key: "image_generation_timeout", label: "image generation timeout", kind: tui.SettingDuration,
+			hint: "positive, at most 600s"},
 		{key: "ui_rich", label: "assistant rendering", kind: tui.SettingToggle, live: true,
 			options: []tui.SettingOption{{Value: "true", Label: "rich"}, {Value: "false", Label: "raw"}}},
 		{key: "ui_expand_all", label: "block folding", kind: tui.SettingToggle, live: true,
@@ -95,8 +103,9 @@ func configSettingDefs() []configSettingDef {
 }
 
 // Settings reports every config-file setting with its saved or effective value
-// and the layer that supplied it. It never returns a secret: both the web fetch
-// key and the web render key are withheld from the display layer.
+// and the layer that supplied it. It never returns a secret: the web fetch key,
+// the web render key, and the image generation key are withheld from the
+// display layer.
 func (h *tuiHost) Settings() tui.SettingsView {
 	h.mu.Lock()
 	cfg := h.effectiveConfigLocked()
@@ -182,14 +191,19 @@ func settingsView(cfg config) tui.SettingsView {
 				view.Warning = err.Error()
 			}
 		}
+		if view.Warning == "" {
+			if err := prospectiveImageGenerationError(cfg, file); err != nil {
+				view.Warning = err.Error()
+			}
+		}
 	}
 	return view
 }
 
 // fileSettingRaw returns one saved value. A secret is never returned: the web
-// fetch key and the web render key are each represented by the literal "set",
-// or an empty string when explicitly empty, and only their presence leaves the
-// host.
+// fetch key, the web render key, and the image generation key are each
+// represented by the literal "set", or an empty string when explicitly empty,
+// and only their presence leaves the host.
 func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 	switch key {
 	case "model":
@@ -232,6 +246,20 @@ func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 		return "set", true
 	case "web_render_timeout":
 		return configDurationRaw(file.WebRenderTimeout)
+	case "image_generation_url":
+		return derefString(file.ImageGenerationURL)
+	case "image_generation_model":
+		return derefString(file.ImageGenerationModel)
+	case "image_generation_key":
+		if file.ImageGenerationKey == nil {
+			return "", false
+		}
+		if *file.ImageGenerationKey == "" {
+			return "", true
+		}
+		return "set", true
+	case "image_generation_timeout":
+		return configDurationRaw(file.ImageGenerationTimeout)
 	case "thinking_effort":
 		return derefString(file.ThinkingEffort)
 	case "max_turns":
@@ -328,6 +356,8 @@ func defaultSettingRaw(key string) string {
 		return tools.WebFetchProviderBuiltin
 	case "web_render_timeout":
 		return render.DefaultTimeout.String()
+	case "image_generation_timeout":
+		return tools.ImageTimeoutDefault.String()
 	case "max_subagents":
 		return strconv.Itoa(defaultMaxSubagents)
 	case "http_timeout":
@@ -387,6 +417,17 @@ func effectiveSettingRaw(cfg config, key string) string {
 		return "set"
 	case "web_render_timeout":
 		return cfg.WebRenderTimeout.String()
+	case "image_generation_url":
+		return cfg.ImageGenerationURL
+	case "image_generation_model":
+		return cfg.ImageGenerationModel
+	case "image_generation_key":
+		if cfg.ImageGenerationKey == "" {
+			return ""
+		}
+		return "set"
+	case "image_generation_timeout":
+		return cfg.ImageGenerationTimeout.String()
 	case "thinking_effort":
 		return cfg.ThinkingEffort
 	case "max_turns":
@@ -619,6 +660,43 @@ func prospectiveWebRenderError(cfg config, file fileConfig) error {
 		return errors.New("web_render_key requires web_render_url")
 	}
 	return nil
+}
+
+// prospectiveImageGeneration returns the URL, key, and model the next startup
+// would resolve: an explicit flag or environment value when it wins, otherwise
+// the file value, otherwise empty.
+func prospectiveImageGeneration(cfg config, file fileConfig) (url, key, model string) {
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["image_generation_url"]):
+		url = cfg.ImageGenerationURL
+	case file.ImageGenerationURL != nil:
+		url = *file.ImageGenerationURL
+	}
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["image_generation_key"]):
+		key = cfg.ImageGenerationKey
+	case file.ImageGenerationKey != nil:
+		key = *file.ImageGenerationKey
+	}
+	switch {
+	case settingSourceIsHigher(cfg.SettingSources["image_generation_model"]):
+		model = cfg.ImageGenerationModel
+	case file.ImageGenerationModel != nil:
+		model = *file.ImageGenerationModel
+	}
+	return url, key, model
+}
+
+// prospectiveImageGenerationError applies the generate_image provider rules to
+// the values the next startup would resolve. An empty or complete provider is
+// valid; a partial or invalid one is a warning, not a write gate, because the
+// URL and the model can be entered in either order.
+func prospectiveImageGenerationError(cfg config, file fileConfig) error {
+	url, key, model := prospectiveImageGeneration(cfg, file)
+	if url == "" && key == "" && model == "" {
+		return nil
+	}
+	return tools.ValidateImageGenerationConfig(url, key, model)
 }
 
 // prospectiveWebFetchError applies the cross-field web_fetch rules to the
