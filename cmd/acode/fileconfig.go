@@ -51,6 +51,10 @@ type fileConfig struct {
 	ImageGenerationModel   *string                      `json:"image_generation_model,omitzero"`
 	ImageGenerationKey     *string                      `json:"image_generation_key,omitzero"`
 	ImageGenerationTimeout *configDuration              `json:"image_generation_timeout,omitzero"`
+	ModelGenerationURL     *string                      `json:"model_generation_url,omitzero"`
+	ModelGenerationModel   *string                      `json:"model_generation_model,omitzero"`
+	ModelGenerationKey     *string                      `json:"model_generation_key,omitzero"`
+	ModelGenerationTimeout *configDuration              `json:"model_generation_timeout,omitzero"`
 	ThinkingEffort         *string                      `json:"thinking_effort,omitzero"`
 	MaxTurns               *int                         `json:"max_turns,omitzero"`
 	MaxTotalTokens         *int                         `json:"max_total_tokens,omitzero"`
@@ -174,7 +178,7 @@ func loadFileConfig(path string, explicit bool) (fileConfig, error) {
 
 // validate rejects config values that are invalid regardless of which layer
 // ultimately wins, so a broken file is reported even when a flag overrides the
-// offending key. Image generation model and key shapes are cross-field SDK
+// offending key. Generation provider model and key shapes are cross-field SDK
 // rules, so they are checked on the resolved provider instead.
 func (c fileConfig) validate(path string) error {
 	fail := func(format string, args ...any) error {
@@ -272,6 +276,17 @@ func (c fileConfig) validate(path string) error {
 		value := time.Duration(*c.ImageGenerationTimeout)
 		if value <= 0 || value > tools.ImageTimeoutMax {
 			return fail("image_generation_timeout must be positive and at most %s, got %s", tools.ImageTimeoutMax, value)
+		}
+	}
+	if c.ModelGenerationURL != nil && *c.ModelGenerationURL != "" {
+		if _, err := tools.ParseModelGenerationEndpoint(*c.ModelGenerationURL); err != nil {
+			return fail("model_generation_url: %v", err)
+		}
+	}
+	if c.ModelGenerationTimeout != nil {
+		value := time.Duration(*c.ModelGenerationTimeout)
+		if value <= 0 || value > tools.ModelGenerationTimeoutMax {
+			return fail("model_generation_timeout must be positive and at most %s, got %s", tools.ModelGenerationTimeoutMax, value)
 		}
 	}
 	for _, timeout := range []struct {

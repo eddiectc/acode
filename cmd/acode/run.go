@@ -318,6 +318,9 @@ func executeEngineRun(cfg config, host *engine.Host, stdin io.Reader, stdout, st
 		"image_generation_configured", cfg.ImageGenerationURL != "",
 		"image_generation_host", endpointHost(cfg.ImageGenerationURL),
 		"image_generation_timeout_ms", cfg.ImageGenerationTimeout.Milliseconds(),
+		"model_generation_configured", cfg.ModelGenerationURL != "",
+		"model_generation_host", endpointHost(cfg.ModelGenerationURL),
+		"model_generation_timeout_ms", cfg.ModelGenerationTimeout.Milliseconds(),
 		"config", configState(cfg.ConfigPath),
 	)
 	if cfg.Token == "" && !baseURLIsLoopback(cfg.BaseURL) {
@@ -419,6 +422,10 @@ func toolOptions(cfg config, tmpDir, workDir string) tools.Options {
 		ImageGenerationKey:     cfg.ImageGenerationKey,
 		ImageGenerationModel:   cfg.ImageGenerationModel,
 		ImageGenerationTimeout: cfg.ImageGenerationTimeout,
+		ModelGenerationURL:     cfg.ModelGenerationURL,
+		ModelGenerationKey:     cfg.ModelGenerationKey,
+		ModelGenerationModel:   cfg.ModelGenerationModel,
+		ModelGenerationTimeout: cfg.ModelGenerationTimeout,
 	}
 }
 

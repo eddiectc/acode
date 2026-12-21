@@ -119,6 +119,11 @@ Cover at least:
   the workspace image that `read_image` opens in the same session, an incomplete
   provider is a startup config error (exit 2), and the key never reaches the
   startup log, session log, `/request`, or settings view;
+- model generation against a fake OpenAI-compatible 3D provider endpoint: the
+  tool is offered and answers `unavailable` with no provider, a configured call
+  saves a validated `.glb` in the workspace, an incomplete provider is a startup
+  config error (exit 2), an invalid GLB is `invalid_model`, and the key never
+  reaches the startup log, session log, `/request`, or settings view;
 - a workspace image read through `read_image`, asserting the declaration
   reaches the model, the image part appears in the next provider request, and
   the recorded `tool_result` carries the media type, plus the `unavailable`

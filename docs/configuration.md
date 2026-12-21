@@ -46,12 +46,9 @@ before the file is read, and a key in the file cannot move its own location.
   "model": "deepseek-v4.1-flash",
   "provider_base_url": "https://opencode.ai/inference/go/v1",
   "web_allowed_origins": ["http://127.0.0.1:8888"],
-  "max_turns": 40,
-  "http_timeout": "10m",
-  "thinking_effort": "high",
-  "ui_rich": true,
-  "image_generation_url": "https://images.example.test/v1",
-  "image_generation_model": "gpt-image-1",
+  "max_turns": 40, "http_timeout": "10m", "thinking_effort": "high", "ui_rich": true,
+  "image_generation_url": "https://images.example.test/v1", "image_generation_model": "gpt-image-1",
+  "model_generation_url": "https://models.example.test/v1", "model_generation_model": "tripo-3d",
   "agent_overrides": {"reviewer": {"model": "kimi-k2.7-code", "max_turns": 12}}
 }
 ```
@@ -81,6 +78,10 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `image_generation_model` | string | `-image-generation-model` / `ACODE_IMAGE_GENERATION_MODEL` | Provider image model, required with the endpoint; at most 256 bytes; control characters are rejected. |
 | `image_generation_key` | string | `-image-generation-key` / `ACODE_IMAGE_GENERATION_KEY` | Optional bearer token sent only to the image provider; at most 4 KiB; control characters are rejected; never logged. Prefer the environment. |
 | `image_generation_timeout` | duration | `-image-generation-timeout` / `ACODE_IMAGE_GENERATION_TIMEOUT` | One `generate_image` provider request, including body reads. Must be positive and at most 600s; default 120s. |
+| `model_generation_url` | string | `-model-generation-url` / `ACODE_MODEL_GENERATION_URL` | OpenAI-compatible `generate_model` 3D provider base URL: absolute http(s), no userinfo, query, or fragment; trailing slashes are trimmed; at most 8 KiB. Empty keeps the tool registered and it returns `unavailable`. A model or key without the endpoint, or an endpoint without the model, is a config error (exit 2) at startup. |
+| `model_generation_model` | string | `-model-generation-model` / `ACODE_MODEL_GENERATION_MODEL` | Provider 3D model, required with the endpoint; at most 256 bytes; control characters are rejected. |
+| `model_generation_key` | string | `-model-generation-key` / `ACODE_MODEL_GENERATION_KEY` | Optional bearer token sent only to the 3D model provider; at most 4 KiB; control characters are rejected; never logged. Prefer the environment. |
+| `model_generation_timeout` | duration | `-model-generation-timeout` / `ACODE_MODEL_GENERATION_TIMEOUT` | One `generate_model` provider request, including body reads. Must be positive and at most 900s; default 300s. |
 | `thinking_effort` | string | `-thinking-effort` / `ACODE_THINKING_EFFORT` | `default` clears. |
 | `max_turns` | integer | `-max-turns` / `ACODE_MAX_TURNS` | 0 is unlimited; negative is invalid. |
 | `max_total_tokens` | integer | `-max-total-tokens` / `ACODE_MAX_TOTAL_TOKENS` | 0 is unlimited; negative is invalid. Child (delegated) tokens count against it. |
@@ -104,10 +105,11 @@ shows the saved value or the current effective value, the winning layer (`file`,
 `flag`, `env`, or `current`), and validates the file's own values before each
 atomic 0600 replacement. A saved value applies at the next startup; `ui_rich`,
 `ui_expand_all`, and `ui_theme` also apply to the current process immediately.
-`web_fetch_key`, `web_render_key`, and `image_generation_key` are never
-displayed, prefilled, or echoed; each row reports whether it is set. A partial
-`web_fetch` pair or `generate_image` provider the next startup would reject is a
-warning in the browser, not a refused write: fields can be entered in either order.
+`web_fetch_key`, `web_render_key`, `image_generation_key`, and `model_generation_key`
+are never displayed, prefilled, or echoed; each row reports whether it is set.
+A partial `web_fetch` pair or generation provider the next startup would reject
+is a warning in the browser, not a refused write: fields can be entered in
+either order.
 `web_allowed_origins` is edited as a comma-separated list; a non-empty list with
 `crawl4ai` is refused, including when a flag or environment layer supplies the
 other half, because that provider cannot enforce it. A `web_render_key` with no
@@ -130,8 +132,8 @@ Deliberately **not** configurable in the file:
 | `ACODE_IMAGE_PROTOCOL` | A terminal capability, not harness configuration. |
 
 A key is validated in its own layer even when a higher layer wins, and
-cross-field rules are checked on the resolved values. The `generate_image` model
-and key have no field-level validator, so an overridden bad value is not reported.
+cross-field rules are checked on the resolved values. The generation model and
+key have no field-level validator, so an overridden bad value is not reported.
 
 The agent directory is derived, not configured. Operator definitions live in
 `<state-dir>/agents/*.md`, replacing a role shipped with acode by exact name:
@@ -158,14 +160,7 @@ file:
 
 ```json
 {
-  "agent_overrides": {
-    "reviewer": {
-      "model": "deepseek-v4.1-flash",
-      "thinking_effort": "high",
-      "max_turns": 12,
-      "enabled": true
-    }
-  }
+  "agent_overrides": {"reviewer": {"model": "deepseek-v4.1-flash", "thinking_effort": "high", "max_turns": 12, "enabled": true}}
 }
 ```
 
@@ -234,6 +229,10 @@ browsers report that settings cannot be saved.
 | `ACODE_IMAGE_GENERATION_MODEL` | `-image-generation-model` |
 | `ACODE_IMAGE_GENERATION_KEY` | `-image-generation-key` |
 | `ACODE_IMAGE_GENERATION_TIMEOUT` | `-image-generation-timeout` |
+| `ACODE_MODEL_GENERATION_URL` | `-model-generation-url` |
+| `ACODE_MODEL_GENERATION_MODEL` | `-model-generation-model` |
+| `ACODE_MODEL_GENERATION_KEY` | `-model-generation-key` |
+| `ACODE_MODEL_GENERATION_TIMEOUT` | `-model-generation-timeout` |
 | `ACODE_THINKING_EFFORT` | `-thinking-effort` |
 | `ACODE_MAX_TURNS` | `-max-turns` |
 | `ACODE_MAX_TOTAL_TOKENS` | `-max-total-tokens` |
@@ -248,8 +247,8 @@ browsers report that settings cannot be saved.
 | `ACODE_LOG_REQUESTS` | `-log-requests` |
 
 An **empty** variable means unset, so the config file below it applies. A
-malformed endpoint or timeout names the variable; an image generation model or
-key is named once the provider resolves, and no malformed value falls through.
+malformed endpoint or timeout names the variable; a generation model or key is
+named once the provider resolves, and no malformed value falls through.
 
 ## 4. Which limits are worth configuring
 
@@ -269,7 +268,7 @@ deployment, the provider plan, or the task:
 | **Web fetch provider and endpoint/key** (`builtin` / unset) | A JavaScript-heavy page needs an operator-run renderer: `builtin` keeps everything in-process, while `crawl4ai` delegates rendering and moves the target egress boundary to the provider. The Crawl4AI host and token differ per deployment; the endpoint is required only for that provider, and the key belongs in the environment where possible. | flag, env, config |
 | **Web render endpoint/key/timeout** (unset, unset, 30s) | The sidecar address, its token, and the call bound are deployment facts, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
 | **Web fetch allowed origins** (none) | A local dev server needs its exact origin named by the operator, while the default refusal of loopback, private, and shared addresses stays in force. The list is never widened by model input or fetched content. | flag, env, config |
-| **Image generation endpoint/model/key/timeout** (unset, unset, unset, 120s) | The OpenAI-compatible `generate_image` provider is a deployment fact; the model is required with the endpoint, the key belongs in the environment where possible, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
+| **Image and model generation endpoint/model/key/timeout** (unset, unset, unset, 120s / 300s) | The OpenAI-compatible `generate_image` and `generate_model` providers are deployment facts; the model is required with the endpoint, the key belongs in the environment where possible, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
 | **Model, provider, base URL, workspace, and thinking effort** (effort unset) | The everyday selectors, plus a per-model reasoning effort an operator reuses across runs. | flag, env, config |
 
 Intentionally **not** configurable. Each is a container-format or protocol
@@ -306,9 +305,10 @@ The batch startup log line records the resolved values: `http_timeout_ms`,
 `search_configured`, the fixed `search_timeout_ms`, the allowlist size as
 `web_allowed_origins`, `web_render_configured`, `web_render_host`,
 `web_render_timeout_ms`, `web_render_approved`, `image_generation_configured`,
-`image_generation_host`, `image_generation_timeout_ms`, and `config` (the
+`image_generation_host`, `image_generation_timeout_ms`, `model_generation_configured`,
+`model_generation_host`, `model_generation_timeout_ms`, and `config` (the
 resolved path, or `none` when disabled). It deliberately does not log the
-SearXNG URL, the render or image generation endpoint or key, or the allowed
-origins. The TUI details overlay shows the run timeouts; `/settings` shows
-every config-file key with the winning layer and edits them through the atomic
-writer; `acode -h` lists the environment variables and the precedence order.
+SearXNG URL, the render or generation endpoint or key, or the allowed origins.
+The TUI details overlay shows the run timeouts; `/settings` shows every
+config-file key with the winning layer and edits them through the atomic writer;
+`acode -h` lists the environment variables and the precedence order.
