@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func chatWebSearchToolCallResponse() map[string]any {
@@ -52,7 +53,7 @@ func TestBinaryWebSearch(t *testing.T) {
 	t.Run("configured", func(t *testing.T) {
 		requests := make(chan *http.Request, 1)
 		searx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			requests <- r.Clone(context.Background())
+			requests <- r.Clone(context.WithoutCancel(r.Context()))
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{
 				"results": [
@@ -111,7 +112,12 @@ func TestBinaryWebSearch(t *testing.T) {
 			t.Errorf("startup log leaked the SearXNG URL:\n%s", run.stderr)
 		}
 
-		request := <-requests
+		var request *http.Request
+		select {
+		case request = <-requests:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the fake SearXNG server saw no request")
+		}
 		if request.URL.Path != "/search" {
 			t.Errorf("SearXNG path = %q, want /search", request.URL.Path)
 		}

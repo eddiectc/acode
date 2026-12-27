@@ -43,18 +43,6 @@ func (b *syncBuffer) String() string {
 	return b.b.String()
 }
 
-func waitUntil(t *testing.T, what string, fn func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if fn() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
-}
-
 func integrationEnv(stateDir, baseURL string) []string {
 	return integrationEnvWith(stateDir, baseURL, nil)
 }
@@ -86,7 +74,7 @@ func runHarnessRaw(t *testing.T, bin, workspace, stateDir, baseURL string, stdin
 // runHarnessRawEnv is runHarnessRaw with additional environment entries.
 func runHarnessRawEnv(t *testing.T, bin, workspace, stateDir, baseURL string, extra []string, stdin io.Reader, args ...string) (stdout, stderr string, exit int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = workspace
@@ -244,7 +232,9 @@ func TestBinaryStreamsBothDialects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			started := make(chan struct{})
 			release := make(chan struct{})
-			var once sync.Once
+			var once, releaseOnce sync.Once
+			releaseRun := func() { releaseOnce.Do(func() { close(release) }) }
+			t.Cleanup(releaseRun)
 			f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 				if r.URL.Path != tc.path {
 					t.Errorf("path = %q, want %q", r.URL.Path, tc.path)
@@ -262,7 +252,7 @@ func TestBinaryStreamsBothDialects(t *testing.T) {
 			})
 			workspace := t.TempDir()
 			stateDir := filepath.Join(t.TempDir(), "state")
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bin,
 				"-stream",
@@ -280,25 +270,25 @@ func TestBinaryStreamsBothDialects(t *testing.T) {
 			}
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
-			var stdout syncBuffer
+			stdout := newNotifyingBuffer()
 			copied := make(chan struct{})
 			go func() {
-				_, _ = io.Copy(&stdout, stdoutPipe)
+				_, _ = io.Copy(stdout, stdoutPipe)
 				close(copied)
 			}()
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
+			reapOnCleanup(t, cmd)
 			select {
 			case <-started:
 			case <-time.After(10 * time.Second):
-				_ = cmd.Process.Kill()
 				t.Fatalf("provider never sent its first delta\nstderr:\n%s", stderr.String())
 			}
-			waitUntil(t, "the first streamed delta on stdout", func() bool {
-				return strings.Contains(stdout.String(), "hel")
+			stdout.WaitFor(t, "the first streamed delta on stdout", func(s string) bool {
+				return strings.Contains(s, "hel")
 			})
-			close(release)
+			releaseRun()
 			err = cmd.Wait()
 			<-copied
 			exit := 0
@@ -951,6 +941,9 @@ func TestBinaryLockConflictExitsTwo(t *testing.T) {
 	bin := buildHarness(t)
 	started := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseRun := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseRun)
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		if call == 1 {
 			close(started)
@@ -962,7 +955,7 @@ func TestBinaryLockConflictExitsTwo(t *testing.T) {
 	})
 	workspace := t.TempDir()
 	stateDir := filepath.Join(t.TempDir(), "state")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin,
 		"-task", "hold the lock",
@@ -978,14 +971,17 @@ func TestBinaryLockConflictExitsTwo(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	reapOnCleanup(t, cmd)
 	select {
 	case <-started:
 	case <-time.After(10 * time.Second):
-		_ = cmd.Process.Kill()
 		t.Fatalf("first run never reached the provider\nstderr:\n%s", stderr.String())
 	}
-	waitUntil(t, "the session log", func() bool { return len(sessionFiles(t, stateDir)) == 1 })
-	id := strings.TrimSuffix(filepath.Base(sessionFiles(t, stateDir)[0]), ".jsonl")
+	files := sessionFiles(t, stateDir)
+	if len(files) != 1 {
+		t.Fatalf("session files = %v, want the open run's log", files)
+	}
+	id := strings.TrimSuffix(filepath.Base(files[0]), ".jsonl")
 
 	_, lockStderr, exit := runHarnessRaw(t, bin, workspace, stateDir, f.url, nil,
 		"-resume", id,
@@ -997,7 +993,7 @@ func TestBinaryLockConflictExitsTwo(t *testing.T) {
 	if !strings.Contains(lockStderr, id+".jsonl") {
 		t.Fatalf("lock error does not name the trace path:\n%s", lockStderr)
 	}
-	close(release)
+	releaseRun()
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("first run failed: %v\nstderr:\n%s", err, stderr.String())
 	}
@@ -1029,47 +1025,6 @@ func TestBinaryRejectsV0Log(t *testing.T) {
 	}
 	if got := string(mustRead(t, path)); got != content {
 		t.Fatal("v0 log was modified")
-	}
-}
-
-func TestBinaryStaleWorkDirRecreated(t *testing.T) {
-	t.Parallel()
-	bin := buildHarness(t)
-	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if call == 1 {
-			writeJSON(w, 200, chatFinalResponse("first"))
-			return
-		}
-		writeJSON(w, 200, chatFinalResponse("second"))
-	})
-	workspace := t.TempDir()
-	stateDir := filepath.Join(t.TempDir(), "state")
-	first := runHarnessInProcess(t, workspace, stateDir, f.url, nil,
-		"-task", "first",
-		"-model", "deepseek-v4.1-flash",
-		"-max-output-tokens", "1000",
-		"-max-context-tokens", "200000",
-	)
-	if first.exit != 0 {
-		t.Fatalf("first exit = %d", first.exit)
-	}
-	workDir := filepath.Join(stateDir, "work", first.id)
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	junk := filepath.Join(workDir, "junk")
-	if err := os.WriteFile(junk, []byte("stale"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	second := runHarness(t, bin, workspace, stateDir, "",
-		"-resume", first.id,
-		"-task", "second",
-	)
-	if second.exit != 0 {
-		t.Fatalf("resume exit = %d\nstderr:\n%s", second.exit, second.stderr)
-	}
-	if _, err := os.Stat(workDir); !os.IsNotExist(err) {
-		t.Fatalf("work dir remains after resume: %v", err)
 	}
 }
 

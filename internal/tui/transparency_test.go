@@ -34,6 +34,7 @@ func (h *promptOnlyHost) Prompt() (PromptView, error) { return h.prompt, nil }
 func overlayText(app *App) string { return strings.Join(app.overlay.help, "\n") }
 
 func TestSlashPromptShowsRecordedPrompt(t *testing.T) {
+	t.Parallel()
 	host := &promptHost{manualHost: newManualHost(), prompt: PromptView{
 		Text:    "You are acode, a coding harness.\nSecond line.",
 		Version: "prompt-v3",
@@ -76,6 +77,7 @@ func TestSlashPromptShowsRecordedPrompt(t *testing.T) {
 }
 
 func TestSlashPromptMarksReconstructedCappedPrompt(t *testing.T) {
+	t.Parallel()
 	host := &promptHost{manualHost: newManualHost(), prompt: PromptView{
 		Text:          "rebuilt body",
 		Version:       "prompt-v2",
@@ -105,6 +107,7 @@ func TestSlashPromptMarksReconstructedCappedPrompt(t *testing.T) {
 }
 
 func TestSlashPromptUnavailableAndReadErrors(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	submitComposer(t, app, "/prompt")
 	if app.overlay.kind != OverlayNone || !strings.Contains(app.notice, "unavailable") {
@@ -139,6 +142,7 @@ func TestSlashPromptUnavailableAndReadErrors(t *testing.T) {
 }
 
 func TestPromptOverlaySurvivesAStackedHelpOverlay(t *testing.T) {
+	t.Parallel()
 	host := &promptHost{manualHost: newManualHost(), prompt: PromptView{
 		Text: "recorded body", Version: "prompt-v3", Bytes: 13,
 	}}
@@ -160,6 +164,7 @@ func TestPromptOverlaySurvivesAStackedHelpOverlay(t *testing.T) {
 }
 
 func TestSlashRequestShowsProjectedPair(t *testing.T) {
+	t.Parallel()
 	request := "{\n  \"model\": \"deepseek-v4.1-flash\",\n  \"messages\": []\n}"
 	response := "{\n  \"text\": \"hello\",\n  \"usage\": {\"input_tokens\": 9}\n}"
 	host := &promptHost{manualHost: newManualHost(), exchange: ExchangeView{
@@ -201,6 +206,7 @@ func TestSlashRequestShowsProjectedPair(t *testing.T) {
 }
 
 func TestSlashRequestHonestAboutMissingSides(t *testing.T) {
+	t.Parallel()
 	response := "{\n  \"text\": \"no request logged\"\n}"
 	host := &promptHost{manualHost: newManualHost(), exchange: ExchangeView{
 		Response: response, ResponseSeq: 7, Run: 1, Turn: 2,
@@ -257,6 +263,7 @@ func TestSlashRequestHonestAboutMissingSides(t *testing.T) {
 }
 
 func TestSlashRequestUnavailableAndReadErrors(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	submitComposer(t, app, "/request")
 	if app.overlay.kind != OverlayNone || !strings.Contains(app.notice, "unavailable") {
@@ -272,6 +279,7 @@ func TestSlashRequestUnavailableAndReadErrors(t *testing.T) {
 }
 
 func TestPromptOnlyHostReportsRequestUnavailable(t *testing.T) {
+	t.Parallel()
 	host := &promptOnlyHost{manualHost: newManualHost(), prompt: PromptView{Text: "body", Version: "prompt-v3"}}
 	app := newTestApp(t, host)
 
@@ -287,6 +295,7 @@ func TestPromptOnlyHostReportsRequestUnavailable(t *testing.T) {
 }
 
 func TestPromptOverlayWrapsInsteadOfTruncating(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("wrap-me-", 40) + "ta il"
 	host := &promptHost{manualHost: newManualHost(), prompt: PromptView{
 		Text: long, Version: "prompt-v3", Bytes: len(long),
@@ -312,6 +321,7 @@ func TestPromptOverlayWrapsInsteadOfTruncating(t *testing.T) {
 }
 
 func TestRequestOverlaySanitizesRecordedPayload(t *testing.T) {
+	t.Parallel()
 	payload := "{\n  \"text\": \"\x1b[31mred\x1b[0m \u202eevil\"\n}"
 	host := &promptHost{manualHost: newManualHost(), exchange: ExchangeView{
 		Response: payload, ResponseSeq: 5, HasResponse: true,
@@ -329,6 +339,7 @@ func TestRequestOverlaySanitizesRecordedPayload(t *testing.T) {
 }
 
 func TestRequestOverlayCapsPayloadHeadAndTail(t *testing.T) {
+	t.Parallel()
 	body := strings.Repeat("x", 100<<10)
 	request := `{"head":"HEAD-MARKER","data":"` + body + `","tail":"TAIL-MARKER"}`
 	host := &promptHost{manualHost: newManualHost(), exchange: ExchangeView{
@@ -376,6 +387,7 @@ func TestRequestOverlayCapsPayloadHeadAndTail(t *testing.T) {
 }
 
 func TestSlashHelpListsTransparencyCommands(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	submitComposer(t, app, "/help")
 	text := overlayText(app)
@@ -387,6 +399,7 @@ func TestSlashHelpListsTransparencyCommands(t *testing.T) {
 }
 
 func TestHeadlessPromptAndRequestFrames(t *testing.T) {
+	t.Parallel()
 	host := &promptHost{
 		manualHost: newManualHost(),
 		prompt:     PromptView{Text: "headless prompt body", Version: "prompt-v3", Bytes: 19},

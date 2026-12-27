@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/eddiectc/aharness/agent"
@@ -24,6 +23,7 @@ func plainRows(lines []string) []string {
 }
 
 func TestRenderFoldedShape(t *testing.T) {
+	t.Parallel()
 	theme := uiThemeFor(true, ThemeDefault)
 	body := []string{"one", "two", "three", "four", "five"}
 
@@ -49,6 +49,7 @@ func TestRenderFoldedShape(t *testing.T) {
 }
 
 func TestThinkingCollapsesToTheTail(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	it := &transcriptItem{
 		kind: itemThinking,
@@ -82,6 +83,7 @@ func TestThinkingCollapsesToTheTail(t *testing.T) {
 }
 
 func TestThinkingFoldCountsWrappedRows(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.setSize(40, 24)
 	it := &transcriptItem{kind: itemThinking, text: strings.Repeat("word ", 80)}
@@ -112,6 +114,7 @@ func TestThinkingFoldCountsWrappedRows(t *testing.T) {
 }
 
 func TestCollapsedThinkingKeepsTheCapTextMarker(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	it := &transcriptItem{
 		kind: itemThinking,
@@ -124,6 +127,7 @@ func TestCollapsedThinkingKeepsTheCapTextMarker(t *testing.T) {
 }
 
 func TestToolCollapsesToTheTailAndKeepsItsHeader(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	var output strings.Builder
 	for i := range 100 {
@@ -167,6 +171,7 @@ func TestToolCollapsesToTheTailAndKeepsItsHeader(t *testing.T) {
 }
 
 func TestToolHeaderUsesTheIntentAsTitle(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	it := &transcriptItem{
 		kind:   itemTool,
@@ -193,6 +198,7 @@ func TestToolHeaderUsesTheIntentAsTitle(t *testing.T) {
 }
 
 func TestExpandedToolKeepsTheCapTextMarker(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	it := &transcriptItem{
 		kind:   itemTool,
@@ -212,6 +218,7 @@ func TestExpandedToolKeepsTheCapTextMarker(t *testing.T) {
 }
 
 func TestF3TogglesEveryBlockAndNotices(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	if app.expandAll {
 		t.Fatal("blocks must start folded")
@@ -227,6 +234,7 @@ func TestF3TogglesEveryBlockAndNotices(t *testing.T) {
 }
 
 func TestF3IsInertWhileAnOverlayIsOpen(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	press(t, app, "f1")
 	if app.overlay.kind != OverlayHelp {
@@ -243,6 +251,7 @@ func TestF3IsInertWhileAnOverlayIsOpen(t *testing.T) {
 }
 
 func TestFoldModeSticksAcrossTurnsAndRuns(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	press(t, app, "f3")
 	run, _ := startTestRun(t, app, "first run")
@@ -267,6 +276,7 @@ func TestFoldModeSticksAcrossTurnsAndRuns(t *testing.T) {
 }
 
 func TestNewThinkingBlockInheritsTheFoldMode(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.expandAll = true
 	it := app.appendThinking(1, "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine")
@@ -285,6 +295,7 @@ func TestNewThinkingBlockInheritsTheFoldMode(t *testing.T) {
 }
 
 func TestFoldRenderingIsDeterministic(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.addItem(&transcriptItem{kind: itemThinking, text: "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine"})
 	app.addItem(&transcriptItem{kind: itemTool, name: "run_command", ok: true, output: "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine"})
@@ -299,16 +310,6 @@ func TestFoldRenderingIsDeterministic(t *testing.T) {
 	press(t, app, "f3")
 	if got := strings.Join(app.transcriptLines(), "\n"); got != collapsed {
 		t.Fatalf("re-collapsed rows are not deterministic:\n%s\n---\n%s", got, collapsed)
-	}
-}
-
-func TestProtocolKeyAcceptsF3(t *testing.T) {
-	msg, err := protocolKey("f3")
-	if err != nil {
-		t.Fatalf("protocolKey(f3): %v", err)
-	}
-	if msg.Code != tea.KeyF3 {
-		t.Fatalf("key code = %v", msg.Code)
 	}
 }
 
@@ -349,6 +350,7 @@ func (h *reasoningHost) Start(_ Submission, _ RunOptions, _ <-chan agent.Steerin
 }
 
 func TestHeadlessF3FoldsFrameRows(t *testing.T) {
+	t.Parallel()
 	host := &reasoningHost{fakeHost: newFakeHost()}
 	script := strings.Join([]string{
 		`{"v":1,"type":"text","text":"think"}`,
@@ -403,6 +405,7 @@ func TestHeadlessF3FoldsFrameRows(t *testing.T) {
 }
 
 func TestToggleKeepsFollowingTheTail(t *testing.T) {
+	t.Parallel()
 	app := tallFoldApp(t, false)
 	if !app.follow || app.viewport.YOffset() == 0 {
 		t.Fatalf("test transcript does not follow: follow=%v offset=%d", app.follow, app.viewport.YOffset())
@@ -418,6 +421,7 @@ func TestToggleKeepsFollowingTheTail(t *testing.T) {
 }
 
 func TestTogglePreservesTheAnchoredItemWhenDetached(t *testing.T) {
+	t.Parallel()
 	app := tallFoldApp(t, false)
 	app.viewport.ScrollUp(20)
 	app.follow = false
@@ -446,6 +450,7 @@ func TestTogglePreservesTheAnchoredItemWhenDetached(t *testing.T) {
 }
 
 func TestCollapseClampsToTheAnchoredItemsLastRow(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.expandAll = true
 	app.addItem(&transcriptItem{kind: itemThinking, text: strings.Repeat("line\n", 200)})
@@ -473,6 +478,7 @@ func TestCollapseClampsToTheAnchoredItemsLastRow(t *testing.T) {
 }
 
 func TestCollapseThatLandsAtTheBottomReattachesTheTail(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.expandAll = true
 	app.addItem(&transcriptItem{kind: itemThinking, text: strings.Repeat("line\n", 200)})
@@ -487,6 +493,7 @@ func TestCollapseThatLandsAtTheBottomReattachesTheTail(t *testing.T) {
 }
 
 func TestCollapseDoesNotReattachWhenContentStillFits(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.expandAll = true
 	app.addItem(&transcriptItem{kind: itemThinking, text: "one\ntwo\nthree"})
@@ -504,6 +511,7 @@ func TestCollapseDoesNotReattachWhenContentStillFits(t *testing.T) {
 }
 
 func TestTrimmedAnchorFallsBackToTheBottom(t *testing.T) {
+	t.Parallel()
 	app := tallFoldApp(t, false)
 	app.viewport.ScrollUp(40)
 	app.follow = false

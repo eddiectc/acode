@@ -94,7 +94,12 @@ func TestBinaryGenerateImageSavesAndReadsInSession(t *testing.T) {
 	model := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, call int, body []byte) {
 		switch call {
 		case 1:
-			if !slices.Contains(requestToolNames(t, body), "generate_image") {
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode request tools: %v", err)
+				return
+			}
+			if !slices.Contains(names, "generate_image") {
 				t.Errorf("first provider request does not declare generate_image:\n%s", body)
 			}
 			writeJSON(w, 200, generateImageToolCallResponse("logo.png"))
@@ -170,7 +175,12 @@ func TestBinaryGenerateImageUnavailable(t *testing.T) {
 	var sawResult bool
 	model := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, call int, body []byte) {
 		if call == 1 {
-			if !slices.Contains(requestToolNames(t, body), "generate_image") {
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode request tools: %v", err)
+				return
+			}
+			if !slices.Contains(names, "generate_image") {
 				t.Errorf("first provider request does not declare generate_image:\n%s", body)
 			}
 			writeJSON(w, 200, generateImageToolCallResponse("logo.png"))

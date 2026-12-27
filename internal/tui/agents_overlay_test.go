@@ -127,6 +127,7 @@ func startedEvent(index int, session, agentName, intent string) agent.SubagentSt
 }
 
 func TestAgentHubRosterLifecycle(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	app := newTestApp(t, host)
 	startAgentRun(t, app, "delegate the work")
@@ -179,6 +180,7 @@ func TestAgentHubRosterLifecycle(t *testing.T) {
 }
 
 func TestAgentHubIdleAndOverlay(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	app := newTestApp(t, host)
 	app.ensureContent()
@@ -203,6 +205,7 @@ func TestAgentHubIdleAndOverlay(t *testing.T) {
 }
 
 func TestAgentHubSanitizesIntent(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	app := newTestApp(t, host)
 	startAgentRun(t, app, "delegate")
@@ -222,6 +225,7 @@ func TestAgentHubSanitizesIntent(t *testing.T) {
 }
 
 func TestAgentHubLayoutDropsColumns(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		width   int
 		present []string
@@ -265,6 +269,7 @@ func TestAgentHubLayoutDropsColumns(t *testing.T) {
 }
 
 func TestAgentHubRendersMoreRow(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	app := newTestApp(t, host)
 	startAgentRun(t, app, "delegate")
@@ -288,6 +293,7 @@ func TestAgentHubRendersMoreRow(t *testing.T) {
 }
 
 func TestDelegateBlockRendersRecordedTable(t *testing.T) {
+	t.Parallel()
 	details := tools.DelegateDetails{
 		Tasks: []tools.DelegateTaskDetails{{
 			Agent: "explore", Intent: "find it", Session: "child-1", Status: "completed",
@@ -317,7 +323,7 @@ func TestDelegateBlockRendersRecordedTable(t *testing.T) {
 	app.setSize(120, 24)
 	app.ensureContent()
 	rendered := ansi.Strip(strings.Join(app.transcriptLines(), "\n"))
-	for _, want := range []string{"tool delegate", "[1] explore", "completed", "elapsed"[:0], "deepseek-v4.1-flash", "effort high", "7 turns", "ctx 18.2k"} {
+	for _, want := range []string{"tool delegate", "[1] explore", "completed", "deepseek-v4.1-flash", "effort high", "7 turns", "ctx 18.2k"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("replayed delegate block missing %q:\n%s", want, rendered)
 		}
@@ -328,6 +334,7 @@ func TestDelegateBlockRendersRecordedTable(t *testing.T) {
 }
 
 func TestDelegateBlockTracksLiveChild(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	app := newTestApp(t, host)
 	startAgentRun(t, app, "delegate")
@@ -365,6 +372,7 @@ func TestDelegateBlockTracksLiveChild(t *testing.T) {
 }
 
 func TestAgentsOverlayProvenanceAndNavigation(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.defs = []AgentDefView{
 		{
@@ -441,6 +449,7 @@ func TestAgentsOverlayProvenanceAndNavigation(t *testing.T) {
 }
 
 func TestAgentsOverlayEditsOverrides(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.defs = []AgentDefView{{
 		Name: "reviewer", Source: "user", Path: "/state/agents/reviewer.md",
@@ -537,6 +546,7 @@ func TestAgentsOverlayEditsOverrides(t *testing.T) {
 }
 
 func TestAgentsOverlayEditValidationAndCancel(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.defs = []AgentDefView{{
 		Name: "reviewer", Source: "user", Model: "old-model", ModelSource: "definition",
@@ -594,6 +604,7 @@ func TestAgentsOverlayEditValidationAndCancel(t *testing.T) {
 }
 
 func TestAgentsOverlayAcceptsTextEncodedKeys(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.defs = []AgentDefView{{
 		Name: "reviewer", Source: "user", Tools: []string{"read_file"}, Status: "active",
@@ -620,6 +631,7 @@ func TestAgentsOverlayAcceptsTextEncodedKeys(t *testing.T) {
 }
 
 func TestAgentsOverlayInputCap(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.defs = []AgentDefView{{
 		Name: "reviewer", Source: "user", Tools: []string{"read_file"}, Status: "active",
@@ -638,6 +650,7 @@ func TestAgentsOverlayInputCap(t *testing.T) {
 }
 
 func TestAgentCommandsAreDiscoverable(t *testing.T) {
+	t.Parallel()
 	lines := strings.Join(slashCommandHelpLines(), "\n")
 	for _, want := range []string{"/agent-hub", "/agents"} {
 		if !strings.Contains(lines, want) {
@@ -657,6 +670,7 @@ func TestAgentCommandsAreDiscoverable(t *testing.T) {
 }
 
 func TestProtocolCarriesSubagentTasks(t *testing.T) {
+	t.Parallel()
 	tasks := []SubagentTaskLine{{
 		Agent: "explore", Intent: "find it", Session: "child-1", Status: "completed",
 		Model: "deepseek-v4.1-flash", Effort: "high", Turns: 7, ContextTokens: 18240,
@@ -684,6 +698,7 @@ func TestProtocolCarriesSubagentTasks(t *testing.T) {
 }
 
 func TestAgentHubElapsedAdvancesWithTheClock(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	row := &subagentRow{agent: "explore", status: "running", startedAt: base, costKnown: true}
 	first := hubCells(row, base.Add(2*time.Second))["ELAPSED"]

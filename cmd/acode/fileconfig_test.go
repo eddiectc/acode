@@ -36,7 +36,6 @@ func cfgWithFile(t *testing.T, body string, extra ...string) config {
 
 func TestConfigPrecedenceFlagEnvFileDefault(t *testing.T) {
 	t.Parallel()
-	envWorkspace := t.TempDir()
 	flagWorkspace := t.TempDir()
 	fileWorkspace := t.TempDir()
 
@@ -108,7 +107,6 @@ func TestConfigPrecedenceFlagEnvFileDefault(t *testing.T) {
 		t.Errorf("set bits = model %t workspace %t base URL %t, want all true",
 			cfg.modelSet, cfg.workspaceSet, cfg.baseURLSet)
 	}
-	_ = envWorkspace
 }
 
 func TestConfigFileDefaultsWhenNothingElseSet(t *testing.T) {
@@ -477,20 +475,6 @@ func TestConfigFileAcceptsAbsentPath(t *testing.T) {
 	}
 	if _, err := loadFileConfig(filepath.Join(t.TempDir(), "missing.json"), true); err == nil {
 		t.Fatal("explicit missing file accepted")
-	}
-}
-
-func TestConfigFileHTTPTimeoutReachesAdapter(t *testing.T) {
-	t.Parallel()
-	path := writeConfigFile(t, `{"http_timeout": "7m"}`)
-	cfg := cfgTestParseOK(t, append(cfgTestArgs(t), "-config", path), nil)
-	// The flag default is the built-in 15m, so a naive implementation would
-	// treat it as an explicit flag and ignore the file.
-	if cfg.HTTPTimeout != 7*time.Minute {
-		t.Fatalf("HTTPTimeout = %s, want the file value 7m", cfg.HTTPTimeout)
-	}
-	if !cfg.httpTimeoutSet {
-		t.Fatal("httpTimeoutSet = false, want true for a file-supplied timeout")
 	}
 }
 

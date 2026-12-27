@@ -57,6 +57,7 @@ func (h *switchingHost) ResumeSession(id string) (SessionSnapshot, error) {
 }
 
 func TestParseSlashCommand(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		text string
 		name string
@@ -91,6 +92,7 @@ func TestParseSlashCommand(t *testing.T) {
 }
 
 func TestSlashHelpListsCommandsAndDoesNotRun(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 
@@ -116,6 +118,7 @@ func TestSlashHelpListsCommandsAndDoesNotRun(t *testing.T) {
 }
 
 func TestSlashModelPickerAndDirectSelection(t *testing.T) {
+	t.Parallel()
 	host := &selectingHost{manualHost: newManualHost()}
 	app, events := newTestAppWithEvents(t, host)
 
@@ -158,6 +161,7 @@ func TestSlashModelPickerAndDirectSelection(t *testing.T) {
 }
 
 func TestSlashEffortArguments(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.models[0].ReasoningEfforts = []string{"low", "high", "max"}
 	app, events := newTestAppWithEvents(t, host)
@@ -197,6 +201,7 @@ func TestSlashEffortArguments(t *testing.T) {
 }
 
 func TestUnknownSlashTextIsSubmittedAsMessage(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	const text = "/etc/hosts is broken"
@@ -211,6 +216,7 @@ func TestUnknownSlashTextIsSubmittedAsMessage(t *testing.T) {
 }
 
 func TestSlashProviderOpensConfigurationDetails(t *testing.T) {
+	t.Parallel()
 	host := &detailsHost{
 		manualHost: newManualHost(),
 		details: Details{
@@ -240,6 +246,7 @@ func TestSlashProviderOpensConfigurationDetails(t *testing.T) {
 }
 
 func TestSlashShortcutSurfaces(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	ws, err := tools.OpenWorkspace(t.TempDir())
 	if err != nil {
@@ -294,6 +301,7 @@ func TestSlashShortcutSurfaces(t *testing.T) {
 }
 
 func TestSlashResumePicksPreviousSession(t *testing.T) {
+	t.Parallel()
 	host := &switchingHost{manualHost: newManualHost()}
 	const previousID = "0190a0c4-0000-7000-8000-0000000000bb"
 	host.choices = []PreviousSession{{
@@ -362,6 +370,7 @@ func TestSlashResumePicksPreviousSession(t *testing.T) {
 }
 
 func TestSlashNewStartsFreshSessionWithNextRunSettings(t *testing.T) {
+	t.Parallel()
 	host := &switchingHost{manualHost: newManualHost()}
 	const newID = "0190a0c4-0000-7000-8000-0000000000cc"
 	host.newSnapshot = SessionSnapshot{
@@ -400,6 +409,7 @@ func TestSlashNewStartsFreshSessionWithNextRunSettings(t *testing.T) {
 }
 
 func TestSlashResumeWithoutPreviousSessions(t *testing.T) {
+	t.Parallel()
 	host := &switchingHost{manualHost: newManualHost()}
 	app := newTestApp(t, host)
 
@@ -413,6 +423,7 @@ func TestSlashResumeWithoutPreviousSessions(t *testing.T) {
 }
 
 func TestSlashSessionSwitchUnavailable(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 
 	submitComposer(t, app, "/new")
@@ -426,6 +437,7 @@ func TestSlashSessionSwitchUnavailable(t *testing.T) {
 }
 
 func TestSlashCommandsDuringRun(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.models[0].ReasoningEfforts = []string{"high"}
 	app := newTestApp(t, host)
@@ -484,6 +496,7 @@ func TestSlashCommandsDuringRun(t *testing.T) {
 }
 
 func TestSlashQuitCancelsActiveRun(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "task")
@@ -500,6 +513,7 @@ func TestSlashQuitCancelsActiveRun(t *testing.T) {
 }
 
 func TestSlashRefreshOpensPickerAndRefreshes(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	host.choices = []ModelChoice{catalogChoice("new-model", "New Model", "", true)}
 	app := newTestApp(t, host)
@@ -521,6 +535,7 @@ func TestSlashRefreshOpensPickerAndRefreshes(t *testing.T) {
 }
 
 func TestSlashCommandNotAppliedToSeedTask(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := New(Options{
 		Host: host, Models: host.Models(), Model: host.info.Model,
@@ -543,6 +558,7 @@ func TestSlashCommandNotAppliedToSeedTask(t *testing.T) {
 }
 
 func TestSlashCancelIdleAndInterruptIdle(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 
 	submitComposer(t, app, "/cancel")

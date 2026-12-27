@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"testing"
 
 	"github.com/eddiectc/aharness/engine"
@@ -21,7 +20,7 @@ func TestImageCapabilityFollowsTheResolvedModel(t *testing.T) {
 	// to a session whose model is only replayed.
 	carried := true
 	cfg.ImageInput = &carried
-	if err := applySessionDefaults(context.Background(), &cfg, v1State(), nil, nil); err != nil {
+	if err := applySessionDefaults(t.Context(), &cfg, v1State(), nil, nil); err != nil {
 		t.Fatalf("applySessionDefaults: %v", err)
 	}
 	if cfg.ImageInput != nil {

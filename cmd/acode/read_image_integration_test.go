@@ -96,7 +96,12 @@ func TestBinaryReadImageSendsTheWorkspaceImageToTheModel(t *testing.T) {
 	var delivered bool
 	model := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		if call == 1 {
-			if !slices.Contains(requestToolNames(t, body), "read_image") {
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode request tools: %v", err)
+				return
+			}
+			if !slices.Contains(names, "read_image") {
 				t.Errorf("first provider request does not declare read_image:\n%s", body)
 			}
 			writeJSON(w, 200, readImageToolCallResponse("read the screenshot", "shot.png"))
@@ -215,7 +220,12 @@ func TestBinaryReadImageRefusesTextOnlyModelBeforeReading(t *testing.T) {
 	bin := buildHarness(t)
 	model := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		if call == 1 {
-			if !slices.Contains(requestToolNames(t, body), "read_image") {
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode request tools: %v", err)
+				return
+			}
+			if !slices.Contains(names, "read_image") {
 				t.Errorf("first provider request does not declare read_image:\n%s", body)
 			}
 			writeJSON(w, 200, readImageToolCallResponse("read the screenshot", "missing.png"))

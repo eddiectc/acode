@@ -7,6 +7,7 @@ import (
 )
 
 func TestNoColorWriterStripsColorsKeepsAttributes(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	w := &noColorWriter{w: &out}
 	input := "\x1b[1;31mbold red\x1b[0m \x1b[38;5;196m256\x1b[0m \x1b[38;2;1;2;3mtrue\x1b[0m \x1b[4;42munder\x1b[0m"
@@ -29,6 +30,7 @@ func TestNoColorWriterStripsColorsKeepsAttributes(t *testing.T) {
 }
 
 func TestNoColorWriterBuffersSplitSequence(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	w := &noColorWriter{w: &out}
 	if _, err := w.Write([]byte("a\x1b[3")); err != nil {

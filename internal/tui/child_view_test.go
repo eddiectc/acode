@@ -19,6 +19,7 @@ func childHistory() []agent.HistoryItem {
 }
 
 func TestAgentHubEnterFocusesChildAndSteers(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.childHistory = map[string][]agent.HistoryItem{"child-1": childHistory()}
 	app := newTestApp(t, host)
@@ -107,6 +108,7 @@ func TestAgentHubEnterFocusesChildAndSteers(t *testing.T) {
 }
 
 func TestChildFocusFinishedIsReadOnly(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.childHistory = map[string][]agent.HistoryItem{"child-1": childHistory()}
 	app := newTestApp(t, host)
@@ -150,6 +152,7 @@ func TestChildFocusFinishedIsReadOnly(t *testing.T) {
 }
 
 func TestChildFocusLabelsDelegationSteerAndSanitizesText(t *testing.T) {
+	t.Parallel()
 	lines := renderChildHistory(uiThemeFor(true, ThemeDefault), []agent.HistoryItem{
 		{Kind: agent.HistoryUser, Run: 1, Source: "delegate", Text: "parent task"},
 		{Kind: agent.HistoryUser, Run: 1, Source: agent.SourceSubagentSteer, Text: "steer\x1b[31m the child"},
@@ -170,6 +173,7 @@ func TestChildFocusLabelsDelegationSteerAndSanitizesText(t *testing.T) {
 }
 
 func TestChildFocusHistoryErrorStaysInTheView(t *testing.T) {
+	t.Parallel()
 	host := newAgentHost()
 	host.childHistoryErr = agent.ErrSubagentNotRunning
 	app := newTestApp(t, host)

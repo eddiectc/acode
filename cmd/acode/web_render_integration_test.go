@@ -97,7 +97,7 @@ func TestBinaryWebRenderResumeContract(t *testing.T) {
 	seed := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, _ int, _ []byte) {
 		writeJSON(w, 200, chatFinalResponse("seed done"))
 	})
-	run := runHarnessEnv(t, bin, workspace, stateDir, seed.url, nil,
+	run := runHarnessInProcess(t, workspace, stateDir, seed.url, nil,
 		"-task", "seed the contract", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
 	if run.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", run.exit, run.stderr)
@@ -236,7 +236,7 @@ func TestBinaryForkKeepsTheRenderContract(t *testing.T) {
 	seed := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, _ int, _ []byte) {
 		writeJSON(w, 200, chatFinalResponse("seed done"))
 	})
-	run := runHarnessEnv(t, bin, workspace, stateDir, seed.url, nil,
+	run := runHarnessInProcess(t, workspace, stateDir, seed.url, nil,
 		"-task", "seed the contract", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
 	if run.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", run.exit, run.stderr)
@@ -310,7 +310,7 @@ func TestBinaryResumeKeepsAPreRenderContract(t *testing.T) {
 	seed := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, _ int, _ []byte) {
 		writeJSON(w, 200, chatFinalResponse("old session"))
 	})
-	run := runHarnessEnv(t, bin, workspace, stateDir, seed.url, nil,
+	run := runHarnessInProcess(t, workspace, stateDir, seed.url, nil,
 		"-task", "seed an old session", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
 	if run.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", run.exit, run.stderr)

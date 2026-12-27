@@ -141,6 +141,7 @@ type fakeModelsDev struct {
 
 	mu       sync.Mutex
 	models   map[string]fakeCatalogModel
+	body     []byte
 	rawBody  []byte
 	etag     string
 	failCode int
@@ -151,8 +152,10 @@ type fakeModelsDev struct {
 }
 
 func newFakeModelsDev() *fakeModelsDev {
+	models := defaultFakeCatalogModels()
 	f := &fakeModelsDev{
-		models: defaultFakeCatalogModels(),
+		models: models,
+		body:   catalogPayload(models),
 		etag:   `"test-catalog-v1"`,
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -169,7 +172,7 @@ func (f *fakeModelsDev) serve(w http.ResponseWriter, r *http.Request) {
 	rawBody := f.rawBody
 	body := rawBody
 	if body == nil {
-		body = catalogPayload(f.models)
+		body = f.body
 	}
 	block := f.block
 	f.block = nil
@@ -215,6 +218,7 @@ func (f *fakeModelsDev) SetModels(models map[string]fakeCatalogModel) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.models = models
+	f.body = catalogPayload(models)
 	f.rawBody = nil
 }
 
@@ -239,12 +243,19 @@ func (f *fakeModelsDev) SetETag(etag string) {
 	f.etag = etag
 }
 
-// BlockNext makes the next request wait until the returned channel is closed.
-func (f *fakeModelsDev) BlockNext() chan struct{} {
+// BlockNext makes the next request wait until the returned release function
+// is called. Cleanup releases it too, so a failed test cannot leave the
+// handler blocked in server.Close.
+func (f *fakeModelsDev) BlockNext(t *testing.T) func() {
+	t.Helper()
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.block = make(chan struct{})
-	return f.block
+	f.block = release
+	return unblock
 }
 
 // defaultTestModelsDev is the package-wide catalog used by integration runs

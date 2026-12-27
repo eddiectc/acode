@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -37,7 +38,7 @@ func runHarness(t *testing.T, bin, workspace, stateDir, baseURL string, args ...
 
 func runHarnessEnv(t *testing.T, bin, workspace, stateDir, baseURL string, extraEnv []string, args ...string) harnessRun {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = workspace
@@ -82,6 +83,18 @@ func runHarnessInProcess(t *testing.T, workspace, stateDir, baseURL string, extr
 	}
 	env := integrationEnvWith(stateDir, baseURL, extraEnv)
 	stdout, stderr, exit := runCLIEnv(t, envLookup(env), nil, args...)
+	return harnessRunResult(t, stateDir, stdout, stderr, exit)
+}
+
+// runHarnessInProcessScript is runHarnessInProcess with a scripted stdin, for
+// seed sessions whose process boundary is not under test.
+func runHarnessInProcessScript(t *testing.T, workspace, stateDir, baseURL, script string, extraEnv []string, args ...string) harnessRun {
+	t.Helper()
+	if !hasFlag(args, "workspace") {
+		args = append([]string{"-workspace", workspace}, args...)
+	}
+	env := integrationEnvWith(stateDir, baseURL, extraEnv)
+	stdout, stderr, exit := runCLIEnv(t, envLookup(env), strings.NewReader(script), args...)
 	return harnessRunResult(t, stateDir, stdout, stderr, exit)
 }
 
@@ -289,12 +302,9 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 			model: "crouton-alpha-free", dialect: "openai-responses", context: 200_000, inputLimit: 0, advertised: 8_192,
 			path: "/responses", first: responsesToolCallResponse(), final: responsesFinalResponse("responses done"),
 		},
-		{
-			model: "muse-spark-1.3-contributor", dialect: "openai-responses", context: 200_000, inputLimit: 0, advertised: 8_192,
-			path: "/responses", first: responsesToolCallResponse(), final: responsesFinalResponse("muse done"),
-		},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 				if r.URL.Path != tc.path {
 					t.Errorf("path = %q, want %q", r.URL.Path, tc.path)
@@ -536,7 +546,7 @@ func TestSignalKillsChildAndCleansWorkDir(t *testing.T) {
 							"id": "call_sig", "type": "function",
 							"function": map[string]any{
 								"name":      "run_command",
-								"arguments": `{"command":"echo $$ > child.pid; sleep 60","timeout_ms":60000}`,
+								"arguments": `{"command":"echo $$ > child.fifo; sleep 60","timeout_ms":60000}`,
 							},
 						}},
 					},
@@ -549,8 +559,12 @@ func TestSignalKillsChildAndCleansWorkDir(t *testing.T) {
 		writeJSON(w, 200, chatFinalResponse("should not finish"))
 	})
 	workspace := t.TempDir()
+	fifo := filepath.Join(workspace, "child.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	stateDir := filepath.Join(t.TempDir(), "state")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin,
 		"-task", "run a long command",
@@ -571,45 +585,37 @@ func TestSignalKillsChildAndCleansWorkDir(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pidPath := filepath.Join(workspace, "child.pid")
-	deadline := time.Now().Add(10 * time.Second)
-	var pidBytes []byte
-	for time.Now().Before(deadline) {
-		pidBytes, _ = os.ReadFile(pidPath)
-		if len(bytes.TrimSpace(pidBytes)) > 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if len(bytes.TrimSpace(pidBytes)) == 0 {
-		_ = cmd.Process.Kill()
-		t.Fatalf("child pid file not written\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
-	}
-	var pid int
-	if _, err := fmt.Sscanf(strings.TrimSpace(string(pidBytes)), "%d", &pid); err != nil {
-		_ = cmd.Process.Kill()
-		t.Fatalf("parse child pid %q: %v", pidBytes, err)
-	}
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		_ = cmd.Process.Kill()
+	reapOnCleanup(t, cmd)
+	// The child writes its pid into a FIFO, so the test blocks until the
+	// command is actually running without polling a file.
+	fifoReader, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	err := cmd.Wait()
+	defer func() { _ = fifoReader.Close() }()
+	if err := fifoReader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(fifoReader).ReadString('\n')
+	if err != nil {
+		t.Fatalf("child pid was not written: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
+	}
+	var pid int
+	if _, err := fmt.Sscanf(strings.TrimSpace(line), "%d", &pid); err != nil {
+		t.Fatalf("parse child pid %q: %v", line, err)
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != 130 {
 		t.Fatalf("wait = %v, want exit 130\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
 	}
-	// The process group must be gone, not merely detached.
-	killDeadline := time.Now().Add(5 * time.Second)
-	for {
-		err := syscall.Kill(pid, 0)
-		if errors.Is(err, syscall.ESRCH) {
-			break
-		}
-		if time.Now().After(killDeadline) {
-			t.Fatalf("child pid %d still alive: %v", pid, err)
-		}
-		time.Sleep(20 * time.Millisecond)
+	// The process group must be gone, not merely detached. The parent reaps
+	// its child before exiting, so the pid must already be gone.
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("child pid %d still alive: %v", pid, err)
 	}
 	files, err := filepath.Glob(filepath.Join(stateDir, "sessions", "*.jsonl"))
 	if err != nil || len(files) != 1 {

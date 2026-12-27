@@ -61,6 +61,7 @@ func finishTodoRun(t *testing.T, app *App, run *manualRun) {
 }
 
 func TestTodoWidgetRendersUpdatesAndHides(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "plan the work")
@@ -108,6 +109,7 @@ func TestTodoWidgetRendersUpdatesAndHides(t *testing.T) {
 }
 
 func TestTodoWidgetRestoresFromHost(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.todos = []tools.TodoItem{{Content: "restored step", Status: tools.TodoPending}}
 	app := newTestApp(t, host)
@@ -120,6 +122,7 @@ func TestTodoWidgetRestoresFromHost(t *testing.T) {
 }
 
 func TestTodoWidgetBoundsRowsAndKeepsInProgressVisible(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "many steps")
@@ -164,6 +167,7 @@ func TestTodoWidgetBoundsRowsAndKeepsInProgressVisible(t *testing.T) {
 }
 
 func TestTodoWidgetHidesWhileCompletionMenuIsOpen(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "plan the work")
@@ -188,6 +192,7 @@ func TestTodoWidgetHidesWhileCompletionMenuIsOpen(t *testing.T) {
 }
 
 func TestTodoWidgetIgnoresFailedAndForeignDetails(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "plan the work")
@@ -221,6 +226,7 @@ func TestTodoWidgetIgnoresFailedAndForeignDetails(t *testing.T) {
 }
 
 func TestTodoWidgetReloadsOnSessionSwitch(t *testing.T) {
+	t.Parallel()
 	host := &switchingHost{manualHost: newManualHost()}
 	host.todos = []tools.TodoItem{{Content: "old step", Status: tools.TodoPending}}
 	host.newSnapshot = SessionSnapshot{
@@ -243,6 +249,7 @@ func TestTodoWidgetReloadsOnSessionSwitch(t *testing.T) {
 }
 
 func TestTodoWindowPrefersTheActiveStep(t *testing.T) {
+	t.Parallel()
 	items := make([]tools.TodoItem, 20)
 	for i := range items {
 		items[i] = tools.TodoItem{Content: fmt.Sprintf("step %d", i+1), Status: tools.TodoPending}

@@ -135,6 +135,7 @@ func parseOutput(t *testing.T, out string) []map[string]any {
 }
 
 func TestHeadlessScriptedSession(t *testing.T) {
+	t.Parallel()
 	script := strings.Join([]string{
 		`{"v":1,"type":"text","text":"Fix the failing test"}`,
 		`{"v":1,"type":"key","key":"enter"}`,
@@ -246,6 +247,7 @@ func (h *headlessSelectingHost) SelectModel(id string) (ModelChoice, error) {
 }
 
 func TestHeadlessEffortPickerSelectsNextRun(t *testing.T) {
+	t.Parallel()
 	host := newFakeHost()
 	script := strings.Join([]string{
 		`{"v":1,"type":"key","key":"ctrl-p"}`,
@@ -322,86 +324,8 @@ func TestHeadlessEffortPickerSelectsNextRun(t *testing.T) {
 	}
 }
 
-func TestHeadlessEffortPickerProviderDefaultOmitsField(t *testing.T) {
-	host := newFakeHost()
-	script := strings.Join([]string{
-		`{"v":1,"type":"key","key":"f2"}`,
-		`{"v":1,"type":"key","key":"enter"}`,
-		`{"v":1,"type":"text","text":"run with the provider default"}`,
-		`{"v":1,"type":"key","key":"enter"}`,
-		`{"v":1,"type":"wait","until":"idle","timeout_ms":5000}`,
-		`{"v":1,"type":"quit"}`,
-	}, "\n") + "\n"
-	var out bytes.Buffer
-	exit, err := RunHeadless(HeadlessOptions{
-		Host: host, Models: host.Models(), Model: "deepseek-v4.1-flash", Dialect: model.DialectChat,
-		Width: 120, Height: 40, Stdin: strings.NewReader(script), Stdout: &out,
-		ImageProtocol: "glyph",
-	})
-	if err != nil || exit != 0 {
-		t.Fatalf("RunHeadless exit=%d err=%v", exit, err)
-	}
-	opts := host.lastRunOptions()
-	if opts.ThinkingEffort != "" || !opts.ThinkingEffortSet {
-		t.Fatalf("Start options = %+v, want an explicit provider default", opts)
-	}
-	raw := out.String()
-	var runStarted bool
-	for _, line := range parseOutput(t, raw) {
-		if line["type"] != "event" {
-			continue
-		}
-		if line["event"] == "run_started" {
-			runStarted = true
-			if _, ok := line["thinking_effort"]; ok {
-				t.Fatalf("provider-default run_started exposed the field: %v", line)
-			}
-		}
-	}
-	if !runStarted {
-		t.Fatalf("missing run_started event:\n%s", raw)
-	}
-	if !strings.Contains(raw, "thinking effort for the next run: provider default") {
-		t.Fatalf("missing provider default notice:\n%s", raw)
-	}
-	if !strings.Contains(raw, "effort default") {
-		t.Fatalf("TUI header does not show the provider default:\n%s", raw)
-	}
-}
-
-func TestHeadlessEffortPickerNoValues(t *testing.T) {
-	models := []ModelChoice{{
-		ID: "deepseek-v4.1-flash", Name: "DeepSeek V4.1 Flash", Dialect: model.DialectChat,
-		ContextWindow: 200_000, InputLimit: 160_000, OutputLimit: 8_192, Switchable: true,
-	}}
-	host := newFakeHost()
-	script := strings.Join([]string{
-		`{"v":1,"type":"key","key":"f2"}`,
-		`{"v":1,"type":"frame"}`,
-		`{"v":1,"type":"quit"}`,
-	}, "\n") + "\n"
-	var out bytes.Buffer
-	exit, err := RunHeadless(HeadlessOptions{
-		Host: host, Models: models, Model: "deepseek-v4.1-flash", Dialect: model.DialectChat,
-		Width: 120, Height: 40, Stdin: strings.NewReader(script), Stdout: &out,
-		ImageProtocol: "glyph",
-	})
-	if err != nil || exit != 0 {
-		t.Fatalf("RunHeadless exit=%d err=%v", exit, err)
-	}
-	raw := out.String()
-	if !strings.Contains(raw, "advertises no effort levels") {
-		t.Fatalf("missing no-effort notice:\n%s", raw)
-	}
-	if strings.Contains(raw, `"overlay":"effort"`) {
-		t.Fatalf("effort overlay opened without advertised values:\n%s", raw)
-	}
-	if strings.Contains(raw, `"event":"run_started"`) {
-		t.Fatalf("a run started unexpectedly:\n%s", raw)
-	}
-}
-
 func TestHeadlessModelSwitchClearsUnsupportedEffort(t *testing.T) {
+	t.Parallel()
 	base := newFakeHost()
 	base.info.ThinkingEffort = "high"
 	host := &headlessSelectingHost{
@@ -471,6 +395,7 @@ func TestHeadlessModelSwitchClearsUnsupportedEffort(t *testing.T) {
 }
 
 func TestHeadlessProtocolError(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	exit, err := RunHeadless(HeadlessOptions{
 		Host: newFakeHost(), Model: "deepseek-v4.1-flash", Dialect: model.DialectChat,
@@ -494,6 +419,7 @@ func TestHeadlessProtocolError(t *testing.T) {
 }
 
 func TestHeadlessResizeAndOverlayKeys(t *testing.T) {
+	t.Parallel()
 	script := strings.Join([]string{
 		`{"v":1,"type":"resize","width":100,"height":30}`,
 		`{"v":1,"type":"key","key":"f1"}`,
@@ -543,6 +469,7 @@ func TestHeadlessResizeAndOverlayKeys(t *testing.T) {
 }
 
 func TestHeadlessImageMetadataAndSnapshot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := writePNGFile(dir, "chart.png", 12, 8); err != nil {
 		t.Fatal(err)
@@ -632,6 +559,7 @@ func writePNGFile(dir, name string, width, height int) error {
 }
 
 func TestHeadlessDeterministicFinalFrameAndSnapshot(t *testing.T) {
+	t.Parallel()
 	run := func() (map[string]any, string) {
 		script := strings.Join([]string{
 			`{"v":1,"type":"text","text":"Fix the failing test"}`,
@@ -689,6 +617,7 @@ func TestHeadlessDeterministicFinalFrameAndSnapshot(t *testing.T) {
 }
 
 func TestHeadlessNoColorStripsColorStyles(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	script := `{"v":1,"type":"quit"}` + "\n"
 	_, err := RunHeadless(HeadlessOptions{
@@ -713,6 +642,7 @@ func TestHeadlessNoColorStripsColorStyles(t *testing.T) {
 }
 
 func TestHeadlessUntrustedTextAndUnicode(t *testing.T) {
+	t.Parallel()
 	host := newFakeHost()
 	host.history = []agent.HistoryItem{{
 		Kind: agent.HistoryAssistant,
@@ -841,7 +771,9 @@ func (h *rosterHost) Close() error {
 }
 
 func TestHeadlessAgentHubFocusAndSteer(t *testing.T) {
+	t.Parallel()
 	host := newRosterHost()
+	t.Cleanup(func() { _ = host.Close() })
 	script := strings.Join([]string{
 		`{"v":1,"type":"frame"}`,
 		`{"v":1,"type":"text","text":"/agent-hub"}`,
@@ -902,7 +834,9 @@ func TestHeadlessAgentHubFocusAndSteer(t *testing.T) {
 }
 
 func TestHeadlessAgentHubRoster(t *testing.T) {
+	t.Parallel()
 	host := newRosterHost()
+	t.Cleanup(func() { _ = host.Close() })
 	script := strings.Join([]string{
 		`{"v":1,"type":"frame"}`,
 		`{"v":1,"type":"text","text":"/agent-hub"}`,

@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/eddiectc/aharness/agent"
-	"github.com/eddiectc/aharness/model"
 	"github.com/eddiectc/aharness/tools"
 )
 
@@ -51,6 +50,7 @@ func imageTestApp(t *testing.T, md string) (*App, *manualHost, string) {
 }
 
 func TestImageBlockRendersGlyphThumbnailAndMetadata(t *testing.T) {
+	t.Parallel()
 	app, _, dir := imageTestApp(t, "![chart](chart.png)")
 	writeTestPNG(t, filepath.Join(dir, "chart.png"), 64, 32, color.RGBA{R: 255, A: 255})
 	app.invalidateRenders()
@@ -72,6 +72,7 @@ func TestImageBlockRendersGlyphThumbnailAndMetadata(t *testing.T) {
 }
 
 func TestImageRejectsUnsafeAndMissingPaths(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"missing.png", "../outside.png", "/etc/passwd.png", ".git/x.png", "https://example.com/x.png"} {
 		app, _, _ := imageTestApp(t, "![x]("+path+")")
 		if len(app.images) != 1 {
@@ -88,6 +89,7 @@ func TestImageRejectsUnsafeAndMissingPaths(t *testing.T) {
 }
 
 func TestImageRejectsSymlinkAndUnsupportedAndOversized(t *testing.T) {
+	t.Parallel()
 	app, _, dir := imageTestApp(t, "![x](link.png)")
 	outside := filepath.Join(t.TempDir(), "outside.png")
 	writeTestPNG(t, outside, 2, 2, color.White)
@@ -120,6 +122,7 @@ func TestImageRejectsSymlinkAndUnsupportedAndOversized(t *testing.T) {
 }
 
 func TestImageViewerOpensAndCloses(t *testing.T) {
+	t.Parallel()
 	app, _, dir := imageTestApp(t, "![chart](chart.png)")
 	writeTestPNG(t, filepath.Join(dir, "chart.png"), 16, 16, color.RGBA{G: 255, A: 255})
 	app.invalidateRenders()
@@ -151,6 +154,7 @@ func TestImageViewerOpensAndCloses(t *testing.T) {
 }
 
 func TestImageProtocolNoneUsesPlaceholder(t *testing.T) {
+	t.Parallel()
 	app, _, _ := imageTestApp(t, "![x](chart.png)")
 	app.imageProtocol = "none"
 	app.invalidateRenders()
@@ -161,6 +165,7 @@ func TestImageProtocolNoneUsesPlaceholder(t *testing.T) {
 }
 
 func TestFrameProtocolContainsNoRawImageBytes(t *testing.T) {
+	t.Parallel()
 	app, _, dir := imageTestApp(t, "![chart](chart.png)")
 	writeTestPNG(t, filepath.Join(dir, "chart.png"), 8, 8, color.RGBA{R: 1, G: 2, B: 3, A: 255})
 	app.invalidateRenders()
@@ -174,5 +179,4 @@ func TestFrameProtocolContainsNoRawImageBytes(t *testing.T) {
 	if strings.Contains(lines, signature) {
 		t.Fatal("transcript contains raw PNG bytes")
 	}
-	_ = model.Usage{}
 }

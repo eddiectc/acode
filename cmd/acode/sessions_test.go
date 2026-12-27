@@ -197,6 +197,7 @@ func newSessionHost(t *testing.T, stateDir, workspace string) (*tuiHost, string)
 	t.Helper()
 	current := createTestSession(t, stateDir, workspace, "model-current", "", "current task")
 	cfg := testSessionConfig(t, stateDir, workspace, "model-current")
+	cfg.ModelsDevURL = startFakeModelsDev(t).URL()
 	cfg.ResumeID = current
 	host, code := openTUIHost(cfg, io.Discard)
 	if host == nil {
@@ -238,8 +239,14 @@ func TestTUIHostNewSessionReplacesTheStore(t *testing.T) {
 	if len(events) != 1 || events[0].Type != session.TypeSessionStart {
 		t.Fatalf("new log events = %+v", events)
 	}
-	if !strings.Contains(string(events[0].Data), `"thinking_effort":"high"`) {
-		t.Fatalf("session_start lacks the next-run effort: %s", events[0].Data)
+	var recorded struct {
+		ThinkingEffort string `json:"thinking_effort"`
+	}
+	if err := json.Unmarshal(events[0].Data, &recorded); err != nil {
+		t.Fatalf("decode session_start: %v", err)
+	}
+	if recorded.ThinkingEffort != "high" {
+		t.Fatalf("session_start thinking_effort = %q, want high", recorded.ThinkingEffort)
 	}
 	// The old session lock was released with the old store.
 	reopened, err := session.Open(stateDir, current)

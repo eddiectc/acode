@@ -62,6 +62,7 @@ func (h *blockingHost) Start(sub Submission, opts RunOptions, steer <-chan agent
 }
 
 func TestHeadlessWaitTimeoutLeavesRunActive(t *testing.T) {
+	t.Parallel()
 	host := &blockingHost{info: Info{
 		SessionID: "0190a0c4-0000-7000-8000-0000000000aa", TracePath: "/tmp/t",
 		Model: "m", Dialect: string(model.DialectChat), Workspace: "/tmp/w",

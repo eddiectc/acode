@@ -6,6 +6,7 @@ import (
 )
 
 func TestSlashPrefixAndMatching(t *testing.T) {
+	t.Parallel()
 	prefixes := []struct {
 		value  string
 		prefix string
@@ -45,6 +46,7 @@ func TestSlashPrefixAndMatching(t *testing.T) {
 }
 
 func TestAutocompleteMenuAndEnter(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 
@@ -72,6 +74,7 @@ func TestAutocompleteMenuAndEnter(t *testing.T) {
 }
 
 func TestAutocompleteSelectionAndEnter(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 
@@ -97,6 +100,7 @@ func TestAutocompleteSelectionAndEnter(t *testing.T) {
 }
 
 func TestAutocompleteWindowKeepsSelectionVisible(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	typeText(t, app, "/")
 	if got := app.visibleSuggestionCount(); got != 8 {
@@ -118,6 +122,7 @@ func TestAutocompleteWindowKeepsSelectionVisible(t *testing.T) {
 }
 
 func TestAutocompleteTabCompletes(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.models[0].ReasoningEfforts = []string{"low", "high"}
 	app := newTestApp(t, host)
@@ -149,6 +154,7 @@ func TestAutocompleteTabCompletes(t *testing.T) {
 }
 
 func TestAutocompleteEscDismissesMenu(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	typeText(t, app, "/mod")
 	if !app.suggestionsVisible() {
@@ -169,6 +175,7 @@ func TestAutocompleteEscDismissesMenu(t *testing.T) {
 }
 
 func TestAutocompleteEscDuringRunDismissesBeforeInterrupt(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "task")
@@ -192,6 +199,7 @@ func TestAutocompleteEscDuringRunDismissesBeforeInterrupt(t *testing.T) {
 }
 
 func TestAutocompleteEnterCommandDuringRun(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	startTestRun(t, app, "task")
@@ -210,6 +218,7 @@ func TestAutocompleteEnterCommandDuringRun(t *testing.T) {
 }
 
 func TestAutocompleteHiddenOutsideCommandName(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 
 	typeText(t, app, "/model ")
@@ -235,6 +244,7 @@ func TestAutocompleteHiddenOutsideCommandName(t *testing.T) {
 }
 
 func TestAutocompleteUpdatesAfterBackspace(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	typeText(t, app, "/modx")
 	if app.suggestionsVisible() {
@@ -251,6 +261,7 @@ func TestAutocompleteUpdatesAfterBackspace(t *testing.T) {
 }
 
 func TestAutocompleteLayoutAtMinimumSize(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.setSize(40, 10)
 	typeText(t, app, "/")
@@ -267,6 +278,7 @@ func TestAutocompleteLayoutAtMinimumSize(t *testing.T) {
 }
 
 func TestAutocompleteHistoryRecallDoesNotCaptureArrows(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 
 	typeText(t, app, "/help")

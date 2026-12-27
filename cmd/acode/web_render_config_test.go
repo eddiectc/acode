@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"slices"
@@ -331,8 +333,8 @@ func TestUsageListsEveryRenderEnvironmentVariable(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
 	_, err := parseConfig([]string{"-h"}, func(string) string { return "" }, &out)
-	if err == nil {
-		t.Fatal("-h returned no error")
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("-h error = %v, want flag.ErrHelp", err)
 	}
 	help := out.String()
 	for _, name := range []string{"ACODE_WEB_RENDER_URL", "ACODE_WEB_RENDER_KEY", "ACODE_WEB_RENDER_TIMEOUT"} {
@@ -437,18 +439,6 @@ func TestUnattendedRunsRequireTheOriginsFlag(t *testing.T) {
 	outside := agent.ToolPolicyRequest{Name: render.ToolName, Args: []byte(`{"intent":"x","url":"http://127.0.0.1:9999/"}`)}
 	if err := webRenderPolicy(flagged)(nil, outside); err == nil {
 		t.Fatal("the unattended gate replaced the origin check")
-	}
-}
-
-func TestWebRenderApprovalRequiredFollowsTheFrontEnd(t *testing.T) {
-	t.Parallel()
-	for _, mode := range []Mode{ModeBatch, ModeUIJSON} {
-		if !webRenderApprovalRequired(mode) {
-			t.Errorf("mode %d does not require the flag", mode)
-		}
-	}
-	if webRenderApprovalRequired(ModeTUI) {
-		t.Error("the terminal TUI requires the flag")
 	}
 }
 

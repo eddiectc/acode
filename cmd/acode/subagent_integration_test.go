@@ -3,13 +3,9 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,8 +38,7 @@ func chatDelegateResponse(id string, tasks string) map[string]any {
 }
 
 // requestToolNames returns the tool names a Chat request offered.
-func requestToolNames(t *testing.T, body []byte) []string {
-	t.Helper()
+func requestToolNames(body []byte) ([]string, error) {
 	var request struct {
 		Tools []struct {
 			Function struct {
@@ -52,13 +47,13 @@ func requestToolNames(t *testing.T, body []byte) []string {
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(body, &request); err != nil {
-		t.Fatalf("decode request tools: %v", err)
+		return nil, err
 	}
 	names := make([]string, 0, len(request.Tools))
 	for _, tool := range request.Tools {
 		names = append(names, tool.Function.Name)
 	}
-	return names
+	return names, nil
 }
 
 func TestSubagentEndToEnd(t *testing.T) {
@@ -78,14 +73,22 @@ func TestSubagentEndToEnd(t *testing.T) {
 	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		switch call {
 		case 1:
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode parent request tools: %v", err)
+			}
 			mu.Lock()
-			parentTools = requestToolNames(t, body)
+			parentTools = names
 			mu.Unlock()
 			writeJSON(w, 200, chatDelegateResponse("call_d1",
 				`{"intent":"delegate the read","tasks":[{"agent":"explore","task":"Read hello.txt and report its contents."}]}`))
 		case 2:
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode child request tools: %v", err)
+			}
 			mu.Lock()
-			childTools = requestToolNames(t, body)
+			childTools = names
 			mu.Unlock()
 			writeJSON(w, 200, chatFinalResponse("hello.txt contains a greeting"))
 		case 3:
@@ -101,33 +104,13 @@ func TestSubagentEndToEnd(t *testing.T) {
 		`{"v":1,"type":"wait","until":"idle","timeout_ms":45000}`,
 		`{"v":1,"type":"quit"}`,
 	}, "\n") + "\n"
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin,
-		"-ui-json", "-model", "deepseek-v4.1-flash",
-		"-provider-base-url", provider.url,
-		"-max-turns", "5")
-	cmd.Dir = workspace
-	env := testEnvBase()
-	env = append(env,
-		"ACODE_STATE_DIR="+stateDir,
-		"ACODE_PROVIDER_TOKEN=test-token",
-		testCatalogEnv(),
-	)
-	cmd.Env = env
-	cmd.Stdin = strings.NewReader(script)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("run harness: %v\nstderr:\n%s", err, stderr.String())
-		}
+	stdout, stderr, exit := runHarnessRaw(t, bin, workspace, stateDir, provider.url, strings.NewReader(script),
+		"-ui-json", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+	if exit != 0 {
+		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
 	}
-	if !strings.Contains(stdout.String(), "tool delegate") {
-		t.Fatalf("frames do not show the delegate block:\n%s", stdout.String())
+	if !strings.Contains(stdout, "tool delegate") {
+		t.Fatalf("frames do not show the delegate block:\n%s", stdout)
 	}
 
 	files, err := filepath.Glob(filepath.Join(stateDir, "sessions", "*.jsonl"))
@@ -141,7 +124,9 @@ func TestSubagentEndToEnd(t *testing.T) {
 		var data struct {
 			ParentCallID string `json:"parent_call_id"`
 		}
-		_ = json.Unmarshal(start.Data, &data)
+		if err := json.Unmarshal(start.Data, &data); err != nil {
+			t.Fatalf("decode session_start: %v", err)
+		}
 		if data.ParentCallID != "" {
 			childPath = path
 		} else {
@@ -346,28 +331,10 @@ func TestSubagentReviewerRunsACommand(t *testing.T) {
 		`{"v":1,"type":"wait","until":"idle","timeout_ms":45000}`,
 		`{"v":1,"type":"quit"}`,
 	}, "\n") + "\n"
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin,
-		"-ui-json", "-model", "deepseek-v4.1-flash",
-		"-provider-base-url", provider.url,
-		"-max-turns", "5")
-	cmd.Dir = workspace
-	env := testEnvBase()
-	env = append(env,
-		"ACODE_STATE_DIR="+stateDir,
-		"ACODE_PROVIDER_TOKEN=test-token",
-		testCatalogEnv(),
-	)
-	cmd.Env = env
-	cmd.Stdin = strings.NewReader(script)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("run harness: %v\nstderr:\n%s", err, stderr.String())
-		}
+	stdout, stderr, exit := runHarnessRaw(t, bin, workspace, stateDir, provider.url, strings.NewReader(script),
+		"-ui-json", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+	if exit != 0 {
+		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
 	}
 
 	files, err := filepath.Glob(filepath.Join(stateDir, "sessions", "*.jsonl"))
@@ -484,29 +451,10 @@ func TestSubagentReadOnlyFanOutEndToEnd(t *testing.T) {
 		`{"v":1,"type":"wait","until":"idle","timeout_ms":45000}`,
 		`{"v":1,"type":"quit"}`,
 	}, "\n") + "\n"
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin,
-		"-ui-json", "-model", "deepseek-v4.1-flash",
-		"-provider-base-url", provider.url,
-		"-max-turns", "5")
-	cmd.Dir = workspace
-	env := testEnvBase()
-	env = append(env,
-		"ACODE_STATE_DIR="+stateDir,
-		"ACODE_PROVIDER_TOKEN=test-token",
-		testCatalogEnv(),
-	)
-	cmd.Env = env
-	cmd.Stdin = strings.NewReader(script)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("run harness: %v\nstderr:\n%s", err, stderr.String())
-		}
+	stdout, stderr, exit := runHarnessRaw(t, bin, workspace, stateDir, provider.url, strings.NewReader(script),
+		"-ui-json", "-model", "deepseek-v4.1-flash", "-max-turns", "5")
+	if exit != 0 {
+		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
 	}
 
 	files, err := filepath.Glob(filepath.Join(stateDir, "sessions", "*.jsonl"))
@@ -628,7 +576,9 @@ func TestSubagentOverrideChangesChildModelAndCap(t *testing.T) {
 			var request struct {
 				Model string `json:"model"`
 			}
-			_ = json.Unmarshal(body, &request)
+			if err := json.Unmarshal(body, &request); err != nil {
+				t.Errorf("decode child request: %v", err)
+			}
 			mu.Lock()
 			childModel = request.Model
 			mu.Unlock()
@@ -774,7 +724,9 @@ func TestSubagentOverrideDisablesAgent(t *testing.T) {
 			var start struct {
 				SystemPrompt string `json:"system_prompt"`
 			}
-			_ = json.Unmarshal(ev.Data, &start)
+			if err := json.Unmarshal(ev.Data, &start); err != nil {
+				t.Fatalf("decode session_start: %v", err)
+			}
 			prompt = start.SystemPrompt
 		case "tool_result":
 			var data struct {
@@ -873,7 +825,7 @@ func TestTUIResumeOfBatchSessionCannotDelegate(t *testing.T) {
 	batchProvider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		writeJSON(w, 200, chatFinalResponse("batch done"))
 	})
-	first := runHarness(t, bin, workspace, stateDir, batchProvider.url,
+	first := runHarnessInProcess(t, workspace, stateDir, batchProvider.url, nil,
 		"-batch", "-task", "seed the contract", "-model", "deepseek-v4.1-flash")
 	if first.exit != 0 {
 		t.Fatalf("batch exit = %d\nstderr:\n%s", first.exit, first.stderr)
@@ -928,11 +880,13 @@ func TestSubagentFocusedChildStreamsLiveDeltas(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 
-	var startOnce, streamOnce sync.Once
+	var startOnce, streamOnce, releaseChildOnce, releaseStreamOnce sync.Once
 	childStarted := make(chan struct{})
 	releaseChild := make(chan struct{})
 	streaming := make(chan struct{})
 	releaseStream := make(chan struct{})
+	releaseChildFn := func() { releaseChildOnce.Do(func() { close(releaseChild) }) }
+	releaseStreamFn := func() { releaseStreamOnce.Do(func() { close(releaseStream) }) }
 	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		switch call {
 		case 1:
@@ -962,21 +916,30 @@ func TestSubagentFocusedChildStreamsLiveDeltas(t *testing.T) {
 
 	h := startInteractiveHarness(t, bin, workspace, stateDir, provider.url, nil,
 		"-ui-json", "-ui-size", "120x30", "-model", "deepseek-v4.1-flash", "-max-turns", "6")
+	t.Cleanup(func() { releaseChildFn(); releaseStreamFn() })
 	h.send(`{"v":1,"type":"text","text":"delegate the read"}`)
 	h.send(`{"v":1,"type":"key","key":"enter"}`)
 	h.framesUntil("tool delegate")
-	<-childStarted
+	select {
+	case <-childStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the child's first model call never started")
+	}
 	h.send(`{"v":1,"type":"text","text":"/agent-hub"}`)
 	h.send(`{"v":1,"type":"key","key":"enter"}`)
 	h.framesUntil("intent")
 	h.send(`{"v":1,"type":"key","key":"enter"}`)
 	h.framesUntil("child explore")
-	close(releaseChild)
-	<-streaming
+	releaseChildFn()
+	select {
+	case <-streaming:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the child's streaming turn never started")
+	}
 	// The provider is blocked mid-stream, so the frame below is proof the view
 	// shows child text before SubagentFinished exists.
 	h.framesUntil("child observed")
-	close(releaseStream)
+	releaseStreamFn()
 	h.send(`{"v":1,"type":"key","key":"esc"}`)
 	h.framesUntil("parent done")
 	h.quit()
@@ -1103,11 +1066,14 @@ func TestBatchResumeOfTUISessionCannotDelegate(t *testing.T) {
 			writeJSON(w, 500, map[string]any{"error": "unexpected model call"})
 		}
 	})
-	seed := runHarnessRawScript(t, bin, workspace, stateDir, provider.url,
+	seedScript := strings.Join([]string{
 		`{"v":1,"type":"text","text":"seed the session"}`,
 		`{"v":1,"type":"key","key":"enter"}`,
 		`{"v":1,"type":"wait","until":"idle","timeout_ms":20000}`,
-		`{"v":1,"type":"quit"}`)
+		`{"v":1,"type":"quit"}`,
+	}, "\n") + "\n"
+	seed := runHarnessInProcessScript(t, workspace, stateDir, provider.url, seedScript, nil,
+		"-ui-json", "-ui-size", "120x30", "-model", "deepseek-v4.1-flash", "-max-turns", "6")
 	if seed.exit != 0 {
 		t.Fatalf("seed exit = %d\nstdout:\n%s\nstderr:\n%s", seed.exit, seed.stdout, seed.stderr)
 	}
@@ -1165,13 +1131,4 @@ func TestBatchResumeOfTUISessionCannotDelegate(t *testing.T) {
 	if !foundDelegate {
 		t.Fatal("the batch run never attempted delegate")
 	}
-}
-
-// runHarnessRawScript runs the binary with a generated -ui-json script.
-func runHarnessRawScript(t *testing.T, bin, workspace, stateDir, baseURL string, commands ...string) harnessRun {
-	t.Helper()
-	script := strings.Join(commands, "\n") + "\n"
-	stdout, stderr, exit := runHarnessRaw(t, bin, workspace, stateDir, baseURL, strings.NewReader(script),
-		"-ui-json", "-ui-size", "120x30", "-model", "deepseek-v4.1-flash", "-max-turns", "6")
-	return harnessRun{stdout: stdout, stderr: stderr, exit: exit}
 }

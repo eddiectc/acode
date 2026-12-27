@@ -136,6 +136,7 @@ func (h *uiSettingsHost) ResetSetting(key string) error {
 }
 
 func TestSettingsOverlayListsAllFields(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -168,6 +169,7 @@ func TestSettingsOverlayListsAllFields(t *testing.T) {
 }
 
 func TestSettingsOverlayEditsTextValue(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -213,6 +215,7 @@ func TestSettingsOverlayEditsTextValue(t *testing.T) {
 }
 
 func TestSettingsOverlayToggleAppliesLive(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -249,6 +252,7 @@ func TestSettingsOverlayToggleAppliesLive(t *testing.T) {
 }
 
 func TestSettingsOverlayReset(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -285,6 +289,7 @@ func TestSettingsOverlayReset(t *testing.T) {
 }
 
 func TestSettingsOverlayMasksSecret(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -319,6 +324,7 @@ func TestSettingsOverlayMasksSecret(t *testing.T) {
 }
 
 func TestSettingsOverlayValidationKeepsEditor(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -342,6 +348,7 @@ func TestSettingsOverlayValidationKeepsEditor(t *testing.T) {
 }
 
 func TestSettingsOverlayKeepsOneWidthWhileNavigating(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(120, 40)
@@ -360,6 +367,7 @@ func TestSettingsOverlayKeepsOneWidthWhileNavigating(t *testing.T) {
 }
 
 func TestSettingsOverlayScrollsToCursor(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	for i := range 30 {
 		host.fields = append(host.fields, SettingField{
@@ -385,6 +393,7 @@ func TestSettingsOverlayScrollsToCursor(t *testing.T) {
 }
 
 func TestSettingsOverlayInfoOpensAgents(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -397,6 +406,7 @@ func TestSettingsOverlayInfoOpensAgents(t *testing.T) {
 }
 
 func TestSettingsOverlayAcceptsTextReset(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -408,6 +418,7 @@ func TestSettingsOverlayAcceptsTextReset(t *testing.T) {
 }
 
 func TestSettingsOverlayTracksGlobalToggle(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
@@ -425,6 +436,7 @@ func TestSettingsOverlayTracksGlobalToggle(t *testing.T) {
 }
 
 func TestSettingsOverlayReadOnly(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.setSize(100, 30)
 	submitComposer(t, app, "/settings")
@@ -439,6 +451,7 @@ func TestSettingsOverlayReadOnly(t *testing.T) {
 }
 
 func TestSettingsApplyAtStartup(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	for i := range host.fields {
 		switch host.fields[i].Key {
@@ -460,6 +473,7 @@ func TestSettingsApplyAtStartup(t *testing.T) {
 }
 
 func TestSettingsCommandDiscoverable(t *testing.T) {
+	t.Parallel()
 	lines := strings.Join(slashCommandHelpLines(), "\n")
 	if !strings.Contains(lines, "/settings") {
 		t.Fatalf("help lines missing /settings:\n%s", lines)
@@ -475,6 +489,7 @@ func TestSettingsCommandDiscoverable(t *testing.T) {
 }
 
 func TestSettingsOverlayRefusesLongSavedValue(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	host.fields[0].Value = strings.Repeat("a", maxSettingInputBytes+1)
 	app := newTestApp(t, host)
@@ -491,6 +506,7 @@ func TestSettingsOverlayRefusesLongSavedValue(t *testing.T) {
 }
 
 func TestSettingsInputCap(t *testing.T) {
+	t.Parallel()
 	host := newUISettingsHost()
 	app := newTestApp(t, host)
 	app.setSize(100, 30)
