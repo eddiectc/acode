@@ -397,7 +397,6 @@ type Options struct {
 	Seed          *Submission
 	Headless      bool
 	Events        chan<- any
-	Acks          chan<- int
 	ColorProfile  string
 	NoColor       bool
 	Theme         ThemeName
@@ -479,7 +478,7 @@ type displayMsg struct {
 type (
 	inputTextMsg         struct{ text string }
 	inputPasteMsg        struct{ text string }
-	syncMsg              struct{ id int }
+	syncMsg              struct{ ack chan struct{} }
 	stateQueryMsg        struct{ reply chan StateSnapshot }
 	frameQueryMsg        struct{ reply chan frameQueryReply }
 	shutdownMsg          struct{ code int }
@@ -508,7 +507,6 @@ type (
 )
 
 const (
-	headlessSettle = 30 * time.Millisecond
 	// displayQueueSize and steeringQueueSize bound the channels a run writes
 	// to: display events the TUI consumes, and composer lines the run reads.
 	displayQueueSize  = 256
@@ -569,25 +567,13 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		return m, nil
 	case syncMsg:
-		// -ui-json only: the driver asks for a frame flush. Bubble Tea exposes
-		// no renderer-complete barrier, and the emulator is written from the
-		// renderer's own goroutine, so a short settle is the only reliable way
-		// to let the frame land before the driver reads the screen. Only the
-		// headless driver installs the ack channel this answers.
-		if m.acks == nil {
-			return m, nil
+		// The headless driver waits for this acknowledgement before forcing a
+		// repaint, so the renderer's view is already current when it flushes.
+		select {
+		case msg.ack <- struct{}{}:
+		default:
 		}
-		id := msg.id
-		return m, func() tea.Msg {
-			time.Sleep(headlessSettle)
-			if m.acks != nil {
-				select {
-				case m.acks <- id:
-				default:
-				}
-			}
-			return coalesceMsg{}
-		}
+		return m, nil
 	case stateQueryMsg:
 		snap := m.snapshot()
 		select {

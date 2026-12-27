@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -40,14 +41,28 @@ type HeadlessOptions struct {
 }
 
 type emuWriter struct {
-	mu  sync.Mutex
-	emu *vt.SafeEmulator
+	mu      sync.Mutex
+	emu     *vt.SafeEmulator
+	writes  atomic.Uint64
+	flushed chan struct{}
+}
+
+func newEmuWriter(emu *vt.SafeEmulator) *emuWriter {
+	return &emuWriter{emu: emu, flushed: make(chan struct{}, 1)}
 }
 
 func (w *emuWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.emu.Write(p)
+	n, err := w.emu.Write(p)
+	w.mu.Unlock()
+	if n > 0 {
+		w.writes.Add(1)
+		select {
+		case w.flushed <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
 }
 
 func (w *emuWriter) lock()   { w.mu.Lock() }
@@ -66,14 +81,12 @@ type headless struct {
 	out     io.Writer
 
 	events chan any
-	acks   chan int
 	done   chan struct{}
 
 	finalModel tea.Model
 	runErr     error
 
 	frameSeq int
-	ackSeq   int
 	sig      <-chan os.Signal
 }
 
@@ -99,7 +112,6 @@ func RunHeadless(opts HeadlessOptions) (int, error) {
 		opts.ColorProfile = "truecolor"
 	}
 	events := make(chan any, 1024)
-	acks := make(chan int, 16)
 	app := New(Options{
 		Host:          opts.Host,
 		Models:        opts.Models,
@@ -108,13 +120,17 @@ func RunHeadless(opts HeadlessOptions) (int, error) {
 		Seed:          opts.Seed,
 		Headless:      true,
 		Events:        events,
-		Acks:          acks,
 		ColorProfile:  opts.ColorProfile,
 		NoColor:       opts.NoColor,
 		Theme:         opts.Theme,
 		ImageProtocol: opts.ImageProtocol,
 		Terminal:      opts.Terminal,
 	})
+	// -ui-json supplies the size up front. Applying it before the program
+	// starts makes the first rendered view complete; Bubble Tea's own initial
+	// size message arrives asynchronously and can otherwise lag the first
+	// frame query.
+	app.setSize(opts.Width, opts.Height)
 	emu := vt.NewSafeEmulator(opts.Width, opts.Height)
 	// x/vt answers terminal queries on its input pipe. Drain it so a query
 	// emitted by the renderer can never block the emulator.
@@ -123,7 +139,7 @@ func RunHeadless(opts HeadlessOptions) (int, error) {
 	// virtual terminal in the matching LNM mode so a bare LF also returns the
 	// carriage, exactly as the renderer assumes.
 	_, _ = emu.Write([]byte("\x1b[20h"))
-	writer := &emuWriter{emu: emu}
+	writer := newEmuWriter(emu)
 	rawInput := opts.RawInput
 	if rawInput == nil {
 		pr, _ := io.Pipe()
@@ -139,6 +155,10 @@ func RunHeadless(opts HeadlessOptions) (int, error) {
 		tea.WithWindowSize(opts.Width, opts.Height),
 		tea.WithEnvironment([]string{"TERM=xterm-256color", "COLORTERM=truecolor"}),
 		tea.WithColorProfile(colorprofile.TrueColor),
+		// The driver waits for a renderer flush per frame; 120 fps halves
+		// that latency compared with the terminal default, and headless
+		// rendering consumes no visible frames.
+		tea.WithFPS(120),
 		tea.WithoutSignalHandler(),
 	)
 	h := &headless{
@@ -148,7 +168,6 @@ func RunHeadless(opts HeadlessOptions) (int, error) {
 		writer:  writer,
 		out:     opts.Stdout,
 		events:  events,
-		acks:    acks,
 		done:    make(chan struct{}),
 	}
 	go func() {
@@ -303,24 +322,37 @@ func (h *headless) sendCommand(cmd Command) error {
 	return nil
 }
 
+// sync waits until the renderer has written the current view to the emulator.
+// A clear-screen message forces a full repaint even when the view is
+// unchanged; the acknowledgement round trip after it proves the event loop
+// has already rendered the view, so any later flush is current and no startup
+// flush can satisfy the wait. Waiting for that write is a deterministic
+// barrier instead of a guessed settle.
 func (h *headless) sync() error {
-	id := h.ackSeq
-	h.ackSeq++
-	h.program.Send(syncMsg{id: id})
+	ack := make(chan struct{}, 1)
+	h.program.Send(tea.ClearScreen())
+	h.program.Send(syncMsg{ack: ack})
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
-	for {
+	select {
+	case <-ack:
+	case <-h.done:
+		return errProgramDone
+	case <-timer.C:
+		return errors.New("renderer did not acknowledge the frame in 10s")
+	}
+	base := h.writer.writes.Load()
+	h.program.Send(tea.ClearScreen())
+	for h.writer.writes.Load() == base {
 		select {
-		case ack := <-h.acks:
-			if ack == id {
-				return nil
-			}
+		case <-h.writer.flushed:
 		case <-h.done:
 			return errProgramDone
 		case <-timer.C:
-			return errors.New("renderer did not acknowledge the frame in 10s")
+			return errors.New("renderer did not flush the frame in 10s")
 		}
 	}
+	return nil
 }
 
 func (h *headless) queryFrameState() (StateSnapshot, []imageRef, error) {
@@ -346,8 +378,9 @@ func (h *headless) queryState() (StateSnapshot, error) {
 }
 
 func (h *headless) emitFrame() error {
-	// Force a full repaint so the captured frame never depends on a
-	// renderer diff produced for an earlier frame.
+	// Force a full repaint so the captured frame never depends on a renderer
+	// diff produced for an earlier frame. The clear is queued before the state
+	// query, so the query reply arrives after the clear has been rendered.
 	h.program.Send(tea.ClearScreen())
 	state, images, err := h.queryFrameState()
 	if err != nil {
@@ -370,11 +403,11 @@ func (h *headless) emitFrame() error {
 
 func (h *headless) emitSnapshot() error {
 	h.program.Send(tea.ClearScreen())
-	if err := h.sync(); err != nil {
-		return err
-	}
 	state, _, err := h.queryFrameState()
 	if err != nil {
+		return err
+	}
+	if err := h.sync(); err != nil {
 		return err
 	}
 	h.writer.lock()

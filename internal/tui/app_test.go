@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -161,7 +162,7 @@ func newTestAppWithEvents(t *testing.T, host Host) (*App, chan any) {
 	events := make(chan any, 64)
 	app := New(Options{
 		Host: host, Models: host.Models(), Model: info.Model, Dialect: model.Dialect(info.Dialect),
-		Headless: true, Events: events, Acks: make(chan int, 4), ImageProtocol: "glyph",
+		Headless: true, Events: events, ImageProtocol: "glyph",
 	})
 	app.setSize(80, 24)
 	return app, events
@@ -177,6 +178,7 @@ func updateApp(t *testing.T, app *App, msg tea.Msg) tea.Cmd {
 }
 
 func TestThinkingStreamsIntoTheTranscript(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "use thinking")
@@ -217,6 +219,7 @@ func TestThinkingStreamsIntoTheTranscript(t *testing.T) {
 }
 
 func TestStreamingViewDefersTranscriptRebuildsToTheCoalesceTick(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "stream fast")
@@ -251,6 +254,7 @@ func TestStreamingViewDefersTranscriptRebuildsToTheCoalesceTick(t *testing.T) {
 }
 
 func TestThinkingShownForABufferedResponse(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "buffered")
@@ -285,6 +289,7 @@ func TestThinkingShownForABufferedResponse(t *testing.T) {
 }
 
 func TestThinkingAbsentWhenTheProviderSendsNone(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "no thinking")
@@ -303,6 +308,7 @@ func TestThinkingAbsentWhenTheProviderSendsNone(t *testing.T) {
 }
 
 func TestThinkingSettlesAcrossAnInterruptedAttempt(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "interrupt while thinking")
@@ -353,6 +359,7 @@ func TestThinkingSettlesAcrossAnInterruptedAttempt(t *testing.T) {
 }
 
 func TestDisplayDrainsAfterRunReturns(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, call := startTestRun(t, app, "final events")
@@ -415,6 +422,7 @@ func TestDisplayDrainsAfterRunReturns(t *testing.T) {
 }
 
 func TestStaleRunEventCannotTouchTheHeader(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	startTestRun(t, app, "current run")
@@ -441,6 +449,7 @@ func TestStaleRunEventCannotTouchTheHeader(t *testing.T) {
 }
 
 func TestThinkingItemsRespectTheTranscriptCap(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "many thoughts")
@@ -471,6 +480,7 @@ func TestThinkingItemsRespectTheTranscriptCap(t *testing.T) {
 }
 
 func TestTranscriptTextCapDropsOldestItems(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "many large thoughts")
@@ -491,6 +501,7 @@ func TestTranscriptTextCapDropsOldestItems(t *testing.T) {
 }
 
 func TestThinkingIsSanitizedAndCapped(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "hostile thinking")
@@ -543,6 +554,7 @@ func itemKinds(items []*transcriptItem) []itemKind {
 }
 
 func TestRunLineRendersLegacyLimitStatuses(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	theme := uiThemeFor(true, ThemeDefault)
 	for _, status := range []agent.StopReason{agent.StopMaxTurns, agent.StopTimeLimit} {
@@ -558,6 +570,7 @@ func TestRunLineRendersLegacyLimitStatuses(t *testing.T) {
 }
 
 func TestToolIntentTitlesTheLiveBlock(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	startTestRun(t, app, "edit the parser")
 	deliver(app, agent.ResponseCompleted{
@@ -583,6 +596,7 @@ func TestToolIntentTitlesTheLiveBlock(t *testing.T) {
 }
 
 func TestToolIntentTitlesAReplayedBlock(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.history = []agent.HistoryItem{{
 		Kind: agent.HistoryTool, Run: 1, Turn: 1, CallID: "call-1", Name: "read_file",
@@ -624,7 +638,20 @@ func press(t *testing.T, app *App, name string) tea.Cmd {
 	return updateApp(t, app, keyMsg(t, name))
 }
 
+func nextSteer(t *testing.T, ch <-chan agent.SteeringLine) agent.SteeringLine {
+	t.Helper()
+	select {
+	case line := <-ch:
+		return line
+	case <-time.After(3 * time.Second):
+		t.Fatal("no steering line was sent")
+		return agent.SteeringLine{}
+	}
+}
+
 func deliver(app *App, ev agent.DisplayEvent) {
+	// The returned display-pump command is driven by the test harness, which
+	// delivers each event directly.
 	_ = app.handleDisplay(displayMsg{ev: ev})
 }
 
@@ -645,6 +672,7 @@ func startTestRun(t *testing.T, app *App, text string) (*manualRun, startCall) {
 }
 
 func TestComposerEditingHistoryAndSubmit(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	typeText(t, app, "hello world")
@@ -686,12 +714,13 @@ func TestComposerEditingHistoryAndSubmit(t *testing.T) {
 }
 
 func TestSteeringAckAndRequeue(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, call := startTestRun(t, app, "first")
 	typeText(t, app, "keep going")
 	press(t, app, "enter")
-	if got := <-call.steer; got.Text != "keep going" || got.ID == 0 {
+	if got := nextSteer(t, call.steer); got.Text != "keep going" || got.ID == 0 {
 		t.Fatalf("steer = %+v", got)
 	}
 	if !app.steer[0].item.queued {
@@ -703,7 +732,7 @@ func TestSteeringAckAndRequeue(t *testing.T) {
 	}
 	typeText(t, app, "lost line")
 	press(t, app, "enter")
-	<-call.steer
+	nextSteer(t, call.steer)
 	deliver(app, agent.RunFinished{Result: agent.Result{Status: agent.StopInterrupted}})
 	finishRun(t, app, agent.Result{Status: agent.StopInterrupted})
 	if !strings.Contains(app.composer.Value(), "lost line") {
@@ -716,6 +745,7 @@ func TestSteeringAckAndRequeue(t *testing.T) {
 // The SDK continues a run whose tool-call-free stop leaves the checklist
 // unfinished; the hint it records is a warning notice, not a user turn.
 func TestTodoHintRendersAsNotice(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	startTestRun(t, app, "task")
 	deliver(app, agent.MessageRecorded{Turn: 1, Source: "todo-hint", Text: "the checklist still has 2 open items"})
@@ -732,6 +762,7 @@ func TestTodoHintRendersAsNotice(t *testing.T) {
 // records one loop hint, and continues; the hint is a warning notice, not
 // a user turn.
 func TestLoopHintRendersAsNotice(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	startTestRun(t, app, "task")
 	deliver(app, agent.MessageRecorded{Turn: 1, Source: "loop-hint", Text: "the previous reply repeated itself and was aborted"})
@@ -745,6 +776,7 @@ func TestLoopHintRendersAsNotice(t *testing.T) {
 }
 
 func TestInterruptKeys(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	typeText(t, app, "task")
@@ -775,6 +807,7 @@ func TestInterruptKeys(t *testing.T) {
 }
 
 func TestIdleKeysDoNotQuitOnEscOrCtrlC(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	typeText(t, app, "draft")
@@ -794,6 +827,7 @@ func TestIdleKeysDoNotQuitOnEscOrCtrlC(t *testing.T) {
 }
 
 func TestModelPickerAppliesToNextRunOnly(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	press(t, app, "ctrl+p")
@@ -821,6 +855,7 @@ func TestModelPickerAppliesToNextRunOnly(t *testing.T) {
 }
 
 func TestTableOverlayOpensAndCloses(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.history = []agent.HistoryItem{{
 		Kind: agent.HistoryAssistant, Text: "| package | time |\n|---|---|\n| agent | 1.2s |\n",
@@ -841,12 +876,13 @@ func TestTableOverlayOpensAndCloses(t *testing.T) {
 }
 
 func TestRunFinishedUnackedSteeringReturnsOnce(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, call := startTestRun(t, app, "task")
 	typeText(t, app, "unacked")
 	press(t, app, "enter")
-	<-call.steer
+	nextSteer(t, call.steer)
 	deliver(app, agent.RunFinished{Result: agent.Result{Status: agent.StopInterrupted, CumulativeTurns: 1}})
 	finishRun(t, app, agent.Result{Status: agent.StopInterrupted, CumulativeTurns: 1})
 	if !strings.Contains(app.composer.Value(), "unacked") {

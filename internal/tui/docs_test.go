@@ -260,11 +260,6 @@ func documentedTUINumbers() []documentedNumber {
 			source: "coalesceDelay",
 		},
 		{
-			row:    "`-ui-json` frame settle",
-			want:   []string{millisLabel(headlessSettle)},
-			source: "headlessSettle",
-		},
-		{
 			row:    "Mouse wheel",
 			want:   []string{strconv.Itoa(mouseWheelLines) + " lines per notch"},
 			source: "mouseWheelLines",

@@ -269,9 +269,9 @@ after each non-text semantic transition; text deltas do not emit one, so request
 fixed provider/tool response, size, color profile, and image protocol: `-ui-json`
 hides the session ID, elapsed time, and durations.
 
-The driver frames off its own command handling, not a renderer barrier: Bubble Tea
-exposes none and `x/vt` is written from the renderer's goroutine, so the driver waits
-out the frame settle in [limits.md](limits.md) before reading a frame. The app never
+The driver frames off its own command handling and waits for a renderer write before
+reading the screen: it forces a repaint and blocks until `x/vt` has received the
+flush, so a frame never races the renderer's goroutine. The app never
 closes the display channel: when the runner returns, the host stops its display
 callback and drains the buffered events in order, discarding a stale event from
 another run ID. `-ui-size WxH` sets the initial frame size (default `100x30`);
