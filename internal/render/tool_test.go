@@ -52,6 +52,8 @@ func newToolFor(t *testing.T, f *fakeCDP, timeout time.Duration) *Tool {
 		t.Fatalf("New: %v", err)
 	}
 	tool.idle = 0
+	tool.clickGrace = 10 * time.Millisecond
+	tool.waitPoll = 5 * time.Millisecond
 	tool.SetImageNormalizer(fakeNormalizer)
 	return tool
 }
@@ -59,13 +61,14 @@ func newToolFor(t *testing.T, f *fakeCDP, timeout time.Duration) *Tool {
 // callTool executes one raw argument document.
 func callTool(t *testing.T, tool *Tool, raw string) tools.Result {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	return tool.Run(ctx, tools.Call{}, jsontext.Value(raw))
 }
 
 // measurement builds the scripted measurement JSON.
-func measurement(groups ...map[string]any) string {
+func measurement(t *testing.T, groups ...map[string]any) string {
+	t.Helper()
 	encoded, err := jsonv2.Marshal(map[string]any{
 		"title":    "Fake page",
 		"ready":    "complete",
@@ -75,7 +78,7 @@ func measurement(groups ...map[string]any) string {
 		"errors":   []any{},
 	})
 	if err != nil {
-		panic(err)
+		t.Fatalf("marshal measurement: %v", err)
 	}
 	return string(encoded)
 }
@@ -84,7 +87,7 @@ func TestSnapshotFormatsMeasurement(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement(map[string]any{
+		s.measure = measurement(t, map[string]any{
 			"selector": ".card",
 			"count":    2,
 			"items": []any{map[string]any{
@@ -197,7 +200,7 @@ func TestSnapshotManglesASurrogateInTheAccessibilityTree(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 		s.axRaw = `{"nodes":[
 			{"nodeId":"1","role":{"type":"role","value":"RootWebArea"},"childIds":["2"]},
 			{"nodeId":"2","role":{"type":"role","value":"heading"},
@@ -225,7 +228,7 @@ func TestSnapshotManglesASurrogateInTheLocation(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
 		s.urlRaw = `"http://127.0.0.1:8080/a\ud800b"`
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
@@ -245,7 +248,7 @@ func TestASurrogateInTheFrameTreeDoesNotFailTheCall(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 		s.frameRaw = `{"frameTree":{"frame":{"id":"frame-1","url":"http://127.0.0.1:8080/a\ud800b"}}}`
 	})
 	tool := newToolFor(t, f, 5*time.Second)
@@ -299,7 +302,7 @@ func TestAccessibilityFieldsAreSanitizedAndCapped(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 		s.ax = []axNode{
 			{NodeID: "1", Role: axValue{Type: "role", Value: "RootWebArea"}, ChildIDs: []string{"2"}},
 			{
@@ -393,7 +396,7 @@ func TestFinalURLIsCapped(t *testing.T) {
 			f.setState(func(s *fakeState) {
 				s.url = longURL
 				s.ignoreNavigateURL = true
-				s.measure = measurement()
+				s.measure = measurement(t)
 				s.screenshot = shot.Bytes()
 			})
 			tool := newToolFor(t, f, 5*time.Second)
@@ -424,7 +427,7 @@ func TestClickWaitsForTheNewDocument(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
 		s.navigateOnClick = fakeNextURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{
@@ -476,9 +479,9 @@ func TestClickNavigationWithoutALoadEventIsStillAwaited(t *testing.T) {
 		s.url = fakePageURL
 		s.navigateOnClick = fakeNextURL
 		s.silentClickNavigation = true
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
-	tool := newToolFor(t, f, 900*time.Millisecond)
+	tool := newToolFor(t, f, 100*time.Millisecond)
 	result := callTool(t, tool, `{
 		"intent":"click",
 		"url":"`+fakePageURL+`",
@@ -521,7 +524,7 @@ func TestClickNavigationOnAReattachedSessionIsAwaited(t *testing.T) {
 		s.url = fakePageURL
 		s.navigateOnClick = fakeNextURL
 		s.rotateSessionOnClick = true
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{
@@ -557,7 +560,7 @@ func TestInitialAttachAnnouncementIsNotAdopted(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 		s.announceAttach = "session-1"
 	})
 	tool := newToolFor(t, f, 5*time.Second)
@@ -581,7 +584,7 @@ func TestSessionAnnouncedAtAttachIsAdopted(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 		s.announceAttach = "session-2"
 	})
 	tool := newToolFor(t, f, 5*time.Second)
@@ -615,7 +618,7 @@ func TestSessionAnnouncedBeforeTheAttachReplyIsAdopted(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement()
+		s.measure = measurement(t)
 		s.announceAttach = "session-2"
 		s.announceAttachFirst = true
 	})
@@ -658,7 +661,7 @@ func TestSnapshotOutputStaysWithinTheCap(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
-		s.measure = measurement(map[string]any{"selector": "#big", "count": len(items), "items": items})
+		s.measure = measurement(t, map[string]any{"selector": "#big", "count": len(items), "items": items})
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","selectors":["#big"]}`)
@@ -727,7 +730,7 @@ func TestPopupOnAnUnlistedOriginIsNotNamed(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
 		s.popupOnClick = &popup
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{
@@ -762,7 +765,7 @@ func TestDocumentThatLeavesTheAllowlistDuringMeasurementIsDenied(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
 		s.navigateOnMeasure = "http://127.0.0.1:9999/"
-		s.measure = measurement(map[string]any{
+		s.measure = measurement(t, map[string]any{
 			"selector": ".card",
 			"count":    1,
 			"items":    []any{map[string]any{"label": "div#a", "rect": map[string]any{"x": 0, "y": 0, "w": 1, "h": 1}}},
@@ -783,7 +786,7 @@ func TestNonHTTPSDocumentIsATransportFailure(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = "about:blank"
 		s.ignoreNavigateURL = true
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{"intent":"measure","actions":[{"type":"navigate","url":"`+fakePageURL+`"}],"selectors":[".card"]}`)
@@ -802,7 +805,7 @@ func TestPopupIsReportedAndClosed(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
 		s.popupOnClick = &popup
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{
@@ -923,7 +926,7 @@ func TestNavigateFirstActionNeedsNoURL(t *testing.T) {
 	f := newFakeCDP(t)
 	f.setState(func(s *fakeState) {
 		s.url = "about:blank"
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{"intent":"x","actions":[{"type":"navigate","url":"`+fakePageURL+`"}]}`)
@@ -940,15 +943,31 @@ func TestWaitForSelector(t *testing.T) {
 	f.setState(func(s *fakeState) {
 		s.url = fakePageURL
 		s.wait = true
-		s.measure = measurement()
+		s.measure = measurement(t)
 	})
 	tool := newToolFor(t, f, 5*time.Second)
 	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","wait_for":"#ready"}`)
 	if !result.OK {
 		t.Fatalf("result = %+v", result)
 	}
-	if f.count("Runtime.evaluate") == 0 {
-		t.Errorf("wait_for did not evaluate the selector")
+	commands := f.recorded()
+	waitIndex, measureIndex := -1, -1
+	for index, command := range commands {
+		if command.Method != "Runtime.evaluate" {
+			continue
+		}
+		switch {
+		case bytes.Contains(command.Params, []byte("web_render:wait")) && waitIndex < 0:
+			waitIndex = index
+		case bytes.Contains(command.Params, []byte("web_render:measure")) && measureIndex < 0:
+			measureIndex = index
+		}
+	}
+	if waitIndex < 0 {
+		t.Fatalf("wait_for did not evaluate the selector: %v", commands)
+	}
+	if measureIndex < 0 || waitIndex > measureIndex {
+		t.Errorf("wait index %d must precede measure index %d", waitIndex, measureIndex)
 	}
 }
 
@@ -958,7 +977,7 @@ func TestWaitForSelectorTimesOut(t *testing.T) {
 		s.url = fakePageURL
 		s.wait = false
 	})
-	tool := newToolFor(t, f, 400*time.Millisecond)
+	tool := newToolFor(t, f, 100*time.Millisecond)
 	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`","wait_for":"#never"}`)
 	if result.Code != tools.CodeTimeout || !result.TimedOut {
 		t.Fatalf("result = %+v, want timeout", result)
@@ -971,7 +990,7 @@ func TestNavigationTimesOutWithoutLoad(t *testing.T) {
 		s.url = fakePageURL
 		s.silentNavigation = true
 	})
-	tool := newToolFor(t, f, 300*time.Millisecond)
+	tool := newToolFor(t, f, 100*time.Millisecond)
 	result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
 	if result.Code != tools.CodeTimeout || !result.TimedOut {
 		t.Fatalf("result = %+v, want timeout", result)
@@ -1114,7 +1133,7 @@ func TestCaptureAreaIsBoundedBeforeTheRequest(t *testing.T) {
 
 func TestToolReusesOneConnection(t *testing.T) {
 	f := newFakeCDP(t)
-	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement() })
+	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement(t) })
 	tool := newToolFor(t, f, 5*time.Second)
 	for i := 0; i < 3; i++ {
 		result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`)
@@ -1141,7 +1160,7 @@ func TestDroppingTheConnectionClosesThePageTarget(t *testing.T) {
 	// A target is browser-side state that outlives the socket, so dropping an
 	// idle or failed connection closes the page instead of abandoning it.
 	f := newFakeCDP(t)
-	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement() })
+	f.setState(func(s *fakeState) { s.url = fakePageURL; s.measure = measurement(t) })
 	tool := newToolFor(t, f, 5*time.Second)
 	if result := callTool(t, tool, `{"intent":"x","url":"`+fakePageURL+`"}`); !result.OK {
 		t.Fatalf("result = %+v", result)

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -235,6 +237,15 @@ func (c *fakeConn) serve() {
 	}
 }
 
+// reportWriteError reports unexpected fake-server write failures; a peer that
+// has already closed its side is expected teardown, not a test failure.
+func (c *fakeConn) reportWriteError(what string, err error) {
+	if errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+		return
+	}
+	c.browser.t.Errorf("%s: %v", what, err)
+}
+
 // send writes one event.
 func (c *fakeConn) send(method string, params any, session string) {
 	message := map[string]any{"method": method}
@@ -250,7 +261,7 @@ func (c *fakeConn) send(method string, params any, session string) {
 		return
 	}
 	if err := c.writeFrame(opText, encoded); err != nil {
-		return
+		c.reportWriteError("write event "+method, err)
 	}
 }
 
@@ -265,23 +276,30 @@ func (c *fakeConn) respond(id int64, result any) {
 		c.browser.t.Errorf("marshal response: %v", err)
 		return
 	}
-	_ = c.writeFrame(opText, encoded)
+	if err := c.writeFrame(opText, encoded); err != nil {
+		c.reportWriteError("write response", err)
+	}
 }
 
 // respondRaw writes one command result verbatim, for a result that carries JSON
 // a Go value cannot represent.
 func (c *fakeConn) respondRaw(id int64, result string) {
 	encoded := []byte(fmt.Sprintf(`{"id":%d,"result":%s}`, id, result))
-	_ = c.writeFrame(opText, encoded)
+	if err := c.writeFrame(opText, encoded); err != nil {
+		c.reportWriteError("write raw response", err)
+	}
 }
 
 // respondError writes one command error.
 func (c *fakeConn) respondError(id int64, message string) {
 	encoded, err := jsonv2.Marshal(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": message}})
 	if err != nil {
+		c.browser.t.Errorf("marshal error response: %v", err)
 		return
 	}
-	_ = c.writeFrame(opText, encoded)
+	if err := c.writeFrame(opText, encoded); err != nil {
+		c.reportWriteError("write error response", err)
+	}
 }
 
 // handleCommand routes one command and then sends any follow-up events.

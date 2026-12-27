@@ -67,7 +67,7 @@ func checkedCenter(box elementBox, selector string) (point, error) {
 // click dispatches a left click and waits for any document load it starts. A
 // popup target is reported and closed, never attached. The returned bool
 // reports that a document load was awaited.
-func (c *cdpClient) click(ctx context.Context, at point) (string, bool, error) {
+func (c *cdpClient) click(ctx context.Context, at point, grace time.Duration) (string, bool, error) {
 	// Target events are browser-level and carry the popup's identity; page
 	// events belong to the one attached target whatever session they arrive on.
 	sub, cancel := c.subscribe(func(method, _ string) bool {
@@ -93,7 +93,7 @@ func (c *cdpClient) click(ctx context.Context, at point) (string, bool, error) {
 	popup := popupState{}
 	navigating := false
 	target := c.pageTarget()
-	timer := time.NewTimer(clickNavigationGrace)
+	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	for {
 		select {

@@ -38,7 +38,14 @@ func rawServer(t *testing.T, handler func(conn net.Conn, reader *bufio.Reader, r
 		if r.URL.Path == "/bad-accept" {
 			accept = "wrong"
 		}
-		_, _ = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n")
+		if _, err := io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n"); err != nil {
+			t.Errorf("write handshake: %v", err)
+			return
+		}
+		if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Errorf("set connection deadline: %v", err)
+			return
+		}
 		handler(conn, rw.Reader, r)
 	}))
 	t.Cleanup(server.Close)
@@ -64,7 +71,9 @@ func writeServerFrame(t *testing.T, conn net.Conn, fin bool, opcode byte, payloa
 		}
 		payload = encoded
 	}
-	_, _ = conn.Write(append(header, payload...))
+	if _, err := conn.Write(append(header, payload...)); err != nil {
+		t.Errorf("write server frame: %v", err)
+	}
 }
 
 // rawFrameHeader returns one unmasked frame header for a payload of length
@@ -101,20 +110,32 @@ func readServerMessage(t *testing.T, conn net.Conn, reader *bufio.Reader) (byte,
 	switch length {
 	case 126:
 		var ext [2]byte
-		_, _ = io.ReadFull(reader, ext[:])
+		if _, err := io.ReadFull(reader, ext[:]); err != nil {
+			t.Errorf("read extended length: %v", err)
+			return 0, nil
+		}
 		length = int(binary.BigEndian.Uint16(ext[:]))
 	case 127:
 		var ext [8]byte
-		_, _ = io.ReadFull(reader, ext[:])
+		if _, err := io.ReadFull(reader, ext[:]); err != nil {
+			t.Errorf("read extended length: %v", err)
+			return 0, nil
+		}
 		length = int(binary.BigEndian.Uint64(ext[:]))
 	}
 	if first[1]&0x80 == 0 {
 		t.Errorf("client frame was not masked")
 	}
 	var mask [4]byte
-	_, _ = io.ReadFull(reader, mask[:])
+	if _, err := io.ReadFull(reader, mask[:]); err != nil {
+		t.Errorf("read mask: %v", err)
+		return 0, nil
+	}
 	payload := make([]byte, length)
-	_, _ = io.ReadFull(reader, payload)
+	if _, err := io.ReadFull(reader, payload); err != nil {
+		t.Errorf("read payload: %v", err)
+		return 0, nil
+	}
 	for i := range payload {
 		payload[i] ^= mask[i%4]
 	}
@@ -153,11 +174,14 @@ func TestWebSocketRejectsAOneByteClose(t *testing.T) {
 	server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
 		writeServerFrame(t, conn, true, opClose, []byte{0x03}, false)
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
 	if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
@@ -170,11 +194,14 @@ func TestWebSocketFragmentedMessage(t *testing.T) {
 		writeServerFrame(t, conn, false, opText, []byte(`{"Result":`), false)
 		writeServerFrame(t, conn, true, opContinuation, []byte(`true}`), false)
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
 	message, err := ws.readMessage()
@@ -195,11 +222,14 @@ func TestWebSocketAnswersPing(t *testing.T) {
 		}
 		writeServerFrame(t, conn, true, opText, []byte("done"), false)
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
 	message, err := ws.readMessage()
@@ -213,7 +243,7 @@ func TestWebSocketAnswersPing(t *testing.T) {
 
 func TestWebSocketRefusesAQueryOrFragment(t *testing.T) {
 	server := rawServer(t, func(net.Conn, *bufio.Reader, *http.Request) {})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for _, path := range []string{"/x?a=1", "/x#f"} {
 		if _, err := dialWebSocket(ctx, serverWebSocketURL(server, path), ""); err == nil {
@@ -226,11 +256,14 @@ func TestWebSocketRejectsMaskedServerFrame(t *testing.T) {
 	server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
 		writeServerFrame(t, conn, true, opText, []byte(`{}`), true)
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
 	if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
@@ -240,7 +273,7 @@ func TestWebSocketRejectsMaskedServerFrame(t *testing.T) {
 
 func TestWebSocketRejectsBadAccept(t *testing.T) {
 	server := rawServer(t, func(net.Conn, *bufio.Reader, *http.Request) {})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if _, err := dialWebSocket(ctx, serverWebSocketURL(server, "/bad-accept"), ""); !errors.Is(err, errWebSocketProtocol) {
 		t.Fatalf("err = %v, want protocol error", err)
@@ -253,11 +286,14 @@ func TestWebSocketSendsBearerAndHost(t *testing.T) {
 	server := rawServer(t, func(_ net.Conn, _ *bufio.Reader, request *http.Request) {
 		seen <- upgrade{auth: request.Header.Get("Authorization"), host: request.Host}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "secret-token")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
 	wantHost := strings.TrimPrefix(strings.TrimSuffix(server.URL, "/"), "http://")
@@ -317,11 +353,14 @@ func TestWebSocketRejectsInvalidFrames(t *testing.T) {
 			server := rawServer(t, func(conn net.Conn, _ *bufio.Reader, _ *http.Request) {
 				test.write(t, conn)
 			})
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 			if err != nil {
 				t.Fatalf("dial: %v", err)
+			}
+			if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatalf("set read deadline: %v", err)
 			}
 			defer func() { _ = ws.Close() }()
 			if _, err := ws.readMessage(); !errors.Is(err, errWebSocketProtocol) {
@@ -341,11 +380,14 @@ func TestWebSocketEchoesAValidClose(t *testing.T) {
 		opcode, payload := readServerMessage(t, conn, reader)
 		seen <- observedFrame{opcode: opcode, payload: payload}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	defer func() { _ = ws.Close() }()
 	if _, err := ws.readMessage(); !errors.Is(err, io.EOF) {
@@ -376,11 +418,14 @@ func TestWebSocketCloseSendsOneCloseFrame(t *testing.T) {
 		_, err := reader.ReadByte()
 		seen <- observation{opcode: opcode, payload: payload, trailing: err}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ws, err := dialWebSocket(ctx, serverWebSocketURL(server, "/x"), "")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
+	}
+	if err := ws.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
 	}
 	if err := ws.Close(); err != nil {
 		t.Fatalf("close: %v", err)
