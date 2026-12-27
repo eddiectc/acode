@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -315,11 +314,21 @@ func TestExchangeViewReadsWhileStoreAppends(t *testing.T) {
 		reads = 10
 	)
 	// firstRead makes the overlap explicit: the writer starts a second attempt
-	// only after Exchange has returned a consistent prefix once.
+	// only after Exchange has returned a consistent prefix once. writerStop
+	// releases the writer on an early failure so cleanup never races it.
 	firstRead := make(chan struct{})
+	writerStop := make(chan struct{})
 	writerDone := make(chan error, 1)
+	writerExited := make(chan struct{})
 	go func() {
+		defer close(writerExited)
 		for turn := 1; turn <= pairs; turn++ {
+			select {
+			case <-writerStop:
+				writerDone <- nil
+				return
+			default:
+			}
 			request, err := session.NewEvent(session.TypeModelRequest, turn, "", struct {
 				Turn int `json:"turn"`
 			}{Turn: turn})
@@ -343,10 +352,22 @@ func TestExchangeViewReadsWhileStoreAppends(t *testing.T) {
 				return
 			}
 			if turn == 1 {
-				<-firstRead
+				select {
+				case <-firstRead:
+				case <-writerStop:
+					writerDone <- nil
+					return
+				}
 			}
 		}
 		writerDone <- nil
+	}()
+	defer func() {
+		close(writerStop)
+		select {
+		case <-writerExited:
+		case <-time.After(2 * time.Second):
+		}
 	}()
 
 	readDone := make(chan error, 1)
@@ -375,7 +396,7 @@ func TestExchangeViewReadsWhileStoreAppends(t *testing.T) {
 		if err != nil {
 			t.Fatalf("exchangeView while appending: %v", err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("exchangeView did not finish while the store appended; the read blocked on the store lock")
 	}
 	select {
@@ -383,7 +404,7 @@ func TestExchangeViewReadsWhileStoreAppends(t *testing.T) {
 		if err != nil {
 			t.Fatalf("store writer: %v", err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("the store writer did not finish")
 	}
 }
@@ -401,7 +422,7 @@ func TestTUIHostPromptReplaysResumedAndForkedRecording(t *testing.T) {
 
 	resumeCfg := testSessionConfig(t, stateDir, workspace, "deepseek-v4.1-flash")
 	resumeCfg.ResumeID = parentID
-	resumeHost, err := engine.Open(context.Background(), tuiEngineSpec(resumeCfg, engine.ModeResume, parentID, "", nil, false))
+	resumeHost, err := engine.Open(t.Context(), tuiEngineSpec(resumeCfg, engine.ModeResume, parentID, "", nil, false))
 	if err != nil {
 		t.Fatalf("engine.Open resume: %v", err)
 	}
@@ -425,7 +446,7 @@ func TestTUIHostPromptReplaysResumedAndForkedRecording(t *testing.T) {
 	// must read the fork's log rather than the parent's.
 	forkCfg := testSessionConfig(t, stateDir, workspace, "deepseek-v4.1-flash")
 	forkCfg.ForkID = parentID
-	forkHost, err := engine.Open(context.Background(), tuiEngineSpec(forkCfg, engine.ModeFork, parentID, "", nil, false))
+	forkHost, err := engine.Open(t.Context(), tuiEngineSpec(forkCfg, engine.ModeFork, parentID, "", nil, false))
 	if err != nil {
 		t.Fatalf("engine.Open fork: %v", err)
 	}
@@ -450,7 +471,7 @@ func TestTUIHostPromptReplaysResumedAndForkedRecording(t *testing.T) {
 func TestTUIHostPromptFollowsSessionSwitch(t *testing.T) {
 	stateDir, workspace := t.TempDir(), t.TempDir()
 	cfg := testSessionConfig(t, stateDir, workspace, "deepseek-v4.1-flash")
-	host, err := engine.Open(context.Background(), tuiEngineSpec(cfg, engine.ModeNew, "", "", nil, false))
+	host, err := engine.Open(t.Context(), tuiEngineSpec(cfg, engine.ModeNew, "", "", nil, false))
 	if err != nil {
 		t.Fatalf("engine.Open: %v", err)
 	}

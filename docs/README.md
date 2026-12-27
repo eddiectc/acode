@@ -52,7 +52,7 @@ and limits.
 | [limits.md](limits.md) | CLI, input, TUI, and `-ui-json` caps; SDK-owned caps link to aharness |
 | [release.md](release.md) | Branch model, commit wording, pull-request gating, continuous integration and image publishing, and release tagging |
 | [review.md](review.md) | How a change is reviewed: reviewer independence, review size, what a review must produce, review by an agent, rounds, and the evidence for each rule |
-| [testing-strategy.md](testing-strategy.md) | Config, integration, TUI/headless, fuzz, and manual smoke layers |
+| [testing-strategy.md](testing-strategy.md) | Config, integration, TUI/headless, fuzz, manual smoke layers, and test-writing rules |
 | [web-render.md](web-render.md) | The `web_render` host tool: configuration, call contract, output, safety, deployment, and verification |
 | [tui.md](tui.md) | Shipped TUI modes, keys, display behavior, `-ui-json` protocol, and verification status |
 | [writing-standard.md](writing-standard.md) | Normative prose: one home per fact, line budgets, code comments, commits, issues, and pull requests |

@@ -72,7 +72,7 @@ func smokeTool(t *testing.T, endpoint, origin string) *Tool {
 
 func smokeRun(t *testing.T, tool *Tool, args string) tools.Result {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	return tool.Run(ctx, tools.Call{}, jsontext.Value(args))
 }

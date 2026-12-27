@@ -7,6 +7,7 @@ import (
 )
 
 func TestSanitizeTerminalControls(t *testing.T) {
+	t.Parallel()
 	input := "a\x1b]52;c;SGVsbG8=\x07b\x1b[31mc\x00d\x7fe\u0085f\u202eg\u2069h\ttab\nnext"
 	got := Sanitize(input)
 	if strings.ContainsRune(got, 0x1b) {
@@ -30,6 +31,7 @@ func TestSanitizeTerminalControls(t *testing.T) {
 }
 
 func TestSanitizeInvalidUTF8AndC1(t *testing.T) {
+	t.Parallel()
 	got := Sanitize(string([]byte{'a', 0xff, 'b', 0xc2, 0x85, 'c'}))
 	if !strings.HasPrefix(got, "a\uFFFDb") {
 		t.Fatalf("invalid UTF-8 not repaired: %q", got)
@@ -40,12 +42,14 @@ func TestSanitizeInvalidUTF8AndC1(t *testing.T) {
 }
 
 func TestSanitizeLineCollapsesNewlines(t *testing.T) {
+	t.Parallel()
 	if got := SanitizeLine("a\nb\tc"); got != "a b    c" {
 		t.Fatalf("SanitizeLine = %q", got)
 	}
 }
 
 func TestCapTextRuneBoundary(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("é", 20)
 	got := CapText(text, 5)
 	if !utf8.ValidString(got) {
@@ -57,6 +61,7 @@ func TestCapTextRuneBoundary(t *testing.T) {
 }
 
 func TestCapTextMiddleKeepsBothEndsAndCountsOmitted(t *testing.T) {
+	t.Parallel()
 	text := "HEAD-" + strings.Repeat("x", 100<<10) + "-TAIL"
 	got := CapTextMiddle(text, 64<<10)
 	head, tail := 32<<10, 32<<10
@@ -84,6 +89,7 @@ func TestCapTextMiddleKeepsBothEndsAndCountsOmitted(t *testing.T) {
 }
 
 func TestCapTextMiddleRuneBoundary(t *testing.T) {
+	t.Parallel()
 	// A two-byte rune straddling the head cut is dropped whole, so the result
 	// stays valid UTF-8: limit/2 is 3, which cuts the second é in half.
 	text := strings.Repeat("é", 40) + strings.Repeat("z", 6)

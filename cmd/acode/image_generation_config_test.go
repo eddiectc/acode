@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -304,8 +307,8 @@ func TestUsageListsEveryImageGenerationEnvironmentVariable(t *testing.T) {
 	_, err := parseConfig([]string{"-h"}, cfgTestGetenv(map[string]string{
 		"ACODE_IMAGE_GENERATION_KEY": "env-image-secret",
 	}), &out)
-	if err == nil {
-		t.Fatal("-h returned no error")
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("-h error = %v, want flag.ErrHelp", err)
 	}
 	help := out.String()
 	for _, name := range []string{
@@ -343,24 +346,9 @@ func TestToolOptionsCarriesImageGeneration(t *testing.T) {
 		t.Fatalf("image generation options = %q/%q/%q/%s",
 			opts.ImageGenerationURL, opts.ImageGenerationModel, opts.ImageGenerationKey, opts.ImageGenerationTimeout)
 	}
-}
-
-func TestTUIEngineSpecCarriesImageGenerationOptions(t *testing.T) {
-	t.Parallel()
-	cfg := cfgTestParseOK(t, append(cfgTestBaseArgs(t),
-		"-image-generation-url", "https://images.example.test/v1/",
-		"-image-generation-model", "image-model-1",
-		"-image-generation-key", "image-secret",
-		"-image-generation-timeout", "90s",
-	), nil)
 	spec := tuiEngineSpec(cfg, engine.ModeNew, "", "", nil, false)
-	if spec.ToolOptions.ImageGenerationURL != "https://images.example.test/v1" ||
-		spec.ToolOptions.ImageGenerationModel != "image-model-1" ||
-		spec.ToolOptions.ImageGenerationKey != "image-secret" ||
-		spec.ToolOptions.ImageGenerationTimeout != 90*time.Second {
-		t.Fatalf("TUI image generation options = %q/%q/%q/%s",
-			spec.ToolOptions.ImageGenerationURL, spec.ToolOptions.ImageGenerationModel,
-			spec.ToolOptions.ImageGenerationKey, spec.ToolOptions.ImageGenerationTimeout)
+	if !reflect.DeepEqual(spec.ToolOptions, opts) {
+		t.Fatalf("TUI image generation options = %+v, want %+v", spec.ToolOptions, opts)
 	}
 }
 

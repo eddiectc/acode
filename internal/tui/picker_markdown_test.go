@@ -11,6 +11,7 @@ import (
 )
 
 func TestFilePickerWorkspaceContainmentAndInsertion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("contents\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -75,6 +76,7 @@ func TestFilePickerWorkspaceContainmentAndInsertion(t *testing.T) {
 }
 
 func TestWorkspaceListSkipsGitAndSymlinks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -106,6 +108,7 @@ func TestWorkspaceListSkipsGitAndSymlinks(t *testing.T) {
 }
 
 func TestMarkdownRenderingAndFallbacks(t *testing.T) {
+	t.Parallel()
 	source := "# Heading\n\n**bold** and *em* and `code`\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[link](https://example.com)\n"
 	rendered, table, err := renderMarkdown(source, 50, true, false, false)
 	if err != nil {
@@ -153,6 +156,7 @@ func TestMarkdownRenderingAndFallbacks(t *testing.T) {
 }
 
 func TestMarkdownImageSyntaxIsLeftToImageBlocks(t *testing.T) {
+	t.Parallel()
 	rendered, _, err := renderMarkdown("before ![chart](chart.png) after", 60, true, false, false)
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +170,7 @@ func TestMarkdownImageSyntaxIsLeftToImageBlocks(t *testing.T) {
 }
 
 func TestTableParsingCaps(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("| h1 | h2 | h3 |\n|---|---|---|\n")
 	for range 600 {
@@ -183,6 +188,7 @@ func TestTableParsingCaps(t *testing.T) {
 }
 
 func TestOverlayStackRestoresPreviousAndCaps(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.history = []agent.HistoryItem{{Kind: agent.HistoryAssistant, Text: "| a |\n|---|\n| 1 |\n"}}
 	app := newTestApp(t, host)
@@ -224,6 +230,7 @@ func FuzzRenderMarkdown(f *testing.F) {
 }
 
 func TestRichRawToggle(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.history = []agent.HistoryItem{{Kind: agent.HistoryAssistant, Text: "## Heading\n\n**bold**"}}
 	app := newTestApp(t, host)

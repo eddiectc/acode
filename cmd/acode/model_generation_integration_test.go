@@ -121,7 +121,12 @@ func TestBinaryGenerateModelSavesValidatedGLB(t *testing.T) {
 	var sawResult bool
 	model := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, call int, body []byte) {
 		if call == 1 {
-			if !slices.Contains(requestToolNames(t, body), "generate_model") {
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode request tools: %v", err)
+				return
+			}
+			if !slices.Contains(names, "generate_model") {
 				t.Errorf("first provider request does not declare generate_model:\n%s", body)
 			}
 			writeJSON(w, 200, modelGenerationToolCallResponse("crate.glb"))
@@ -196,7 +201,12 @@ func TestBinaryGenerateModelUnavailable(t *testing.T) {
 	var sawResult bool
 	model := newFakeProvider(t, func(w http.ResponseWriter, _ *http.Request, call int, body []byte) {
 		if call == 1 {
-			if !slices.Contains(requestToolNames(t, body), "generate_model") {
+			names, err := requestToolNames(body)
+			if err != nil {
+				t.Errorf("decode request tools: %v", err)
+				return
+			}
+			if !slices.Contains(names, "generate_model") {
 				t.Errorf("first provider request does not declare generate_model:\n%s", body)
 			}
 			writeJSON(w, 200, modelGenerationToolCallResponse("crate.glb"))

@@ -13,6 +13,7 @@ import (
 // The second wrap in transcriptLines then stranded the final word on its own
 // row, so a sentence could break as "... only in the\nsession JSONL ...".
 func TestAssistantMarkdownWrapsInsideLabelWidth(t *testing.T) {
+	t.Parallel()
 	const source = "1. Re-derivation was not guaranteed. The model could usually recover the list from the visible prior `todo` tool results — but compaction elides older tool results first and replaces them with `[elided tool result \"todo\": 118 bytes]`. Once that happened, the content existed only in the session JSONL, invisible to the model. It would then have had to infer completed-vs-pending state from the conversation, which is lossy."
 
 	app := newTestApp(t, newManualHost())

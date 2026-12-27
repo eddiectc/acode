@@ -81,7 +81,7 @@ func calibrationRun(t *testing.T, endpoint, pageURL string) calibrationResult {
 	tool.idle = 0
 	tool.SetImageNormalizer(fakeNormalizer)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	prepared, err := parseArgs(jsontext.Value(fmt.Sprintf(calibrationArgs, pageURL)))
 	if err != nil {

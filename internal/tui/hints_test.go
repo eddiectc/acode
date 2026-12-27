@@ -26,6 +26,7 @@ func hasHeading(app *App, heading string) bool {
 }
 
 func TestEmptyTranscriptListsTips(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	text := transcriptText(app)
 	for _, want := range []string{
@@ -47,6 +48,7 @@ func TestEmptyTranscriptListsTips(t *testing.T) {
 // The tips are onboarding only: they vanish once the transcript has content,
 // so a live or resumed session never mixes them into its history.
 func TestEmptyTranscriptTipsYieldToContent(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	startTestRun(t, app, "task")
 	if hasHeading(app, "tips") {
@@ -57,6 +59,7 @@ func TestEmptyTranscriptTipsYieldToContent(t *testing.T) {
 // The 40x10 minimum terminal has seven transcript rows. The block must fit
 // there without clipping words or pushing the composer off-screen.
 func TestEmptyTranscriptTipsFitTheMinimumTerminal(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.setSize(minWidth, minHeight)
 	lines := app.transcriptLines()
@@ -76,6 +79,7 @@ func TestEmptyTranscriptTipsFitTheMinimumTerminal(t *testing.T) {
 // A transcript with little room keeps the one-line prompt rather than a tips
 // heading whose rows have been cut away.
 func TestEmptyTranscriptTipsDropWhenTheTranscriptIsShort(t *testing.T) {
+	t.Parallel()
 	for _, height := range []int{2, 4, 5, 21} {
 		app := newTestApp(t, newManualHost())
 		app.viewport.SetSize(app.width, height)
@@ -97,6 +101,7 @@ func TestEmptyTranscriptTipsDropWhenTheTranscriptIsShort(t *testing.T) {
 }
 
 func TestHelpOverlayDocumentsTheTerminalMouseBypass(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	press(t, app, "f1")
 	lines := app.overlay.help

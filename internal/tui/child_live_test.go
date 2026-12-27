@@ -91,6 +91,7 @@ func countChildTools(app *App) int {
 }
 
 func TestChildFocusRendersLiveTextBeforeProgress(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	parentItems := len(app.items)
 
@@ -112,6 +113,7 @@ func TestChildFocusRendersLiveTextBeforeProgress(t *testing.T) {
 }
 
 func TestChildFocusSnapshotReplacesTheLiveItem(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliverChild(t, app, host, obs, agent.ModelStarted{Turn: 1, Attempt: 1})
 	deliverChild(t, app, host, obs, agent.TextDelta{Text: "live answer"})
@@ -148,6 +150,7 @@ func TestChildFocusSnapshotReplacesTheLiveItem(t *testing.T) {
 }
 
 func TestChildFocusStreamsTheFirstTurnWhenFocusOpensMidResponse(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	// The child's ModelStarted was drained before focus opened, so only deltas
 	// are queued. The snapshot holds no assistant text, so nothing can duplicate.
@@ -160,6 +163,7 @@ func TestChildFocusStreamsTheFirstTurnWhenFocusOpensMidResponse(t *testing.T) {
 }
 
 func TestChildFocusIgnoresAnUnknownTurnAfterASnapshottedTurn(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, []agent.HistoryItem{
 		{Kind: agent.HistoryRun, Run: 1, Model: "deepseek-v4.1-flash"},
 		{Kind: agent.HistoryUser, Run: 1, Source: "delegate", Text: "Find the projection."},
@@ -182,6 +186,7 @@ func TestChildFocusIgnoresAnUnknownTurnAfterASnapshottedTurn(t *testing.T) {
 }
 
 func TestChildFocusIgnoresQueuedDeltasForTheSnapshottedTurn(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, []agent.HistoryItem{
 		{Kind: agent.HistoryRun, Run: 1, Model: "deepseek-v4.1-flash"},
 		{Kind: agent.HistoryUser, Run: 1, Source: "delegate", Text: "Find the projection."},
@@ -208,6 +213,7 @@ func TestChildFocusIgnoresQueuedDeltasForTheSnapshottedTurn(t *testing.T) {
 }
 
 func TestChildFocusPairsLiveToolStartAndCompletion(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliverChild(t, app, host, obs, agent.ModelStarted{Turn: 1, Attempt: 1})
 	deliverChild(t, app, host, obs, agent.ToolStarted{Turn: 1, Call: model.ToolCall{
@@ -244,6 +250,7 @@ func TestChildFocusPairsLiveToolStartAndCompletion(t *testing.T) {
 // unfinished; the focused child shows the hint as the warning notice the
 // canonical projection records, not as a user turn.
 func TestChildFocusLiveTodoHintIsANotice(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliverChild(t, app, host, obs, agent.MessageRecorded{
 		Turn: 1, Source: "todo-hint", Text: "the checklist still has 2 open items",
@@ -259,6 +266,7 @@ func TestChildFocusLiveTodoHintIsANotice(t *testing.T) {
 // continues with one loop hint; the focused child shows it as the warning
 // notice the canonical projection records, not as a user turn.
 func TestChildFocusLiveLoopHintIsANotice(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliverChild(t, app, host, obs, agent.MessageRecorded{
 		Turn: 1, Source: "loop-hint", Text: "the previous reply repeated itself and was aborted",
@@ -271,6 +279,7 @@ func TestChildFocusLiveLoopHintIsANotice(t *testing.T) {
 }
 
 func TestChildFocusLiveSteerAckDropsTheQueuedLine(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	typeText(t, app, "focus on the parser")
 	press(t, app, "enter")
@@ -294,6 +303,7 @@ func TestChildFocusLiveSteerAckDropsTheQueuedLine(t *testing.T) {
 }
 
 func TestChildFocusLiveFinishSetsReadOnly(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliverChild(t, app, host, obs, agent.ModelStarted{Turn: 1, Attempt: 1})
 	deliverChild(t, app, host, obs, agent.TextDelta{Text: "done"})
@@ -325,6 +335,7 @@ func TestChildFocusLiveFinishSetsReadOnly(t *testing.T) {
 }
 
 func TestChildFocusIgnoresOtherChildren(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliver(app, startedEvent(1, "child-2", "reviewer", "review the change"))
 	other := childObs("child-2")
@@ -346,6 +357,7 @@ func TestChildFocusIgnoresOtherChildren(t *testing.T) {
 }
 
 func TestChildFocusConcurrentChildrenStreamIndependently(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliver(app, startedEvent(1, "child-2", "reviewer", "review the change"))
 	callback := host.childCallback()
@@ -380,6 +392,7 @@ func TestChildFocusConcurrentChildrenStreamIndependently(t *testing.T) {
 }
 
 func TestChildFocusKeepsLiveTurnAcrossAQueuedRunStart(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, liveChildItems())
 	deliverChild(t, app, host, obs, agent.ModelStarted{Turn: 1, Attempt: 1})
 	deliverChild(t, app, host, obs, agent.TextDelta{Text: "live"})
@@ -404,6 +417,7 @@ func TestChildFocusKeepsLiveTurnAcrossAQueuedRunStart(t *testing.T) {
 }
 
 func TestChildFocusIgnoresQueuedToolEventsTheSnapshotCovers(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, []agent.HistoryItem{
 		{Kind: agent.HistoryRun, Run: 1, Model: "deepseek-v4.1-flash"},
 		{Kind: agent.HistoryUser, Run: 1, Source: "delegate", Text: "Find the projection."},
@@ -420,6 +434,7 @@ func TestChildFocusIgnoresQueuedToolEventsTheSnapshotCovers(t *testing.T) {
 }
 
 func TestChildFocusIgnoresQueuedNoticesTheSnapshotCovers(t *testing.T) {
+	t.Parallel()
 	app, host, obs := focusedChild(t, []agent.HistoryItem{
 		{Kind: agent.HistoryRun, Run: 1, Model: "deepseek-v4.1-flash"},
 		{Kind: agent.HistoryNotice, Run: 1, Turn: 1, NoticeKind: agent.NoticeRetry, Text: "model retry 1 (timeout)"},
@@ -437,6 +452,7 @@ func TestChildFocusIgnoresQueuedNoticesTheSnapshotCovers(t *testing.T) {
 }
 
 func TestChildFocusFinishedClearsQueuedLinesWhenTheSnapshotFails(t *testing.T) {
+	t.Parallel()
 	app, host, _ := focusedChild(t, liveChildItems())
 	typeText(t, app, "focus on the parser")
 	press(t, app, "enter")
@@ -459,6 +475,7 @@ func TestChildFocusFinishedClearsQueuedLinesWhenTheSnapshotFails(t *testing.T) {
 }
 
 func TestChildSinkAfterRunStopReturnsNil(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	run, _ := startTestRun(t, app, "delegate the work")

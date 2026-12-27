@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,15 +162,17 @@ func TestStylesWithoutSelectorsAreAccepted(t *testing.T) {
 }
 
 func TestStyleSetCopiesTheDefault(t *testing.T) {
-	// styleSet hands the caller a slice it may append to; returning the package
+	// styleSet hands the caller a slice it may mutate; returning the package
 	// value would let one call corrupt every later measurement.
+	original := slices.Clone(defaultStyles)
 	first := styleSet(nil)
 	if len(first) == 0 {
 		t.Fatal("the default style set is empty")
 	}
 	first[0] = "mutated"
-	if second := styleSet(nil); second[0] != defaultStyles[0] {
-		t.Fatalf("styleSet returned an aliased default set: %q", second[0])
+	second := styleSet(nil)
+	if second[0] != original[0] || defaultStyles[0] != original[0] {
+		t.Fatalf("styleSet returned an aliased default set: %q / package %q, want %q", second[0], defaultStyles[0], original[0])
 	}
 }
 

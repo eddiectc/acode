@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -528,7 +527,7 @@ func TestNewCompleterForRejectsUnknownDialect(t *testing.T) {
 	t.Parallel()
 	completer := newCompleterFor(model.Dialect("future"), "https://example.invalid/v1",
 		"token", time.Second, "acode/test", "session")
-	_, err := completer.Complete(context.Background(), model.Request{Model: "m"})
+	_, err := completer.Complete(t.Context(), model.Request{Model: "m"})
 	if err == nil || !strings.Contains(err.Error(), "unsupported provider dialect") {
 		t.Fatalf("unknown dialect error = %v, want a rejection", err)
 	}
@@ -562,7 +561,7 @@ func TestNewCompleterForUsesThePassedBaseURL(t *testing.T) {
 	} {
 		completer := newCompleterFor(model.DialectChat, tc.provider.url, "token",
 			5*time.Second, acodeUserAgent("test"), "session")
-		response, err := completer.Complete(context.Background(), req)
+		response, err := completer.Complete(t.Context(), req)
 		if err != nil {
 			t.Fatalf("Complete(%s): %v", tc.provider.url, err)
 		}

@@ -209,9 +209,11 @@ type ImageNormalizer func(label string, src []byte) (tools.Image, error)
 // Tool is one web_render implementation. Calls are serialized because the
 // connection owns one page target.
 type Tool struct {
-	cfg       Config
-	idle      time.Duration
-	normalize ImageNormalizer
+	cfg        Config
+	idle       time.Duration
+	clickGrace time.Duration
+	waitPoll   time.Duration
+	normalize  ImageNormalizer
 
 	mu       sync.Mutex
 	client   *cdpClient
@@ -225,7 +227,7 @@ func New(cfg Config) (*Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Tool{cfg: normalized, idle: defaultIdleTimeout}, nil
+	return &Tool{cfg: normalized, idle: defaultIdleTimeout, clickGrace: clickNavigationGrace, waitPoll: waitPollInterval}, nil
 }
 
 // SetImageNormalizer attaches the registry's image path. It must be called
@@ -376,7 +378,7 @@ func (t *Tool) execute(ctx context.Context, client *cdpClient, prepared prepared
 	// wait_for names the state the call is about to capture, including state
 	// that only exists after an interaction.
 	if prepared.waitFor != "" {
-		if err := client.waitForSelector(ctx, prepared.waitFor); err != nil {
+		if err := client.waitForSelector(ctx, prepared.waitFor, t.waitPoll); err != nil {
 			return tools.Result{}, err
 		}
 	}
@@ -473,7 +475,7 @@ func (t *Tool) runAction(ctx context.Context, client *cdpClient, action actionAr
 		if err != nil {
 			return actionOutcome{}, err
 		}
-		popup, navigated, err := client.click(ctx, center)
+		popup, navigated, err := client.click(ctx, center, t.clickGrace)
 		return actionOutcome{popup: popup, navigated: navigated}, err
 	case actionHover:
 		center, err := client.elementCenter(ctx, action.Selector)

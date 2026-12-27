@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 var (
@@ -46,7 +47,9 @@ func buildHarness(t *testing.T) string {
 			return
 		}
 		bin := filepath.Join(dir, "acode")
-		cmd := exec.CommandContext(context.Background(), "go", "build", "-trimpath", "-o", bin, "./cmd/acode")
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", bin, "./cmd/acode")
 		cmd.Dir = root
 		if out, err := cmd.CombinedOutput(); err != nil {
 			_ = os.RemoveAll(dir)
@@ -82,29 +85,37 @@ func cleanupHarness() {
 var (
 	testHomeOnce sync.Once
 	testHomeDir  string
+	testHomeErr  error
 )
 
 func testHome() string {
 	testHomeOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "acode-test-home")
 		if err != nil {
-			panic(fmt.Sprintf("test home: %v", err))
+			testHomeErr = fmt.Errorf("test home: %w", err)
+			return
 		}
 		configDir := filepath.Join(dir, ".acode")
 		if err := os.MkdirAll(configDir, 0o700); err != nil {
-			panic(fmt.Sprintf("test home config dir: %v", err))
+			testHomeErr = fmt.Errorf("test home config dir: %w", err)
+			return
 		}
 		if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte(`{"model": "operator",`), 0o600); err != nil {
-			panic(fmt.Sprintf("write test home config: %v", err))
+			testHomeErr = fmt.Errorf("write test home config: %w", err)
+			return
 		}
 		// Mode 000 makes the file unreadable by this user, so any read of the
 		// default implicit config fails even if a future parser tolerates
 		// truncated JSON.
 		if err := os.Chmod(filepath.Join(configDir, "config.json"), 0); err != nil {
-			panic(fmt.Sprintf("chmod test home config: %v", err))
+			testHomeErr = fmt.Errorf("chmod test home config: %w", err)
+			return
 		}
 		testHomeDir = dir
 	})
+	if testHomeErr != nil {
+		panic(testHomeErr)
+	}
 	return testHomeDir
 }
 
@@ -155,4 +166,67 @@ func envLookup(entries []string) func(string) string {
 		}
 	}
 	return func(key string) string { return values[key] }
+}
+
+// notifyingBuffer collects process output and nudges waiters on every write,
+// so tests wait for streaming output without polling sleeps.
+type notifyingBuffer struct {
+	mu      sync.Mutex
+	b       bytes.Buffer
+	changed chan struct{}
+}
+
+func newNotifyingBuffer() *notifyingBuffer {
+	return &notifyingBuffer{changed: make(chan struct{}, 1)}
+}
+
+func (b *notifyingBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	n, err := b.b.Write(p)
+	b.mu.Unlock()
+	select {
+	case b.changed <- struct{}{}:
+	default:
+	}
+	return n, err
+}
+
+func (b *notifyingBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+// WaitFor blocks until match reports true for the accumulated output.
+func (b *notifyingBuffer) WaitFor(t *testing.T, what string, match func(string) bool) string {
+	t.Helper()
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	for {
+		output := b.String()
+		if match(output) {
+			return output
+		}
+		select {
+		case <-b.changed:
+		case <-timer.C:
+			t.Fatalf("timed out waiting for %s\noutput:\n%s", what, output)
+			return output
+		}
+	}
+}
+
+// reapOnCleanup kills and reaps a manually started process when a test fails
+// before its own Wait, so nothing is left behind.
+func reapOnCleanup(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	t.Cleanup(func() {
+		if cmd.ProcessState != nil {
+			return
+		}
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		_ = cmd.Wait()
+	})
 }

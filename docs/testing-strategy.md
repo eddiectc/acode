@@ -192,3 +192,54 @@ pending checks.
 
 A smoke that was not run is pending, not verified. Do not describe it
 otherwise.
+
+## 5. Writing tests
+
+[Coding standard §7](coding-standard.md#7-testing) owns Go practice. These are
+the concrete patterns that keep this suite deterministic, hermetic, fast, and
+non-vacuous:
+
+- **Wait on events, never elapsed time.** Do not sleep or poll to wait. Signal
+  completion with a channel, a notifying writer, or a wake channel. Use
+  `testing/synctest` for fake clocks and deadlines, and a FIFO or pipe read
+  with a deadline for cross-process sync. A `time.After` select is a failure
+  guard, not a way to wait for a pass.
+- **Inject timers instead of waiting them out.** A production interval that a
+  test must exercise (poll tick, grace period, settle) is a field with the
+  production default, overridden small in the test. Timeout tests use the
+  shortest timeout that still reaches the path under test.
+- **Bound every wait and clean up every resource.** A wait without a failure
+  timeout can hang the suite. Kill and reap a manually started process from
+  `t.Cleanup`, including failure paths. Register a release closure for any
+  handler blocked on a test channel so server shutdown cannot hang after an
+  assertion. Check exit codes; never treat any `*exec.ExitError` as success.
+- **Fail on the test goroutine.** `t.Fatal`/`t.Fatalf` runs only on the test
+  goroutine (or the root of a `synctest` bubble). HTTP handlers and worker
+  goroutines report with `t.Errorf` or send the error on a channel. Helpers
+  that need a `*testing.T` call `t.Helper` and fail through it rather than
+  panicking.
+- **Keep fixtures hermetic.** Every hand-built `config` that can reach catalog
+  code names the fake models.dev URL. Do not depend on ambient environment,
+  the operator's `HOME`, or a public endpoint. Fake servers close from
+  `t.Cleanup`.
+- **Wait for rendered writes in display tests.** `-ui-json` frame sync waits
+  for a renderer flush, not a sleep; raw Bubble Tea tests wait for a rendered
+  output write or a state reply. A test must not reintroduce a timing guess
+  into the display path.
+- **Parallelize what is pure.** Pure tests and subtests call `t.Parallel()`.
+  Keep `t.Setenv`/`t.Chdir`, package-global mutation, and shared fixtures
+  sequential; split the test rather than reaching for a lock. Run
+  `go test -race -count=10` on a touched package that gained parallelism.
+- **Use the real binary only where the boundary matters.** Build it once with
+  the shared harness. Exit codes, signals, file modes, TTY handling, and the
+  `-ui-json` process protocol need the binary; seed runs and startup rejection
+  paths use the in-process harness. One invocation per distinct behavior.
+- **Assert semantics, not serialization.** Decode JSON and compare values or
+  full structs; use `errors.Is`/`errors.As` where a sentinel exists. Message
+  text is asserted only for documented properties such as naming the path or
+  key, or proving a secret is absent. Remove vacuously true checks and dead
+  `_ =` statements.
+- **Do not test wiring twice.** No tests for trivial getters, forwarding, or
+  incidental defaults unless they pin a documented contract. Before adding a
+  test, find existing coverage and extend a table or subtest instead of
+  duplicating the scenario. A test name states the behavior it protects.

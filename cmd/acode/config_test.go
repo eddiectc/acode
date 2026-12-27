@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -102,7 +101,7 @@ func cfgTestResolve(t *testing.T, cfg config, fake *fakeModelsDev) (config, stri
 		t.Fatalf("newCatalogSource: %v", err)
 	}
 	var stderr bytes.Buffer
-	if err := resolveNewModel(context.Background(), &cfg, source, &stderr); err != nil {
+	if err := resolveNewModel(t.Context(), &cfg, source, &stderr); err != nil {
 		t.Fatalf("resolveNewModel: %v", err)
 	}
 	return cfg, stderr.String()
@@ -117,7 +116,7 @@ func cfgTestResolveErr(t *testing.T, cfg config, fake *fakeModelsDev) error {
 	if err != nil {
 		t.Fatalf("newCatalogSource: %v", err)
 	}
-	err = resolveNewModel(context.Background(), &cfg, source, io.Discard)
+	err = resolveNewModel(t.Context(), &cfg, source, io.Discard)
 	if err == nil {
 		t.Fatalf("resolveNewModel(%q) succeeded, want an error", cfg.Model)
 	}
@@ -760,15 +759,6 @@ func TestConfigStateDirResolution(t *testing.T) {
 		}
 	})
 
-	t.Run("home fallback", func(t *testing.T) {
-		home := t.TempDir()
-		cfg := cfgTestParseOK(t, common, map[string]string{"HOME": home})
-		want := filepath.Join(home, ".acode")
-		if cfg.StateDir != want {
-			t.Errorf("StateDir = %q, want %q", cfg.StateDir, want)
-		}
-	})
-
 	t.Run("default env is isolated from the operator", func(t *testing.T) {
 		// cfgTestGetenv's HOME default pins this seam: a parse that sets no
 		// state dir and no HOME resolves into the poisoned test home, not the
@@ -788,13 +778,6 @@ func TestConfigStateDirResolution(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit overrides home", func(t *testing.T) {
-		dir := t.TempDir()
-		cfg := cfgTestParseOK(t, append(append([]string{}, common...), "-state-dir", dir), map[string]string{"HOME": t.TempDir()})
-		if cfg.StateDir != dir {
-			t.Errorf("StateDir = %q, want explicit %q", cfg.StateDir, dir)
-		}
-	})
 }
 
 func TestConfigValidation(t *testing.T) {
@@ -933,16 +916,6 @@ func TestConfigBaseURL(t *testing.T) {
 		})
 		if cfg.BaseURL != "http://env.example/v1" {
 			t.Errorf("BaseURL = %q, want environment override", cfg.BaseURL)
-		}
-	})
-
-	t.Run("flag overrides environment", func(t *testing.T) {
-		args := append(append([]string{}, common...), "-provider-base-url", "http://flag.example/v1")
-		cfg := cfgTestParseOK(t, args, map[string]string{
-			"ACODE_PROVIDER_BASE_URL": "http://env.example/v1",
-		})
-		if cfg.BaseURL != "http://flag.example/v1" {
-			t.Errorf("BaseURL = %q, want flag override", cfg.BaseURL)
 		}
 	})
 

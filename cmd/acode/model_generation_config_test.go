@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -301,8 +304,8 @@ func TestUsageListsEveryModelGenerationEnvironmentVariable(t *testing.T) {
 	_, err := parseConfig([]string{"-h"}, cfgTestGetenv(map[string]string{
 		"ACODE_MODEL_GENERATION_KEY": "env-model-secret",
 	}), &out)
-	if err == nil {
-		t.Fatal("-h returned no error")
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("-h error = %v, want flag.ErrHelp", err)
 	}
 	help := out.String()
 	for _, name := range []string{
@@ -340,24 +343,9 @@ func TestToolOptionsCarriesModelGeneration(t *testing.T) {
 		t.Fatalf("model generation options = %q/%q/%q/%s",
 			opts.ModelGenerationURL, opts.ModelGenerationModel, opts.ModelGenerationKey, opts.ModelGenerationTimeout)
 	}
-}
-
-func TestTUIEngineSpecCarriesModelGenerationOptions(t *testing.T) {
-	t.Parallel()
-	cfg := cfgTestParseOK(t, append(cfgTestBaseArgs(t),
-		"-model-generation-url", "https://models.example.test/v1/",
-		"-model-generation-model", "model-3d",
-		"-model-generation-key", "model-secret",
-		"-model-generation-timeout", "90s",
-	), nil)
 	spec := tuiEngineSpec(cfg, engine.ModeNew, "", "", nil, false)
-	if spec.ToolOptions.ModelGenerationURL != "https://models.example.test/v1" ||
-		spec.ToolOptions.ModelGenerationModel != "model-3d" ||
-		spec.ToolOptions.ModelGenerationKey != "model-secret" ||
-		spec.ToolOptions.ModelGenerationTimeout != 90*time.Second {
-		t.Fatalf("TUI model generation options = %q/%q/%q/%s",
-			spec.ToolOptions.ModelGenerationURL, spec.ToolOptions.ModelGenerationModel,
-			spec.ToolOptions.ModelGenerationKey, spec.ToolOptions.ModelGenerationTimeout)
+	if !reflect.DeepEqual(spec.ToolOptions, opts) {
+		t.Fatalf("TUI model generation options = %+v, want %+v", spec.ToolOptions, opts)
 	}
 }
 

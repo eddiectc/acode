@@ -9,6 +9,7 @@ import (
 )
 
 func TestZeroWindowSizeFallsBack(t *testing.T) {
+	t.Parallel()
 	for _, msg := range []tea.Msg{
 		tea.WindowSizeMsg{},
 		tea.WindowSizeMsg{Width: 0, Height: 24},

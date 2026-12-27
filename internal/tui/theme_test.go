@@ -122,6 +122,7 @@ func mustStyle(t *testing.T, theme uiTheme) lipgloss.Style {
 }
 
 func TestSetThemeRepaintsTheFrame(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.items = append(app.items, &transcriptItem{kind: itemAssistant, text: "hello"})
 	app.invalidateRenders()
@@ -151,6 +152,7 @@ func TestSetThemeRepaintsTheFrame(t *testing.T) {
 }
 
 func TestThemeListUsesLightPalette(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.setTheme(ThemeSolarizedLight)
 	items := []list.Item{
@@ -175,6 +177,7 @@ func TestThemeListUsesLightPalette(t *testing.T) {
 }
 
 func TestThemeComposerUsesLightPalette(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.setTheme(ThemeSolarizedLight)
 	view := app.composer.View()
@@ -191,6 +194,7 @@ func TestThemeComposerUsesLightPalette(t *testing.T) {
 }
 
 func TestSetThemeRebuildsFoldedBodies(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.items = append(app.items, &transcriptItem{
 		kind: itemTool, name: "read", ok: true, output: "file contents",
@@ -255,6 +259,7 @@ func TestPaintFrameKeepsZeroChannelColors(t *testing.T) {
 }
 
 func TestSolarizedLightPaintsEveryCell(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	app.items = []*transcriptItem{
 		{kind: itemUser, text: "hello"},

@@ -194,10 +194,13 @@ func (c *cdpClient) classifyDocumentEvent(event cdpEvent) bool {
 	}
 }
 
+// waitPollInterval is how often wait_for re-evaluates the selector.
+const waitPollInterval = 100 * time.Millisecond
+
 // waitForSelector polls until selector matches an element or the context ends.
-func (c *cdpClient) waitForSelector(ctx context.Context, selector string) error {
+func (c *cdpClient) waitForSelector(ctx context.Context, selector string, poll time.Duration) error {
 	expression := "/*web_render:wait*/(()=>{try{return !!document.querySelector(" + jsonString(selector) + ")}catch(e){return 'error:'+String(e&&e.message||e)}})()"
-	deadline := time.NewTicker(100 * time.Millisecond)
+	deadline := time.NewTicker(poll)
 	defer deadline.Stop()
 	for {
 		value, err := c.evalValue(ctx, expression)

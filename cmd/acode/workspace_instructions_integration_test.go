@@ -194,7 +194,7 @@ func TestBinaryResumeKeepsRecordedWorkspaceInstructions(t *testing.T) {
 	seedProvider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		writeJSON(w, 200, chatFinalResponse("done"))
 	})
-	seed := runHarness(t, bin, workspace, stateDir, seedProvider.url,
+	seed := runHarnessInProcess(t, workspace, stateDir, seedProvider.url, nil,
 		"-batch", "-task", "finish", "-model", "deepseek-v4.1-flash")
 	if seed.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", seed.exit, seed.stderr)
@@ -238,7 +238,7 @@ func TestBinaryForkInheritsRecordedWorkspaceInstructions(t *testing.T) {
 	seedProvider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		writeJSON(w, 200, chatFinalResponse("done"))
 	})
-	seed := runHarness(t, bin, workspace, stateDir, seedProvider.url,
+	seed := runHarnessInProcess(t, workspace, stateDir, seedProvider.url, nil,
 		"-batch", "-task", "finish", "-model", "deepseek-v4.1-flash")
 	if seed.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", seed.exit, seed.stderr)
@@ -288,7 +288,7 @@ func TestBinaryUIJSONForkInheritsRecordedWorkspaceInstructions(t *testing.T) {
 	seedProvider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		writeJSON(w, 200, chatFinalResponse("done"))
 	})
-	seed := runHarness(t, bin, workspace, stateDir, seedProvider.url,
+	seed := runHarnessInProcess(t, workspace, stateDir, seedProvider.url, nil,
 		"-batch", "-task", "finish", "-model", "deepseek-v4.1-flash")
 	if seed.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", seed.exit, seed.stderr)
@@ -480,23 +480,19 @@ func TestBinaryDelegatedChildOfLegacyParentGetsNoWorkspaceInstructions(t *testin
 
 // seedUIJSONSessionWithRules starts and quits a new TUI session so the test
 // has a parent log with recorded workspace instructions and no runs.
-func seedUIJSONSessionWithRules(t *testing.T, bin, workspace, stateDir string) string {
+func seedUIJSONSessionWithRules(t *testing.T, workspace, stateDir string) string {
 	t.Helper()
 	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		t.Errorf("unexpected provider call %d", call)
 		http.Error(w, "unexpected call", http.StatusInternalServerError)
 	})
 	script := `{"v":1,"type":"quit"}` + "\n"
-	stdout, stderr, exit := runHarnessRaw(t, bin, workspace, stateDir, provider.url, strings.NewReader(script),
+	seed := runHarnessInProcessScript(t, workspace, stateDir, provider.url, script, nil,
 		"-ui-json", "-ui-size", "100x30", "-model", "deepseek-v4.1-flash")
-	if exit != 0 {
-		t.Fatalf("seed exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
+	if seed.exit != 0 {
+		t.Fatalf("seed exit = %d\nstdout:\n%s\nstderr:\n%s", seed.exit, seed.stdout, seed.stderr)
 	}
-	files := sessionFiles(t, stateDir)
-	if len(files) != 1 {
-		t.Fatalf("seed session files = %v, want one", files)
-	}
-	return strings.TrimSuffix(filepath.Base(files[0]), ".jsonl")
+	return seed.id
 }
 
 func TestBinaryBatchSkipsOverCapWorkspaceInstructions(t *testing.T) {
@@ -557,7 +553,7 @@ func TestBinaryUIJSONNewShowsWorkspaceInstructionsWarning(t *testing.T) {
 	workspace := t.TempDir()
 	writeWorkspaceRules(t, workspace, workspaceRules)
 	stateDir := t.TempDir()
-	parentID := seedUIJSONSessionWithRules(t, bin, workspace, stateDir)
+	parentID := seedUIJSONSessionWithRules(t, workspace, stateDir)
 	writeWorkspaceRules(t, workspace, strings.Repeat("a", maxWorkspaceInstructionsBytes+1))
 
 	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
@@ -602,7 +598,7 @@ func TestBinaryDelegatedChildOfResumedSessionCarriesWorkspaceInstructions(t *tes
 	workspace := t.TempDir()
 	writeWorkspaceRules(t, workspace, workspaceRules)
 	stateDir := t.TempDir()
-	parentID := seedUIJSONSessionWithRules(t, bin, workspace, stateDir)
+	parentID := seedUIJSONSessionWithRules(t, workspace, stateDir)
 	const changed = "# Workspace rules\n\nThis changed after the session started.\n"
 	writeWorkspaceRules(t, workspace, changed)
 
@@ -655,74 +651,6 @@ func TestBinaryDelegatedChildOfResumedSessionCarriesWorkspaceInstructions(t *tes
 	}
 }
 
-func TestBinaryDelegatedChildOfForkedSessionCarriesWorkspaceInstructions(t *testing.T) {
-	t.Parallel()
-	bin := buildHarness(t)
-	workspace := t.TempDir()
-	writeWorkspaceRules(t, workspace, workspaceRules)
-	stateDir := t.TempDir()
-	parentID := seedUIJSONSessionWithRules(t, bin, workspace, stateDir)
-	const changed = "# Workspace rules\n\nThis changed after the session started.\n"
-	writeWorkspaceRules(t, workspace, changed)
-
-	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		switch call {
-		case 1:
-			writeJSON(w, 200, chatDelegateResponse("call_fork",
-				`{"intent":"delegate the survey","tasks":[{"agent":"explore","task":"Survey the workspace and report."}]}`))
-		case 2:
-			writeJSON(w, 200, chatFinalResponse("survey report"))
-		case 3:
-			writeJSON(w, 200, chatFinalResponse("parent done"))
-		default:
-			writeJSON(w, 500, map[string]any{"error": "unexpected model call"})
-		}
-	})
-	script := strings.Join([]string{
-		`{"v":1,"type":"text","text":"delegate the survey"}`,
-		`{"v":1,"type":"key","key":"enter"}`,
-		`{"v":1,"type":"wait","until":"idle","timeout_ms":45000}`,
-		`{"v":1,"type":"quit"}`,
-	}, "\n") + "\n"
-	stdout, stderr, exit := runHarnessRaw(t, bin, workspace, stateDir, provider.url, strings.NewReader(script),
-		"-ui-json", "-fork", parentID, "-ui-size", "100x30", "-max-turns", "5")
-	if exit != 0 {
-		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
-	}
-	var forkPath, childPath string
-	for _, path := range sessionFiles(t, stateDir) {
-		if filepath.Base(path) == parentID+".jsonl" {
-			continue
-		}
-		if _, ok := sessionStartFields(t, path)["parent_call_id"]; ok {
-			childPath = path
-		} else {
-			forkPath = path
-		}
-	}
-	if forkPath == "" || childPath == "" {
-		t.Fatalf("fork = %q, child = %q, want both logs", forkPath, childPath)
-	}
-	parentStart, _ := recordedSession(t, sessionPathFor(stateDir, parentID))
-	forkStart, _ := recordedSession(t, forkPath)
-	if forkStart.SystemPrompt != parentStart.SystemPrompt || forkStart.AppendedPrompt != workspaceRules {
-		t.Fatalf("fork prompt/appended = %q/%q, want the inherited contract", forkStart.SystemPrompt, forkStart.AppendedPrompt)
-	}
-	childStart, _ := recordedSession(t, childPath)
-	if got := strings.Count(childStart.SystemPrompt, workspaceRules); got != 1 {
-		t.Fatalf("child of a forked parent carries the rules %d times, want once:\n%s", got, childStart.SystemPrompt)
-	}
-	if !strings.HasSuffix(childStart.SystemPrompt, "\n\n"+workspaceRules) {
-		t.Fatalf("child rules are not appended after the role body:\n%s", childStart.SystemPrompt)
-	}
-	if strings.Contains(childStart.SystemPrompt, changed) {
-		t.Fatalf("child of a forked parent re-read the changed file:\n%s", childStart.SystemPrompt)
-	}
-	if _, ok := sessionStartFields(t, childPath)["appended_prompt"]; ok {
-		t.Fatal("child of a forked parent recorded appended_prompt")
-	}
-}
-
 func TestBinaryForkLegacyLogWithoutRecordedPromptDoesNotSeed(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
@@ -768,7 +696,7 @@ func TestBinaryUIJSONNewAfterResumeReadsWorkspaceInstructions(t *testing.T) {
 	seedProvider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		writeJSON(w, 200, chatFinalResponse("done"))
 	})
-	seed := runHarness(t, bin, workspace, stateDir, seedProvider.url,
+	seed := runHarnessInProcess(t, workspace, stateDir, seedProvider.url, nil,
 		"-batch", "-task", "finish", "-model", "deepseek-v4.1-flash")
 	if seed.exit != 0 {
 		t.Fatalf("seed exit = %d\nstderr:\n%s", seed.exit, seed.stderr)

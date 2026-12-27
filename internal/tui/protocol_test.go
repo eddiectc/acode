@@ -18,6 +18,7 @@ import (
 // must appear in the marshaled line; every boolean field must change it. A new
 // non-integer field fails until this test and usageLine are updated together.
 func TestUsageLineCoversEveryUsageField(t *testing.T) {
+	t.Parallel()
 	usage := model.Usage{}
 	value := reflect.ValueOf(&usage).Elem()
 	typ := value.Type()
@@ -78,6 +79,7 @@ func TestUsageLineCoversEveryUsageField(t *testing.T) {
 }
 
 func TestDecodeCommandValidation(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		`{"v":1,"type":"text","text":"hi"}`,
 		`{"v":1,"type":"key","key":"f1"}`,
@@ -130,6 +132,7 @@ func TestDecodeCommandValidation(t *testing.T) {
 }
 
 func TestEncodeSemanticEvents(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		ev   any
 		want []string
@@ -163,6 +166,7 @@ func TestEncodeSemanticEvents(t *testing.T) {
 }
 
 func TestEncodeEffortFieldOmittedForProviderDefault(t *testing.T) {
+	t.Parallel()
 	for _, ev := range []any{
 		EventRunStarted{Run: 1, Model: "m", Dialect: "openai-chat"},
 		EventModelChanged{Model: "m", Dialect: "openai-chat"},
@@ -178,6 +182,7 @@ func TestEncodeEffortFieldOmittedForProviderDefault(t *testing.T) {
 }
 
 func TestCaptureFrameStylesWideCellsCursorAndSVG(t *testing.T) {
+	t.Parallel()
 	emu := vt.NewSafeEmulator(20, 4)
 	_, _ = emu.Write([]byte("\x1b[31mred\x1b[0m \x1b[1;4mbold\x1b[0m 界"))
 	frame := captureFrame(emu, 1, StateStreaming, OverlayNone, []imageRef{{
@@ -232,6 +237,7 @@ func TestCaptureFrameStylesWideCellsCursorAndSVG(t *testing.T) {
 }
 
 func TestFrameAndSnapshotCaps(t *testing.T) {
+	t.Parallel()
 	frame := Frame{V: 1, Type: "frame", Height: 3, Lines: []string{strings.Repeat("x", 2<<20)}}
 	if _, ok := encodeFrame(frame); ok {
 		t.Fatal("over-cap frame encoded")
@@ -243,6 +249,7 @@ func TestFrameAndSnapshotCaps(t *testing.T) {
 }
 
 func TestErrorLineSanitized(t *testing.T) {
+	t.Parallel()
 	line := errorLine("bad", "a\x1b]52;c;x\x07b")
 	if strings.ContainsRune(line.Message, 0x1b) || strings.ContainsRune(line.Message, 0x07) {
 		t.Fatalf("error message contains controls: %q", line.Message)
@@ -254,6 +261,7 @@ func TestErrorLineSanitized(t *testing.T) {
 // `-ui-json` field would no longer reach the struct. It covers the input side
 // of the protocol, which the stored output lines cannot see.
 func TestDecodeCommandCarriesEveryField(t *testing.T) {
+	t.Parallel()
 	// One accepted line carries every member; wait is the type whose Until and
 	// TimeoutMS are meaningful, and the others are ignored for it after checks.
 	line := `{"v":1,"type":"wait","text":"hi","key":"f1","width":100,"height":30,` +

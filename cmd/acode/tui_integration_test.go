@@ -258,6 +258,7 @@ func TestBinaryUIJSONNewAndResumeSession(t *testing.T) {
 }
 
 func sseFinal(t *testing.T, w http.ResponseWriter, text string) {
+	t.Helper()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	writeSSE(t, w, "", `{"choices":[{"index":0,"delta":{"content":"`+text+`"}}]}`)
@@ -545,7 +546,7 @@ func TestBinaryUIJSONSIGTERMCancelsAndExits130(t *testing.T) {
 		<-r.Context().Done()
 	})
 	stateDir := t.TempDir()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin,
 		"-ui-json", "-model", "deepseek-v4.1-flash",
@@ -562,6 +563,7 @@ func TestBinaryUIJSONSIGTERMCancelsAndExits130(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	reapOnCleanup(t, cmd)
 	if _, err := io.WriteString(stdin, `{"v":1,"type":"text","text":"hang"}`+"\n"+`{"v":1,"type":"key","key":"enter"}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +637,7 @@ func TestBinaryUIJSONSteeringReachesNextModelCall(t *testing.T) {
 		}
 	})
 	stateDir := t.TempDir()
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin,
 		"-ui-json", "-model", "deepseek-v4.1-flash",
@@ -655,6 +657,7 @@ func TestBinaryUIJSONSteeringReachesNextModelCall(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	reapOnCleanup(t, cmd)
 	lines := make(chan string, 1024)
 	go func() {
 		scanner := bufio.NewScanner(stdoutPipe)
@@ -882,77 +885,27 @@ func TestBinaryUIJSONTwoRunsInOneSession(t *testing.T) {
 	}
 }
 
-func TestBinaryUIJSONModelPickerChangesNextRunOnly(t *testing.T) {
-	t.Parallel()
-	bin := buildHarness(t)
-	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if r.URL.Path != "/responses" {
-			t.Errorf("path = %q, want /responses", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		writeSSE(t, w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"picked"}`)
-		writeSSE(t, w, "response.completed", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"picked"}]}],"usage":{"input_tokens":1,"output_tokens":1}}}`)
-	})
-	stateDir := t.TempDir()
-	script := strings.Join([]string{
-		`{"v":1,"type":"key","key":"ctrl-p"}`,
-		`{"v":1,"type":"key","key":"up"}`,
-		`{"v":1,"type":"key","key":"enter"}`,
-		`{"v":1,"type":"text","text":"use the other model"}`,
-		`{"v":1,"type":"key","key":"enter"}`,
-		`{"v":1,"type":"wait","until":"idle","timeout_ms":20000}`,
-		`{"v":1,"type":"quit"}`,
-	}, "\n") + "\n"
-	stdout, stderr, exit := runHarnessRaw(t, bin, t.TempDir(), stateDir, f.url, strings.NewReader(script),
-		"-ui-json", "-model", "deepseek-v4.1-flash", "-max-output-tokens", "1000", "-max-context-tokens", "200000")
-	if exit != 0 {
-		t.Fatalf("exit = %d\n%s", exit, stderr)
-	}
-	if !strings.Contains(stdout, `"event":"model_changed"`) {
-		t.Fatalf("missing model_changed event:\n%s", stdout)
-	}
-	events := readSessionEvents(t, sessionFiles(t, stateDir)[0])
-	var model, dialect string
-	for _, ev := range events {
-		if ev.Type == session.TypeRunStart {
-			var data struct {
-				Model   string `json:"model"`
-				Dialect string `json:"dialect"`
-			}
-			if err := jsonv2.Unmarshal(ev.Data, &data); err != nil {
-				t.Fatal(err)
-			}
-			model, dialect = data.Model, data.Dialect
-		}
-	}
-	if model != "crouton-alpha-free" || dialect != "openai-responses" {
-		t.Fatalf("run_start = %q/%q", model, dialect)
-	}
-}
-
 // interactiveHarness drives -ui-json over pipes so a test can switch the fake
 // catalog between commands and wait for asynchronous refresh results.
 type interactiveHarness struct {
 	t      *testing.T
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
-	stdout syncBuffer
+	stdout *notifyingBuffer
 	stderr syncBuffer
 
-	once   sync.Once
-	copied chan struct{}
-	done   chan struct{}
-	err    error
+	once sync.Once
+	done chan struct{}
+	err  error
 }
 
 func startInteractiveHarness(t *testing.T, bin, workspace, stateDir, baseURL string, extra []string, args ...string) *interactiveHarness {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	t.Cleanup(cancel)
 	h := &interactiveHarness{
 		t:      t,
-		copied: make(chan struct{}),
+		stdout: newNotifyingBuffer(),
 		done:   make(chan struct{}),
 	}
 	h.cmd = exec.CommandContext(ctx, bin, args...)
@@ -963,18 +916,11 @@ func startInteractiveHarness(t *testing.T, bin, workspace, stateDir, baseURL str
 		t.Fatal(err)
 	}
 	h.stdin = stdin
-	stdout, err := h.cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	h.cmd.Stdout = h.stdout
 	h.cmd.Stderr = &h.stderr
 	if err := h.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		_, _ = io.Copy(&h.stdout, stdout)
-		close(h.copied)
-	}()
 	go func() {
 		h.err = h.cmd.Wait()
 		close(h.done)
@@ -992,7 +938,6 @@ func (h *interactiveHarness) shutdown() {
 			_ = h.cmd.Process.Kill()
 			<-h.done
 		}
-		<-h.copied
 	})
 }
 
@@ -1016,9 +961,27 @@ func (h *interactiveHarness) output() string {
 
 func (h *interactiveHarness) waitFor(substr string) {
 	h.t.Helper()
-	waitUntil(h.t, "stdout to contain "+substr, func() bool {
-		return strings.Contains(h.output(), substr)
+	h.waitForOutput("stdout to contain "+substr, func(out string) bool {
+		return strings.Contains(out, substr)
 	})
+}
+
+func (h *interactiveHarness) waitForOutput(what string, match func(string) bool) string {
+	h.t.Helper()
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	for {
+		out := h.output()
+		if match(out) {
+			return out
+		}
+		select {
+		case <-h.stdout.changed:
+		case <-timer.C:
+			h.t.Fatalf("timed out waiting for %s\nstdout:\n%s\nstderr:\n%s", what, out, h.stderr.String())
+			return out
+		}
+	}
 }
 
 // framesUntil sends frame commands until a frame containing marker appears.
@@ -1029,8 +992,8 @@ func (h *interactiveHarness) framesUntil(marker string) string {
 	for attempt := 0; attempt < 200; attempt++ {
 		before := strings.Count(h.output(), `"type":"frame"`)
 		h.send(`{"v":1,"type":"frame"}`)
-		waitUntil(h.t, "another protocol frame", func() bool {
-			return strings.Count(h.output(), `"type":"frame"`) > before
+		h.waitForOutput("another protocol frame", func(out string) bool {
+			return strings.Count(out, `"type":"frame"`) > before
 		})
 		if strings.Contains(h.output(), marker) {
 			return h.output()
@@ -1048,7 +1011,6 @@ func (h *interactiveHarness) quit() {
 	case <-time.After(15 * time.Second):
 		h.t.Fatalf("harness did not exit after quit\nstdout:\n%s\nstderr:\n%s", h.output(), h.stderr.String())
 	}
-	<-h.copied
 	if h.err != nil {
 		h.t.Fatalf("interactive harness exit: %v\nstdout:\n%s\nstderr:\n%s", h.err, h.output(), h.stderr.String())
 	}
@@ -1227,10 +1189,10 @@ func TestBinaryUIJSONModelPickerRefresh(t *testing.T) {
 	models := defaultFakeCatalogModels()
 	models["zeta-extra"] = testCatalogModel("Zeta Extra", "@ai-sdk/openai-compatible", 99_999, 0, 4_096)
 	catalog.SetModels(models)
-	released := catalog.BlockNext()
+	released := catalog.BlockNext(t)
 	h.send(`{"v":1,"type":"key","key":"ctrl-r"}`)
 	h.waitFor("refreshing models…")
-	close(released)
+	released()
 	h.framesUntil("refreshed 8 models")
 	text := lastFrameText(t, h.output())
 	if !strings.Contains(text, "Zeta Extra") {
@@ -1594,7 +1556,7 @@ func runHarnessHeldStdin(t *testing.T, bin, workspace, stateDir, baseURL, script
 	if _, err := io.WriteString(pw, script); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = workspace

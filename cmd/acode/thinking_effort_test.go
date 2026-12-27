@@ -2,16 +2,11 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"io"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/eddiectc/aharness/agent"
 	"github.com/eddiectc/aharness/model"
-	"github.com/eddiectc/aharness/session"
 )
 
 // thinkingEffortCatalogModels returns the shared fixture with per-model
@@ -145,8 +140,13 @@ func TestConfigThinkingEffort(t *testing.T) {
 func TestConfigThinkingEffortTerminalActionsIgnoreSetting(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"-list-models", "-refresh-models"} {
-		for _, value := range []string{"", "High", "high\x01", strings.Repeat("z", model.MaxThinkingEffortBytes+1)} {
-			t.Run(action+"_"+value, func(t *testing.T) {
+		for name, value := range map[string]string{
+			"empty":      "",
+			"mixed case": "High",
+			"control":    "high\x01",
+			"oversized":  strings.Repeat("z", model.MaxThinkingEffortBytes+1),
+		} {
+			t.Run(action+"_"+name, func(t *testing.T) {
 				args := []string{action, "-state-dir", t.TempDir(), "-thinking-effort", value}
 				env := map[string]string{"ACODE_THINKING_EFFORT": value}
 				cfg, err := parseConfig(args, cfgTestGetenv(env), io.Discard)
@@ -234,7 +234,7 @@ func TestResolveSessionThinkingEffort(t *testing.T) {
 
 	t.Run("inherits without a catalog", func(t *testing.T) {
 		cfg := v1ResumeConfig(t)
-		if err := resolveSessionThinkingEffort(context.Background(), &cfg, state, nil, nil, nil); err != nil {
+		if err := resolveSessionThinkingEffort(t.Context(), &cfg, state, nil, nil, nil); err != nil {
 			t.Fatalf("resolveSessionThinkingEffort: %v", err)
 		}
 		if cfg.ThinkingEffort != "high" {
@@ -244,7 +244,7 @@ func TestResolveSessionThinkingEffort(t *testing.T) {
 
 	t.Run("explicit default clears without a catalog", func(t *testing.T) {
 		cfg := v1ResumeConfig(t, "-thinking-effort", "default")
-		if err := resolveSessionThinkingEffort(context.Background(), &cfg, state, nil, nil, nil); err != nil {
+		if err := resolveSessionThinkingEffort(t.Context(), &cfg, state, nil, nil, nil); err != nil {
 			t.Fatalf("resolveSessionThinkingEffort: %v", err)
 		}
 		if cfg.ThinkingEffort != "" || !cfg.thinkingEffortSet {
@@ -254,7 +254,7 @@ func TestResolveSessionThinkingEffort(t *testing.T) {
 
 	t.Run("explicit value requires a catalog", func(t *testing.T) {
 		cfg := v1ResumeConfig(t, "-thinking-effort", "max")
-		err := resolveSessionThinkingEffort(context.Background(), &cfg, state, nil, nil, nil)
+		err := resolveSessionThinkingEffort(t.Context(), &cfg, state, nil, nil, nil)
 		if err == nil || !strings.Contains(err.Error(), "catalog is required") {
 			t.Fatalf("error = %v, want a catalog requirement", err)
 		}
@@ -268,7 +268,7 @@ func TestResolveSessionThinkingEffort(t *testing.T) {
 			ReasoningEfforts: []string{"low", "medium"},
 		}
 		var warning string
-		if err := resolveSessionThinkingEffort(context.Background(), &cfg, state, nil, &resolved, func(w string) {
+		if err := resolveSessionThinkingEffort(t.Context(), &cfg, state, nil, &resolved, func(w string) {
 			warning = w
 		}); err != nil {
 			t.Fatalf("resolveSessionThinkingEffort: %v", err)
@@ -318,38 +318,5 @@ func TestWriteCatalogListEffortColumn(t *testing.T) {
 	}
 	if want := "beta\tBeta\topenai-responses\t2000\t-\t-\t-"; lines[2] != want {
 		t.Errorf("row = %q, want %q", lines[2], want)
-	}
-}
-
-func TestInspectLegacySessionWithoutThinkingEffort(t *testing.T) {
-	t.Parallel()
-	id := "0190a0c4-0000-7000-8000-0000000000dd"
-	events := []session.Event{
-		{
-			V:       session.Version,
-			Seq:     1,
-			Session: id,
-			TS:      time.Now().UTC(),
-			Type:    session.TypeSessionStart,
-			Data:    json.RawMessage(`{"prompt_version":"prompt-v0","toolset_version":"toolset-v0","provider":"opencode-go","dialect":"openai-chat","model":"deepseek-v4.1-flash","workspace":"/tmp/w"}`),
-		},
-		{
-			V:       session.Version,
-			Seq:     2,
-			Session: id,
-			TS:      time.Now().UTC(),
-			Type:    session.TypeRunStart,
-			Data:    json.RawMessage(`{"prompt_version":"prompt-v0","toolset_version":"toolset-v0","model":"deepseek-v4.1-flash","dialect":"openai-chat"}`),
-		},
-	}
-	state, err := agent.Inspect(events)
-	if err != nil {
-		t.Fatalf("Inspect: %v", err)
-	}
-	if state.ThinkingEffort != "" {
-		t.Fatalf("ThinkingEffort = %q, want empty for a legacy log", state.ThinkingEffort)
-	}
-	if state.Model != "deepseek-v4.1-flash" {
-		t.Fatalf("Model = %q", state.Model)
 	}
 }

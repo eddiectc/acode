@@ -212,7 +212,6 @@ type App struct {
 	nextDialect model.Dialect
 	nextEffort  string
 	models      []ModelChoice
-	acks        chan<- int
 
 	refreshCancel context.CancelFunc
 	refreshSeq    int
@@ -281,7 +280,6 @@ func New(opts Options) *App {
 		imageCache:    make(map[string]*imageBlock),
 		seed:          opts.Seed,
 		events:        opts.Events,
-		acks:          opts.Acks,
 		overlay:       overlayState{kind: OverlayNone},
 		startedAt:     time.Now(),
 	}

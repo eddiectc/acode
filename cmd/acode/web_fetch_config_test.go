@@ -164,8 +164,8 @@ func TestConfigWebFetchValidation(t *testing.T) {
 	t.Run("invalid provider URL", func(t *testing.T) {
 		for _, raw := range []string{"ftp://provider.example", "http://user@provider.example", "https://provider.example/#frag", "https://"} {
 			err := cfgTestParseErr(t, append(base, "-web-fetch-provider", "crawl4ai", "-web-fetch-url", raw), nil)
-			if err == nil {
-				t.Errorf("%s: error = nil", raw)
+			if !strings.Contains(err.Error(), "invalid web fetch URL") {
+				t.Errorf("%s: error = %v, want the URL rule", raw, err)
 			}
 		}
 	})

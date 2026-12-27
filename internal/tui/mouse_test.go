@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -178,69 +179,81 @@ func TestMouseWheelScrollSticksWhileStreaming(t *testing.T) {
 // decoder with SGR wheel sequences, proving the terminal path reaches the app
 // and not just the tea.MouseWheelMsg constructed directly by other tests.
 func TestRawWheelBytesBecomeWheelMessages(t *testing.T) {
-	app := newTestApp(t, newManualHost())
-	pr, pw := io.Pipe()
-	var mu sync.Mutex
-	var seen []tea.MouseButton
-	program := tea.NewProgram(app,
-		tea.WithInput(pr),
-		tea.WithOutput(io.Discard),
-		tea.WithWindowSize(80, 24),
-		tea.WithoutSignalHandler(),
-		tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
-			// Record what the decoder produced; the app's own Update path is
-			// covered by the mouse tests above.
-			if wheel, ok := msg.(tea.MouseWheelMsg); ok {
-				mu.Lock()
-				seen = append(seen, wheel.Button)
-				mu.Unlock()
+	synctest.Test(t, func(t *testing.T) {
+		app := newTestApp(t, newManualHost())
+		pr, pw := io.Pipe()
+		out := newOutputSignal()
+		var mu sync.Mutex
+		var seen []tea.MouseButton
+		program := tea.NewProgram(app,
+			tea.WithInput(pr),
+			tea.WithOutput(out),
+			tea.WithWindowSize(80, 24),
+			tea.WithoutSignalHandler(),
+			tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
+				// Record what the decoder produced; the app's own Update path is
+				// covered by the mouse tests above.
+				if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+					mu.Lock()
+					seen = append(seen, wheel.Button)
+					mu.Unlock()
+				}
+				return msg
+			}),
+		)
+		done := make(chan struct{})
+		go func() {
+			_, _ = program.Run()
+			close(done)
+		}()
+		defer func() {
+			_ = pw.Close()
+			program.Quit()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("program did not stop")
 			}
-			return msg
-		}),
-	)
-	done := make(chan struct{})
-	go func() {
-		_, _ = program.Run()
-		close(done)
-	}()
-	defer func() {
-		_ = pw.Close()
-		program.Quit()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			t.Fatal("program did not stop")
-		}
-	}()
+		}()
 
-	// Wait for the first frame so the renderer has enabled mouse reporting
-	// before the wheel bytes arrive.
-	acks := make(chan int, 4)
-	app.acks = acks
-	program.Send(syncMsg{id: 1})
-	select {
-	case id := <-acks:
-		if id != 1 {
-			t.Fatalf("sync ack = %d", id)
+		// Wait for the first rendered frame so the renderer has enabled mouse
+		// reporting before the wheel bytes arrive.
+		select {
+		case <-out.writes:
+		case <-time.After(3 * time.Second):
+			t.Fatal("program did not render its first frame")
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("program did not start")
-	}
-	// SGR mouse reporting: 64 = wheel up, 65 = wheel down, at column/row 5.
-	if _, err := pw.Write([]byte("\x1b[<64;5;5M")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pw.Write([]byte("\x1b[<65;5;5M")); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "wheel messages decoded", func() bool {
+		// SGR mouse reporting: 64 = wheel up, 65 = wheel down, at column/row 5.
+		if _, err := pw.Write([]byte("\x1b[<64;5;5M")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pw.Write([]byte("\x1b[<65;5;5M")); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "wheel messages decoded", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) >= 2
+		})
 		mu.Lock()
 		defer mu.Unlock()
-		return len(seen) >= 2
+		if seen[0] != tea.MouseWheelUp || seen[1] != tea.MouseWheelDown {
+			t.Fatalf("decoded wheel buttons = %v, want up then down", seen)
+		}
 	})
-	mu.Lock()
-	defer mu.Unlock()
-	if seen[0] != tea.MouseWheelUp || seen[1] != tea.MouseWheelDown {
-		t.Fatalf("decoded wheel buttons = %v, want up then down", seen)
-	}
+}
+
+// outputSignal discards program output and signals the first write.
+type outputSignal struct {
+	writes chan struct{}
+	once   sync.Once
+}
+
+func newOutputSignal() *outputSignal {
+	return &outputSignal{writes: make(chan struct{})}
+}
+
+func (o *outputSignal) Write(p []byte) (int, error) {
+	o.once.Do(func() { close(o.writes) })
+	return len(p), nil
 }

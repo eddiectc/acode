@@ -101,12 +101,13 @@ func selectedModelID(t *testing.T, app *App) string {
 	t.Helper()
 	item, ok := app.overlay.model.list.SelectedItem().(modelItem)
 	if !ok {
-		return ""
+		t.Fatalf("selected model item = %T, want modelItem", app.overlay.model.list.SelectedItem())
 	}
 	return item.choice.ID
 }
 
 func TestModelPickerRowsShowCatalogMetadata(t *testing.T) {
+	t.Parallel()
 	item := modelItem{
 		current: true,
 		choice: ModelChoice{
@@ -160,6 +161,7 @@ func TestModelPickerRowsShowCatalogMetadata(t *testing.T) {
 }
 
 func TestModelPickerMarksCurrentAndSelectsDeprecated(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.Model = "alpha"
 	host.info.Dialect = string(model.DialectChat)
@@ -195,6 +197,7 @@ func TestModelPickerMarksCurrentAndSelectsDeprecated(t *testing.T) {
 }
 
 func TestModelPickerSwitchShowsSelectorWarning(t *testing.T) {
+	t.Parallel()
 	host := &warningHost{
 		selectingHost: &selectingHost{manualHost: newManualHost()},
 	}
@@ -218,6 +221,7 @@ func TestModelPickerSwitchShowsSelectorWarning(t *testing.T) {
 }
 
 func TestModelPickerSwitchUsesSelector(t *testing.T) {
+	t.Parallel()
 	host := &selectingHost{manualHost: newManualHost()}
 	host.result = ModelChoice{
 		ID: "muse-spark", Name: "Muse Spark", Dialect: model.DialectResponses,
@@ -252,6 +256,7 @@ func TestModelPickerSwitchUsesSelector(t *testing.T) {
 }
 
 func TestModelPickerSwitchKeepsSupportedEffort(t *testing.T) {
+	t.Parallel()
 	host := &selectingHost{manualHost: newManualHost()}
 	host.info.ThinkingEffort = "high"
 	host.result = ModelChoice{
@@ -283,6 +288,7 @@ func TestModelPickerSwitchKeepsSupportedEffort(t *testing.T) {
 }
 
 func TestModelPickerSwitchClearsUnsupportedEffort(t *testing.T) {
+	t.Parallel()
 	host := &selectingHost{manualHost: newManualHost()}
 	host.info.ThinkingEffort = "high"
 	host.result = ModelChoice{
@@ -326,6 +332,7 @@ func TestModelPickerSwitchClearsUnsupportedEffort(t *testing.T) {
 }
 
 func TestStartupModelWarningConsumedOnce(t *testing.T) {
+	t.Parallel()
 	host := &warningHost{
 		selectingHost: &selectingHost{manualHost: newManualHost()},
 		warning:       `thinking effort "high" cleared: model small does not advertise it; using the provider default`,
@@ -356,6 +363,7 @@ func TestStartupModelWarningConsumedOnce(t *testing.T) {
 }
 
 func TestEffortPickerOpensSelectsAndReachesRunOptions(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.models[0].ReasoningEfforts = []string{"low", "high", "max"}
 	app, events := newTestAppWithEvents(t, host)
@@ -406,6 +414,7 @@ func TestEffortPickerOpensSelectsAndReachesRunOptions(t *testing.T) {
 }
 
 func TestEffortPickerProviderDefaultSelection(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.ThinkingEffort = "high"
 	host.models[0].ReasoningEfforts = []string{"low", "high", "max"}
@@ -439,6 +448,7 @@ func TestEffortPickerProviderDefaultSelection(t *testing.T) {
 }
 
 func TestEffortPickerNoValuesAndDisabledDuringRun(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	press(t, app, "f2")
@@ -464,6 +474,7 @@ func TestEffortPickerNoValuesAndDisabledDuringRun(t *testing.T) {
 }
 
 func TestEffortPickerRequiresModelMetadata(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.Model = "unknown-model"
 	host.models = []ModelChoice{catalogChoice("other-model", "Other", "", true)}
@@ -478,6 +489,7 @@ func TestEffortPickerRequiresModelMetadata(t *testing.T) {
 }
 
 func TestRunStartedTracksEffectiveEffort(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app, events := newTestAppWithEvents(t, host)
 	run, _ := startTestRun(t, app, "task")
@@ -505,6 +517,7 @@ func TestRunStartedTracksEffectiveEffort(t *testing.T) {
 }
 
 func TestHelpOverlayDocumentsF2(t *testing.T) {
+	t.Parallel()
 	app := newTestApp(t, newManualHost())
 	press(t, app, "f1")
 	text := strings.Join(app.overlay.help, "\n")
@@ -514,6 +527,7 @@ func TestHelpOverlayDocumentsF2(t *testing.T) {
 }
 
 func TestModelPickerSwitchErrorKeepsPickerOpen(t *testing.T) {
+	t.Parallel()
 	host := &selectingHost{manualHost: newManualHost(), err: errors.New("catalog is offline")}
 	app, events := newTestAppWithEvents(t, host)
 	before := app.nextModel
@@ -537,6 +551,7 @@ func TestModelPickerSwitchErrorKeepsPickerOpen(t *testing.T) {
 }
 
 func TestModelPickerRefreshReplacesEntriesAndPreservesFilter(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	host.models = []ModelChoice{
 		catalogChoice("alpha-1", "Alpha One", "", true),
@@ -586,6 +601,7 @@ func TestModelPickerRefreshReplacesEntriesAndPreservesFilter(t *testing.T) {
 }
 
 func TestModelPickerRefreshFallsBackToFirstUsable(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	host.models = []ModelChoice{
 		catalogChoice("alpha-1", "Alpha One", "", true),
@@ -611,6 +627,7 @@ func TestModelPickerRefreshFallsBackToFirstUsable(t *testing.T) {
 }
 
 func TestModelPickerRefreshFailureKeepsEntriesAndAllowsRetry(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	before := append([]ModelChoice(nil), host.models...)
 	host.err = errors.New("catalog unavailable")
@@ -652,6 +669,7 @@ func TestModelPickerRefreshFailureKeepsEntriesAndAllowsRetry(t *testing.T) {
 }
 
 func TestModelPickerRefreshCacheWriteFailureUsesRefreshedEntries(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	host.err = model.ErrCatalogCache
 	host.choices = []ModelChoice{catalogChoice("new-model", "New Model", "", true)}
@@ -669,6 +687,7 @@ func TestModelPickerRefreshCacheWriteFailureUsesRefreshedEntries(t *testing.T) {
 }
 
 func TestModelPickerRefreshSecondCtrlRIgnoredWhileInFlight(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{
 		manualHost: newManualHost(),
 		block:      true,
@@ -706,10 +725,16 @@ func TestModelPickerRefreshSecondCtrlRIgnoredWhileInFlight(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("closing the picker did not cancel the refresh")
 	}
-	updateApp(t, app, <-results)
+	select {
+	case result := <-results:
+		updateApp(t, app, result)
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh command did not finish")
+	}
 }
 
 func TestModelPickerCloseCancelsRefreshAndDiscardsLateResult(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	host.choices = []ModelChoice{catalogChoice("new-model", "New Model", "", true)}
 	app, _ := newTestAppWithEvents(t, host)
@@ -737,6 +762,7 @@ func TestModelPickerCloseCancelsRefreshAndDiscardsLateResult(t *testing.T) {
 }
 
 func TestOfflineRecordedModelCannotSwitchUntilRefresh(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	recorded := ModelChoice{
 		ID: "deepseek-v4.1-flash", Name: "Recorded Model", Dialect: model.DialectChat,
@@ -797,6 +823,7 @@ type detailsHost struct {
 func (h *detailsHost) Details() Details { return h.details }
 
 func TestDetailsOverlayOutputBudget(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		details Details
@@ -835,6 +862,7 @@ func TestDetailsOverlayOutputBudget(t *testing.T) {
 }
 
 func TestDetailsOverlayThinkingEffort(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.models[0].ReasoningEfforts = []string{"low", "high", "max"}
 	app := newTestApp(t, host)
@@ -860,6 +888,7 @@ func TestDetailsOverlayThinkingEffort(t *testing.T) {
 }
 
 func TestStatusLineUnlimitedBudgets(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.MaxTurns = 0
 	host.info.MaxTotalTokens = 0
@@ -879,6 +908,7 @@ func TestStatusLineUnlimitedBudgets(t *testing.T) {
 }
 
 func TestStatusLineExplicitBudgets(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.Turns = 31
 	host.info.Usage = model.Usage{InputTokens: 1_500_000, OutputTokens: 600_000}
@@ -894,6 +924,7 @@ func TestStatusLineExplicitBudgets(t *testing.T) {
 }
 
 func TestStatusLineTracksALiveRun(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.Turns = 4
 	host.info.ContextTokens = 10_000
@@ -948,6 +979,7 @@ func TestStatusLineTracksALiveRun(t *testing.T) {
 }
 
 func TestStatusLineKeepsOccupancyWithoutReportedUsage(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.ContextTokens = 9_000
 	app := newTestApp(t, host)
@@ -963,6 +995,7 @@ func TestStatusLineKeepsOccupancyWithoutReportedUsage(t *testing.T) {
 }
 
 func TestStatusLineRefreshesImmediatelyAfterModelSwitch(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	app := newTestApp(t, host)
 	// Widen past the 80-column default so the notice prefix does not clip
@@ -998,6 +1031,7 @@ func TestStatusLineRefreshesImmediatelyAfterModelSwitch(t *testing.T) {
 }
 
 func TestHeaderLineThinkingEffort(t *testing.T) {
+	t.Parallel()
 	host := newManualHost()
 	host.info.ThinkingEffort = "max"
 	host.models[0].ReasoningEfforts = []string{"low", "high", "max"}
@@ -1023,6 +1057,7 @@ func TestHeaderLineThinkingEffort(t *testing.T) {
 }
 
 func TestDetailsOverlayRunBudgets(t *testing.T) {
+	t.Parallel()
 	t.Run("unlimited", func(t *testing.T) {
 		host := newManualHost()
 		host.info.MaxTurns = 0
@@ -1084,6 +1119,7 @@ func TestDetailsOverlayRunBudgets(t *testing.T) {
 }
 
 func TestCtrlROutsideModelPickerTogglesRendering(t *testing.T) {
+	t.Parallel()
 	host := &refreshingHost{manualHost: newManualHost()}
 	app, _ := newTestAppWithEvents(t, host)
 	if !app.rich {
