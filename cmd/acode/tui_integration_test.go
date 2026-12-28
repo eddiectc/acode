@@ -1075,10 +1075,10 @@ func TestBinaryUIJSONModelPickerListsCatalog(t *testing.T) {
 	}
 	text := frameText(t, stdout)
 	for _, want := range []string{
-		"Crouton Alpha Free", "DeepSeek V4.1 Flash", "GPT-6 Luna", "Kimi K2.7 Code",
+		"Crouton Alpha Free", "DeepSeek V4.1 Flash", "Gemini 4 Argon", "GPT-6 Luna", "Kimi K2.7 Code",
 		"Muse Spark 1.3 Contributor", "Old Deprecated", "Qwen3.7 Plus",
 		"ctx 1000000", "out 384000", "ctx 1050000", "in 922000",
-		"openai-responses", "openai-chat", "deprecated", "translated",
+		"openai-responses", "openai-chat", "gemini", "deprecated", "translated",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("picker frame missing %q:\n%s", want, text)
@@ -1089,7 +1089,7 @@ func TestBinaryUIJSONModelPickerListsCatalog(t *testing.T) {
 			t.Errorf("ineligible model %q appears in the picker:\n%s", omitted, text)
 		}
 	}
-	order := []string{"Crouton Alpha Free", "DeepSeek V4.1 Flash", "GPT-6 Luna", "Kimi K2.7 Code", "Muse Spark 1.3 Contributor", "Old Deprecated", "Qwen3.7 Plus"}
+	order := []string{"Crouton Alpha Free", "DeepSeek V4.1 Flash", "Gemini 4 Argon", "GPT-6 Luna", "Kimi K2.7 Code", "Muse Spark 1.3 Contributor", "Old Deprecated", "Qwen3.7 Plus"}
 	last := -1
 	for _, name := range order {
 		index := strings.Index(text, name)
@@ -1111,12 +1111,19 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 		model   string
 		dialect string
 		context int
+		baseURL func(server string) string
 		path    string
 		answer  string
 	}{
 		{name: "chat", model: "kimi-k2.7-code", dialect: "openai-chat", context: 262_144, path: "/chat/completions", answer: "picked chat"},
 		{name: "responses", model: "gpt-6-luna", dialect: "openai-responses", context: 1_050_000, path: "/responses", answer: "picked responses"},
 		{name: "translated chat", model: "qwen3.7-plus", dialect: "openai-chat", context: 131_072, path: "/chat/completions", answer: "picked chat"},
+		{
+			name: "gemini", model: "gemini-4-argon", dialect: "gemini", context: 1_048_576,
+			baseURL: func(server string) string { return server + "/v1beta" + testGeminiModelPath },
+			path:    "/v1beta" + testGeminiModelPath + ":streamGenerateContent",
+			answer:  "picked gemini",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1124,14 +1131,20 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 				if r.URL.Path != tc.path {
 					t.Errorf("path = %q, want %q", r.URL.Path, tc.path)
 				}
-				if tc.path == "/responses" {
+				switch {
+				case tc.path == "/responses":
 					w.Header().Set("Content-Type", "text/event-stream")
 					w.WriteHeader(http.StatusOK)
 					writeSSE(t, w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"`+tc.answer+`"}`)
 					writeSSE(t, w, "response.completed", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"`+tc.answer+`"}]}],"usage":{"input_tokens":1,"output_tokens":1}}}`)
-					return
+				case tc.dialect == "gemini":
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					writeSSE(t, w, "", `{"candidates":[{"content":{"role":"model","parts":[{"text":"`+tc.answer+`"}]},"finishReason":"STOP"}]}`)
+					writeSSE(t, w, "", `{"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1}}`)
+				default:
+					sseFinal(t, w, tc.answer)
 				}
-				sseFinal(t, w, tc.answer)
 			})
 			stateDir := t.TempDir()
 			script := strings.Join([]string{
@@ -1141,12 +1154,20 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 				`{"v":1,"type":"text","text":"use the picked model"}`,
 				`{"v":1,"type":"key","key":"enter"}`,
 				`{"v":1,"type":"wait","until":"idle","timeout_ms":20000}`,
+				`{"v":1,"type":"frame"}`,
 				`{"v":1,"type":"quit"}`,
 			}, "\n") + "\n"
-			stdout, stderr, exit := runHarnessRaw(t, bin, t.TempDir(), stateDir, f.url, strings.NewReader(script),
+			baseURL := f.url
+			if tc.baseURL != nil {
+				baseURL = tc.baseURL(f.url)
+			}
+			stdout, stderr, exit := runHarnessRaw(t, bin, t.TempDir(), stateDir, baseURL, strings.NewReader(script),
 				"-ui-json", "-ui-size", "120x40", "-model", "deepseek-v4.1-flash")
 			if exit != 0 {
 				t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
+			}
+			if !strings.Contains(lastFrameText(t, stdout), tc.answer) {
+				t.Fatalf("final frame does not show the %s answer %q:\n%s", tc.dialect, tc.answer, stdout)
 			}
 			if !strings.Contains(stdout, `"event":"model_changed"`) || !strings.Contains(stdout, `"model":"`+tc.model+`"`) {
 				t.Fatalf("stdout missing the model_changed event for %s:\n%s", tc.model, stdout)
@@ -1165,7 +1186,7 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 					last = rs
 				}
 			}
-			if last.Model != tc.model || last.Dialect != tc.dialect || last.BaseURL != f.url {
+			if last.Model != tc.model || last.Dialect != tc.dialect || last.BaseURL != baseURL {
 				t.Fatalf("run_start = %+v", last)
 			}
 			if last.Limits.MaxContextTokens != tc.context {
@@ -1193,7 +1214,7 @@ func TestBinaryUIJSONModelPickerRefresh(t *testing.T) {
 	h.send(`{"v":1,"type":"key","key":"ctrl-r"}`)
 	h.waitFor("refreshing models…")
 	released()
-	h.framesUntil("refreshed 8 models")
+	h.framesUntil("refreshed 9 models")
 	text := lastFrameText(t, h.output())
 	if !strings.Contains(text, "Zeta Extra") {
 		t.Fatalf("refreshed picker is missing the new model:\n%s", text)
@@ -1201,7 +1222,7 @@ func TestBinaryUIJSONModelPickerRefresh(t *testing.T) {
 	if !strings.Contains(text, "DeepSeek V4.1 Flash (current)") {
 		t.Fatalf("refreshed picker lost the current selection:\n%s", text)
 	}
-	if !strings.Contains(text, "refreshed 8 models") {
+	if !strings.Contains(text, "refreshed 9 models") {
 		t.Fatalf("refreshed frame missing the notice:\n%s", text)
 	}
 	h.quit()
@@ -1277,7 +1298,7 @@ func TestBinaryUIJSONOfflineResumeRefreshEnablesSwitching(t *testing.T) {
 
 	catalog.SetFailure(0, "")
 	h.send(`{"v":1,"type":"key","key":"ctrl-r"}`)
-	h.framesUntil("refreshed 7 models")
+	h.framesUntil("refreshed 8 models")
 	text = frameText(t, h.output())
 	if !strings.Contains(text, "Crouton Alpha Free") {
 		t.Fatalf("refresh did not expand the picker:\n%s", text)

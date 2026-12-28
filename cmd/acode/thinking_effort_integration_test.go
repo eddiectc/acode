@@ -56,6 +56,22 @@ func assertRequestEffort(t *testing.T, body []byte, dialect, want string) {
 		if hasJSONField(t, body, "reasoning_effort") {
 			t.Errorf("responses request carries the top-level reasoning_effort: %s", body)
 		}
+	case "gemini":
+		var config struct {
+			ThinkingConfig *struct {
+				ThinkingLevel   string `json:"thinkingLevel"`
+				IncludeThoughts bool   `json:"includeThoughts"`
+			} `json:"thinkingConfig"`
+		}
+		if !decodeJSONField(t, body, "generationConfig", &config) || config.ThinkingConfig == nil {
+			t.Fatalf("gemini request omits generationConfig.thinkingConfig: %s", body)
+		}
+		if !config.ThinkingConfig.IncludeThoughts {
+			t.Errorf("gemini request omits includeThoughts: %s", body)
+		}
+		if config.ThinkingConfig.ThinkingLevel != want {
+			t.Errorf("thinkingLevel = %q, want %q", config.ThinkingConfig.ThinkingLevel, want)
+		}
 	default:
 		t.Fatalf("unknown dialect %q", dialect)
 	}
@@ -69,6 +85,7 @@ func TestBinaryNewSessionThinkingEffort(t *testing.T) {
 		name     string
 		model    string
 		dialect  string
+		baseURL  func(server string) string
 		path     string
 		effort   string
 		response map[string]any
@@ -82,12 +99,24 @@ func TestBinaryNewSessionThinkingEffort(t *testing.T) {
 			path: "/responses", effort: "high", response: responsesFinalResponse("responses done"),
 		},
 		{
+			name: "gemini supported", model: "gemini-4-argon", dialect: "gemini",
+			baseURL: func(server string) string { return server + "/v1beta" + testGeminiModelPath },
+			path:    "/v1beta" + testGeminiModelPath + ":generateContent",
+			effort:  "high", response: geminiFinalResponse("gemini done"),
+		},
+		{
 			name: "chat omitted", model: "deepseek-v4.1-flash", dialect: "openai-chat",
 			path: "/chat/completions", response: chatFinalResponse("chat default"),
 		},
 		{
 			name: "responses omitted", model: "gpt-6-luna", dialect: "openai-responses",
 			path: "/responses", response: responsesFinalResponse("responses default"),
+		},
+		{
+			name: "gemini omitted", model: "gemini-4-argon", dialect: "gemini",
+			baseURL:  func(server string) string { return server + "/v1beta" + testGeminiModelPath },
+			path:     "/v1beta" + testGeminiModelPath + ":generateContent",
+			response: geminiFinalResponse("gemini default"),
 		},
 	}
 	for _, tc := range tests {
@@ -107,7 +136,11 @@ func TestBinaryNewSessionThinkingEffort(t *testing.T) {
 			if tc.effort != "" {
 				args = append(args, "-thinking-effort", tc.effort)
 			}
-			run := runHarnessEnv(t, bin, workspace, stateDir, f.url,
+			baseURL := f.url
+			if tc.baseURL != nil {
+				baseURL = tc.baseURL(f.url)
+			}
+			run := runHarnessEnv(t, bin, workspace, stateDir, baseURL,
 				[]string{"ACODE_MODELS_DEV_URL=" + catalog.URL()}, args...)
 			if run.exit != 0 {
 				t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
@@ -515,8 +548,8 @@ func TestBinaryListModelsEffortColumn(t *testing.T) {
 		t.Fatalf("exit = %d\nstderr:\n%s", exit, stderr)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-	if len(lines) != 8 {
-		t.Fatalf("list rows = %d, want header plus 7 usable models:\n%s", len(lines)-1, stdout)
+	if len(lines) != 9 {
+		t.Fatalf("list rows = %d, want header plus 8 usable models:\n%s", len(lines)-1, stdout)
 	}
 	if want := "ID\tNAME\tDIALECT\tCONTEXT\tOUTPUT\tSTATUS\tEFFORT"; lines[0] != want {
 		t.Fatalf("header = %q, want %q", lines[0], want)

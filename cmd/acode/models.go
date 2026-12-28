@@ -385,7 +385,7 @@ func applySessionDefaults(ctx context.Context, cfg *config, state agent.State, s
 		if cfg.Dialect == "" {
 			cfg.Dialect = model.Dialect(state.InitialDialect)
 		}
-		if cfg.Dialect != model.DialectChat && cfg.Dialect != model.DialectResponses {
+		if !supportedDialect(cfg.Dialect) {
 			return fmt.Errorf("session records unsupported dialect %q; set -model", cfg.Dialect)
 		}
 		recordedContext := state.Limits.MaxContextTokens

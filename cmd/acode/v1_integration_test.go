@@ -191,15 +191,17 @@ func TestBinaryBatchStdoutExcludesThinking(t *testing.T) {
 	}
 }
 
-func TestBinaryStreamsBothDialects(t *testing.T) {
+func TestBinaryStreamsAllDialects(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
 	tests := []struct {
-		name   string
-		model  string
-		path   string
-		first  func(t *testing.T, w http.ResponseWriter)
-		second func(t *testing.T, w http.ResponseWriter)
+		name     string
+		model    string
+		baseURL  func(server string) string
+		path     string
+		rawQuery string
+		first    func(t *testing.T, w http.ResponseWriter)
+		second   func(t *testing.T, w http.ResponseWriter)
 	}{
 		{
 			name:  "chat",
@@ -227,6 +229,20 @@ func TestBinaryStreamsBothDialects(t *testing.T) {
 				writeSSE(t, w, "response.completed", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":5,"output_tokens":2}}}`)
 			},
 		},
+		{
+			name:     "gemini",
+			model:    "gemini-4-argon",
+			baseURL:  func(server string) string { return server + "/v1beta" + testGeminiModelPath },
+			path:     "/v1beta" + testGeminiModelPath + ":streamGenerateContent",
+			rawQuery: "alt=sse",
+			first: func(t *testing.T, w http.ResponseWriter) {
+				writeSSE(t, w, "", `{"candidates":[{"content":{"role":"model","parts":[{"text":"hel"}]}}]}`)
+			},
+			second: func(t *testing.T, w http.ResponseWriter) {
+				writeSSE(t, w, "", `{"candidates":[{"content":{"role":"model","parts":[{"text":"lo"}]},"finishReason":"STOP"}]}`)
+				writeSSE(t, w, "", `{"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2}}`)
+			},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -238,6 +254,9 @@ func TestBinaryStreamsBothDialects(t *testing.T) {
 			f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 				if r.URL.Path != tc.path {
 					t.Errorf("path = %q, want %q", r.URL.Path, tc.path)
+				}
+				if tc.rawQuery != "" && r.URL.RawQuery != tc.rawQuery {
+					t.Errorf("query = %q, want %q", r.URL.RawQuery, tc.rawQuery)
 				}
 				if call != 1 {
 					t.Errorf("provider calls = %d, want 1", call)
@@ -263,7 +282,11 @@ func TestBinaryStreamsBothDialects(t *testing.T) {
 				"-max-context-tokens", "200000",
 			)
 			cmd.Dir = workspace
-			cmd.Env = integrationEnv(stateDir, f.url)
+			baseURL := f.url
+			if tc.baseURL != nil {
+				baseURL = tc.baseURL(f.url)
+			}
+			cmd.Env = integrationEnv(stateDir, baseURL)
 			stdoutPipe, err := cmd.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)

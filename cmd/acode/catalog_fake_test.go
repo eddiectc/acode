@@ -13,10 +13,23 @@ import (
 // provider. New sessions must discover exactly this value.
 const testCatalogBaseURL = "https://opencode.ai/inference/go/openai/v1"
 
+// testGeminiCatalogBaseURL is the documented Google base for the opencode-go
+// provider. The SDK derives a model resource route from it by appending
+// /models/<id>.
+const testGeminiCatalogBaseURL = "https://opencode.ai/inference/go/google/v1beta"
+
+// testGeminiModelPath is the model resource path under the Google base.
+const testGeminiModelPath = "/models/gemini-4-argon"
+
+// testGeminiModelRoute is the discovered model resource route for
+// gemini-4-argon.
+const testGeminiModelRoute = testGeminiCatalogBaseURL + testGeminiModelPath
+
 // fakeCatalogModel describes one model in the test models.dev catalog.
 type fakeCatalogModel struct {
 	Name       string
 	SDK        string // per-model provider.npm; empty inherits the provider npm
+	API        string // per-model provider.api; empty inherits the provider api
 	Context    int
 	Input      int
 	Output     int
@@ -55,8 +68,13 @@ func defaultFakeCatalogModels() map[string]fakeCatalogModel {
 	// fixture model is text-only, which is what read_image's gate keys on.
 	vision := testCatalogModel("DeepSeek V4.1 Flash", "", 1_000_000, 0, 384_000)
 	vision.Image = true
+	gemini := testCatalogModel("Gemini 4 Argon", "@ai-sdk/google", 1_048_576, 0, 65_536)
+	gemini.API = testGeminiCatalogBaseURL
+	gemini.Reasoning = true
+	gemini.Efforts = []string{"high", "low"}
 	return map[string]fakeCatalogModel{
 		"deepseek-v4.1-flash":        vision,
+		"gemini-4-argon":             gemini,
 		"gpt-6-luna":                 testCatalogModel("GPT-6 Luna", "@ai-sdk/openai", 1_050_000, 922_000, 128_000),
 		"kimi-k2.7-code":             testCatalogModel("Kimi K2.7 Code", "@ai-sdk/openai-compatible", 262_144, 0, 262_144),
 		"qwen3.7-plus":               testCatalogModel("Qwen3.7 Plus", "@ai-sdk/anthropic", 131_072, 0, 8_192),
@@ -101,8 +119,15 @@ func catalogPayload(models map[string]fakeCatalogModel) []byte {
 				"output": outputMods,
 			}
 		}
-		if m.SDK != "" {
-			entry["provider"] = map[string]any{"npm": m.SDK}
+		if m.SDK != "" || m.API != "" {
+			provider := map[string]any{}
+			if m.SDK != "" {
+				provider["npm"] = m.SDK
+			}
+			if m.API != "" {
+				provider["api"] = m.API
+			}
+			entry["provider"] = provider
 		}
 		if m.Status != "" {
 			entry["status"] = m.Status

@@ -652,7 +652,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	fs.DurationVar(&catalogTimeout, "catalog-timeout", durationOr(env.catalogTimeout, env.catalogTimeoutSet, model.CatalogRequestTimeout), "catalog HTTP request timeout, including body reads (default: ACODE_CATALOG_TIMEOUT, then "+model.CatalogRequestTimeout.String()+"; must be positive)")
 	fs.IntVar(&maxOutputTokens, "max-output-tokens", env.maxOutput, "maximum output tokens per model call (0: no harness cap; negative is invalid)")
 	fs.StringVar(&thinkingEffort, "thinking-effort", env.thinkingEffort, "model-advertised reasoning effort for model calls, or \"default\" to clear (default: ACODE_THINKING_EFFORT)")
-	fs.StringVar(&providerBaseURL, "provider-base-url", env.baseURL, "provider OpenAI-compatible base URL (default: catalog)")
+	fs.StringVar(&providerBaseURL, "provider-base-url", env.baseURL, "provider base URL override (default: model catalog; a gemini model takes its model resource URL)")
 	fs.StringVar(&searxngURL, "searxng-url", env.searxngURL, "SearXNG base URL for web_search (default: ACODE_SEARXNG_URL, then the config file; empty disables search)")
 	fs.DurationVar(&webTimeout, "web-timeout", durationOr(env.webTimeout, env.webTimeoutSet, tools.WebTimeoutDefault), "web_fetch request timeout, including body reads (default: ACODE_WEB_TIMEOUT, then "+tools.WebTimeoutDefault.String()+"; maximum "+tools.WebTimeoutMax.String()+")")
 	webFetchProviderDefault := env.webFetchProvider

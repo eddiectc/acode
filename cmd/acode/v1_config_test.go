@@ -178,6 +178,26 @@ func TestApplySessionDefaultsInheritsOffline(t *testing.T) {
 	}
 }
 
+func TestApplySessionDefaultsInheritsRecordedGeminiOffline(t *testing.T) {
+	t.Parallel()
+	state := v1State()
+	state.Model = "gemini-4-argon"
+	state.InitialModel = "gemini-4-argon"
+	state.Dialect = string(model.DialectGemini)
+	state.InitialDialect = string(model.DialectGemini)
+	state.BaseURL = testGeminiModelRoute
+	cfg := v1ResumeConfig(t)
+	if err := applySessionDefaults(t.Context(), &cfg, state, nil, nil); err != nil {
+		t.Fatalf("applySessionDefaults: %v", err)
+	}
+	if cfg.Dialect != model.DialectGemini {
+		t.Fatalf("dialect = %q, want %q", cfg.Dialect, model.DialectGemini)
+	}
+	if cfg.BaseURL != testGeminiModelRoute {
+		t.Fatalf("BaseURL = %q, want recorded %q", cfg.BaseURL, testGeminiModelRoute)
+	}
+}
+
 func TestApplySessionDefaultsExplicitContextClamp(t *testing.T) {
 	t.Parallel()
 	cfg := v1ResumeConfig(t, "-max-context-tokens", "150000")
@@ -267,6 +287,27 @@ func TestApplySessionDefaultsExplicitModelChange(t *testing.T) {
 		// Output is still inherited: only the model changed.
 		if cfg.MaxOutputTokens != 8_192 {
 			t.Fatalf("output budget = %d, want inherited 8192", cfg.MaxOutputTokens)
+		}
+	})
+
+	t.Run("gemini model uses its model resource route", func(t *testing.T) {
+		cfg := v1ResumeConfig(t, "-model", "gemini-4-argon")
+		cfg.ModelsDevURL = fake.URL()
+		source, err := newCatalogSource(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := applySessionDefaults(t.Context(), &cfg, v1State(), source, nil); err != nil {
+			t.Fatalf("applySessionDefaults: %v", err)
+		}
+		if cfg.Dialect != model.DialectGemini {
+			t.Fatalf("dialect = %q, want %q", cfg.Dialect, model.DialectGemini)
+		}
+		if cfg.BaseURL != testGeminiModelRoute {
+			t.Fatalf("BaseURL = %q, want discovered %q", cfg.BaseURL, testGeminiModelRoute)
+		}
+		if cfg.MaxContextTokens != 1_048_576 {
+			t.Fatalf("context = %d, want 1048576", cfg.MaxContextTokens)
 		}
 	})
 

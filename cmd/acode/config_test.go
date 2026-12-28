@@ -376,12 +376,14 @@ func TestConfigNewSessionResolvedValues(t *testing.T) {
 	cases := []struct {
 		model       string
 		dialect     model.Dialect
+		baseURL     string
 		context     int
 		inputLimit  int
 		inputCap    int
 		outputLimit int
 	}{
 		{model: "deepseek-v4.1-flash", dialect: model.DialectChat, context: 1_000_000, inputCap: 950_000, outputLimit: 384_000},
+		{model: "gemini-4-argon", dialect: model.DialectGemini, baseURL: testGeminiModelRoute, context: 1_048_576, inputCap: 996_148, outputLimit: 65_536},
 		{model: "gpt-6-luna", dialect: model.DialectResponses, context: 1_050_000, inputLimit: 922_000, inputCap: 922_000, outputLimit: 128_000},
 		{model: "kimi-k2.7-code", dialect: model.DialectChat, context: 262_144, inputCap: 249_037, outputLimit: 262_144},
 		{model: "qwen3.7-plus", dialect: model.DialectChat, context: 131_072, inputCap: 124_519, outputLimit: 8_192},
@@ -401,8 +403,12 @@ func TestConfigNewSessionResolvedValues(t *testing.T) {
 			if cfg.Dialect != tc.dialect {
 				t.Errorf("Dialect = %q, want %q", cfg.Dialect, tc.dialect)
 			}
-			if cfg.BaseURL != testCatalogBaseURL {
-				t.Errorf("BaseURL = %q, want discovered %q", cfg.BaseURL, testCatalogBaseURL)
+			wantBaseURL := tc.baseURL
+			if wantBaseURL == "" {
+				wantBaseURL = testCatalogBaseURL
+			}
+			if cfg.BaseURL != wantBaseURL {
+				t.Errorf("BaseURL = %q, want discovered %q", cfg.BaseURL, wantBaseURL)
 			}
 			if cfg.MaxContextTokens != tc.context {
 				t.Errorf("MaxContextTokens = %d, want %d", cfg.MaxContextTokens, tc.context)
