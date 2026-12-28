@@ -147,12 +147,13 @@ func TestBinaryListModels(t *testing.T) {
 		t.Fatalf("stdout does not start with the documented header:\n%s", stdout)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-	if len(lines) != 8 {
-		t.Fatalf("list rows = %d, want header plus 7 usable models:\n%s", len(lines)-1, stdout)
+	if len(lines) != 9 {
+		t.Fatalf("list rows = %d, want header plus 8 usable models:\n%s", len(lines)-1, stdout)
 	}
 	wantRows := []string{
 		"crouton-alpha-free\tCrouton Alpha Free\topenai-responses\t200000\t8192\t-\t-",
 		"deepseek-v4.1-flash\tDeepSeek V4.1 Flash\topenai-chat\t1000000\t384000\t-\t-",
+		"gemini-4-argon\tGemini 4 Argon\tgemini\t1048576\t65536\t-\tlow,high",
 		"gpt-6-luna\tGPT-6 Luna\topenai-responses\t1050000\t128000\t-\t-",
 		"kimi-k2.7-code\tKimi K2.7 Code\topenai-chat\t262144\t262144\t-\t-",
 		"muse-spark-1.3-contributor\tMuse Spark 1.3 Contributor\topenai-responses\t200000\t8192\t-\t-",
@@ -210,7 +211,7 @@ func TestBinaryRefreshModels(t *testing.T) {
 	if stderr != "" {
 		t.Errorf("stderr = %q, want empty", stderr)
 	}
-	wantPrefix := "refreshed 7 usable models for opencode-go from " + fake.URL() + " at "
+	wantPrefix := "refreshed 8 usable models for opencode-go from " + fake.URL() + " at "
 	if !strings.HasPrefix(stdout, wantPrefix) {
 		t.Fatalf("stdout = %q, want prefix %q", stdout, wantPrefix)
 	}
@@ -314,7 +315,7 @@ func TestBinaryRefreshThenList(t *testing.T) {
 	if strings.Contains(stdout, "refreshed ") {
 		t.Fatalf("refresh summary leaked to stdout:\n%s", stdout)
 	}
-	if !strings.Contains(stderr, "refreshed 7 usable models for opencode-go from "+fake.URL()) {
+	if !strings.Contains(stderr, "refreshed 8 usable models for opencode-go from "+fake.URL()) {
 		t.Fatalf("stderr missing the refresh summary:\n%s", stderr)
 	}
 	if calls := fake.Calls(); calls != 1 {

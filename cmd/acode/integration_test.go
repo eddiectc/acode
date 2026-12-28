@@ -281,7 +281,7 @@ func responsesFinalResponse(text string) map[string]any {
 	}
 }
 
-func TestBinaryRunsBothDialects(t *testing.T) {
+func TestBinaryRunsAllDialects(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
 	for _, tc := range []struct {
@@ -290,6 +290,7 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 		context    int
 		inputLimit int
 		advertised int
+		baseURL    func(server string) string
 		path       string
 		first      map[string]any
 		final      map[string]any
@@ -301,6 +302,12 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 		{
 			model: "crouton-alpha-free", dialect: "openai-responses", context: 200_000, inputLimit: 0, advertised: 8_192,
 			path: "/responses", first: responsesToolCallResponse(), final: responsesFinalResponse("responses done"),
+		},
+		{
+			model: "gemini-4-argon", dialect: "gemini", context: 1_048_576, inputLimit: 0, advertised: 65_536,
+			baseURL: func(server string) string { return server + "/v1beta" + testGeminiModelPath },
+			path:    "/v1beta" + testGeminiModelPath + ":generateContent",
+			first:   geminiToolCallResponse(), final: geminiFinalResponse("gemini done"),
 		},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
@@ -316,10 +323,15 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 				if !bytes.Contains(body, []byte("hello from file")) {
 					t.Errorf("second request missing tool result: %s", body)
 				}
-				if tc.dialect == "openai-chat" {
+				switch tc.dialect {
+				case "openai-chat":
 					checkChatReasoningEcho(t, body)
-				} else {
+				case "openai-responses":
 					checkResponsesReasoningEcho(t, body)
+				case "gemini":
+					checkGeminiToolEcho(t, body)
+				default:
+					t.Errorf("unexpected dialect %q", tc.dialect)
 				}
 				writeJSON(w, 200, tc.final)
 			})
@@ -328,7 +340,12 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 				t.Fatal(err)
 			}
 			stateDir := filepath.Join(t.TempDir(), "state")
-			run := runHarness(t, bin, workspace, stateDir, f.url,
+			baseURL := f.url
+			if tc.baseURL != nil {
+				baseURL = tc.baseURL(f.url)
+			}
+			run := runHarness(t, bin, workspace, stateDir, baseURL,
+				"-batch",
 				"-task", "read hello.txt and finish",
 				"-model", tc.model,
 				"-max-turns", "5",
@@ -356,8 +373,8 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 			if start.Provider != providerName || start.Model != tc.model || start.Dialect != tc.dialect {
 				t.Errorf("session_start provider/model/dialect = %q/%q/%q", start.Provider, start.Model, start.Dialect)
 			}
-			if start.BaseURL != f.url {
-				t.Errorf("session_start base_url = %q, want the explicit loopback %q", start.BaseURL, f.url)
+			if start.BaseURL != baseURL {
+				t.Errorf("session_start base_url = %q, want the explicit loopback %q", start.BaseURL, baseURL)
 			}
 			if start.Limits.MaxContextTokens != tc.context || start.Limits.MaxOutputTokens != 0 {
 				t.Errorf("session_start limits = %+v, want context %d and output 0", start.Limits, tc.context)
@@ -366,7 +383,7 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 				t.Fatalf("run_start events = %d, want 1", len(starts))
 			}
 			rs := starts[0]
-			if rs.Provider != providerName || rs.Model != tc.model || rs.Dialect != tc.dialect || rs.BaseURL != f.url {
+			if rs.Provider != providerName || rs.Model != tc.model || rs.Dialect != tc.dialect || rs.BaseURL != baseURL {
 				t.Errorf("run_start = %+v", rs)
 			}
 			if rs.Limits.MaxContextTokens != tc.context || rs.Limits.MaxInputTokens != wantInput {
@@ -414,6 +431,90 @@ func TestBinaryRunsBothDialects(t *testing.T) {
 				t.Errorf("state dir mode = %o, want 700", got)
 			}
 		})
+	}
+}
+
+func geminiToolCallResponse() map[string]any {
+	return map[string]any{
+		"candidates": []any{map[string]any{
+			"content": map[string]any{"role": "model", "parts": []any{
+				map[string]any{"text": "check hello.txt before answering", "thought": true, "thoughtSignature": "sig-thought"},
+				map[string]any{
+					"functionCall":     map[string]any{"id": "call_1", "name": "read_file", "args": map[string]any{"path": "hello.txt"}},
+					"thoughtSignature": "sig-call",
+				},
+			}},
+			"finishReason": "STOP",
+		}},
+		"usageMetadata": map[string]any{"promptTokenCount": 10, "candidatesTokenCount": 4},
+	}
+}
+
+func geminiFinalResponse(text string) map[string]any {
+	return map[string]any{
+		"candidates": []any{map[string]any{
+			"content":      map[string]any{"role": "model", "parts": []any{map[string]any{"text": text}}},
+			"finishReason": "STOP",
+		}},
+		"usageMetadata": map[string]any{"promptTokenCount": 20, "candidatesTokenCount": 4},
+	}
+}
+
+// checkGeminiToolEcho verifies the second Gemini request replays the native
+// thought part and signature before the call, then answers it with a
+// functionResponse carrying the workspace result, in that order.
+func checkGeminiToolEcho(t *testing.T, body []byte) {
+	t.Helper()
+	var request struct {
+		Contents []struct {
+			Role  string `json:"role"`
+			Parts []struct {
+				Text             string `json:"text"`
+				Thought          bool   `json:"thought"`
+				ThoughtSignature string `json:"thoughtSignature"`
+				FunctionCall     *struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"functionCall"`
+				FunctionResponse *struct {
+					ID       string `json:"id"`
+					Name     string `json:"name"`
+					Response struct {
+						Name    string `json:"name"`
+						Content string `json:"content"`
+					} `json:"response"`
+				} `json:"functionResponse"`
+			} `json:"parts"`
+		} `json:"contents"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil {
+		t.Errorf("decode replayed gemini request: %v", err)
+		return
+	}
+	thoughtIndex, callIndex, responseIndex := -1, -1, -1
+	position := 0
+	for _, content := range request.Contents {
+		for _, part := range content.Parts {
+			switch {
+			case thoughtIndex < 0 && part.Thought && part.Text == "check hello.txt before answering" &&
+				part.ThoughtSignature == "sig-thought":
+				thoughtIndex = position
+			case callIndex < 0 && part.FunctionCall != nil && part.FunctionCall.ID == "call_1" &&
+				part.FunctionCall.Name == "read_file" && part.ThoughtSignature == "sig-call":
+				callIndex = position
+			case responseIndex < 0 && part.FunctionResponse != nil && part.FunctionResponse.ID == "call_1" &&
+				part.FunctionResponse.Name == "read_file" &&
+				part.FunctionResponse.Response.Name == "read_file" &&
+				strings.Contains(part.FunctionResponse.Response.Content, "hello from file"):
+				responseIndex = position
+			}
+			position++
+		}
+	}
+	if thoughtIndex < 0 || callIndex < 0 || responseIndex < 0 ||
+		thoughtIndex >= callIndex || callIndex >= responseIndex {
+		t.Errorf("gemini replay thought/call/response positions = %d/%d/%d: %s",
+			thoughtIndex, callIndex, responseIndex, body)
 	}
 }
 

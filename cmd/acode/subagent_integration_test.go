@@ -421,14 +421,19 @@ func TestSubagentReadOnlyFanOutEndToEnd(t *testing.T) {
 				`{"intent":"fan out the reads","tasks":[`+
 					`{"agent":"explore","task":"one"},`+
 					`{"agent":"explore","task":"two"},`+
-					`{"agent":"explore","task":"three"}]}`))
-		case 2, 3, 4:
-			// Hold every child until all three are in flight. A sequential
+					`{"agent":"explore","task":"three"},`+
+					`{"agent":"explore","task":"four"},`+
+					`{"agent":"explore","task":"five"},`+
+					`{"agent":"explore","task":"six"},`+
+					`{"agent":"explore","task":"seven"},`+
+					`{"agent":"explore","task":"eight"}]}`))
+		case 2, 3, 4, 5, 6, 7, 8, 9:
+			// Hold every child until all eight are in flight. A sequential
 			// implementation would deadlock here; the timeout turns that into a
 			// fast failure instead of a hung test.
 			mu.Lock()
 			children++
-			if children == 3 {
+			if children == 8 {
 				once.Do(func() { close(release) })
 			}
 			mu.Unlock()
@@ -438,7 +443,7 @@ func TestSubagentReadOnlyFanOutEndToEnd(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				writeJSON(w, 500, map[string]any{"error": "children did not overlap"})
 			}
-		case 5:
+		case 10:
 			writeJSON(w, 200, chatFinalResponse("parent done"))
 		default:
 			writeJSON(w, 500, map[string]any{"error": "unexpected model call"})
@@ -458,11 +463,11 @@ func TestSubagentReadOnlyFanOutEndToEnd(t *testing.T) {
 	}
 
 	files, err := filepath.Glob(filepath.Join(stateDir, "sessions", "*.jsonl"))
-	if err != nil || len(files) != 4 {
-		t.Fatalf("session logs = %v (%v), want a parent and three children", files, err)
+	if err != nil || len(files) != 9 {
+		t.Fatalf("session logs = %v (%v), want a parent and eight children", files, err)
 	}
 	var parentPath string
-	childSessions := make(map[string]bool, 3)
+	childSessions := make(map[string]bool, 8)
 	for _, path := range files {
 		events := readSessionEvents(t, path)
 		var start struct {
@@ -486,7 +491,7 @@ func TestSubagentReadOnlyFanOutEndToEnd(t *testing.T) {
 			t.Fatalf("child %s final events = %d, want 1", path, final)
 		}
 	}
-	if parentPath == "" || len(childSessions) != 3 {
+	if parentPath == "" || len(childSessions) != 8 {
 		t.Fatalf("parent = %q, children = %v", parentPath, childSessions)
 	}
 
@@ -519,8 +524,8 @@ func TestSubagentReadOnlyFanOutEndToEnd(t *testing.T) {
 	if details.Execution != tools.ExecutionConcurrent {
 		t.Fatalf("execution = %q (%q), want concurrent", details.Execution, details.ExecutionReason)
 	}
-	if len(details.Tasks) != 3 || details.SubagentTurns != 3 {
-		t.Fatalf("details = %+v, want three completed tasks", details)
+	if len(details.Tasks) != 8 || details.SubagentTurns != 8 {
+		t.Fatalf("details = %+v, want eight completed tasks", details)
 	}
 	for _, task := range details.Tasks {
 		if task.Status != tools.SubagentCompleted {

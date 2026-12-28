@@ -87,7 +87,8 @@ against a temporary workspace and state directory. The standard harness:
 
 - sets `ACODE_MODELS_DEV_URL` to an `httptest` models.dev fixture;
 - sets `-provider-base-url` or `ACODE_PROVIDER_BASE_URL` to an `httptest`
-  provider that serves Chat Completions or Responses, buffered or SSE;
+  provider that serves Chat Completions, Responses, or Gemini generateContent,
+  buffered or SSE;
 - sets `ACODE_STATE_DIR`/`-state-dir` to a temporary directory;
 - runs with a fake `HOME` where needed, and asserts stdout, stderr, exit code,
   session log contents, and the absence of leaked child processes.
@@ -96,7 +97,7 @@ Cover at least:
 
 - batch new/resume/fork, streaming and buffered, tool rounds, usage/cost, and
   terminal statuses;
-- both dialects and the catalog model picker/refresh actions;
+- all three dialects and the catalog model picker/refresh actions;
 - resume/fork after interruption, unpaired calls, and torn final lines;
 - recorded custom tools: `web_render` is offered and recorded on a new session,
   answers `unavailable` with no endpoint, resumes unchanged, refuses a resume

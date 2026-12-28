@@ -120,14 +120,28 @@ func newCompleterFor(dialect model.Dialect, baseURL, token string, timeout time.
 		return model.NewOpenAIResponses(baseURL, token, sessionID, userAgent, timeout)
 	case model.DialectChat:
 		return model.NewOpenAIChat(baseURL, token, sessionID, userAgent, timeout)
+	case model.DialectGemini:
+		return model.NewGemini(baseURL, token, sessionID, userAgent, timeout)
 	default:
 		return rejectingCompleter{err: fmt.Errorf("unsupported provider dialect %q", dialect)}
 	}
 }
 
+// supportedDialect reports whether acode builds an adapter for d. A recorded
+// session naming a dialect acode cannot construct is rejected instead of
+// replaying against the wrong wire format.
+func supportedDialect(dialect model.Dialect) bool {
+	switch dialect {
+	case model.DialectChat, model.DialectResponses, model.DialectGemini:
+		return true
+	default:
+		return false
+	}
+}
+
 // rejectingCompleter fails one model call with the construction error. The
-// SDK exposes exactly two dialects today; this arm keeps a future one from
-// silently talking Chat to a Responses-shaped endpoint.
+// SDK exposes three built-in dialects today; this arm keeps a future one from
+// silently talking Chat to an endpoint it does not match.
 type rejectingCompleter struct{ err error }
 
 func (c rejectingCompleter) Complete(context.Context, model.Request) (model.Response, error) {

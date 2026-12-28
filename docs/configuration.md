@@ -63,7 +63,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `model` | string | `-model` / `ACODE_MODEL` | Required for a new session. |
 | `provider` | string | `-provider` / `ACODE_PROVIDER` | Only `opencode-go`. |
 | `workspace` | string | `-workspace` / `ACODE_WORKSPACE` | Inherited on resume/fork unless explicit. |
-| `provider_base_url` | string | `-provider-base-url` / `ACODE_PROVIDER_BASE_URL` | Validated like the flag. |
+| `provider_base_url` | string | `-provider-base-url` / `ACODE_PROVIDER_BASE_URL` | Validated like the flag. Replaces the resolved model base URL verbatim; for a Gemini model that is its model resource URL ending in `/models/<id>`. It is pinned across a model switch, so one override cannot serve both an OpenAI-style base and a Gemini model resource URL; clear it to re-derive each model's route. |
 | `models_dev_url` | string | `ACODE_MODELS_DEV_URL` | No flag; HTTPS except loopback HTTP. |
 | `searxng_url` | string | `-searxng-url` / `ACODE_SEARXNG_URL` | `web_search` base URL; empty disables search. Absolute http(s); http only for loopback hosts; no userinfo, query, or fragment; a path prefix is allowed; trailing slashes are trimmed; at most 8 KiB. |
 | `web_timeout` | duration | `-web-timeout` / `ACODE_WEB_TIMEOUT` | One `web_fetch` request, including connect, redirects, and body reads. Must be positive and at most 120s; default 30s. Independent of `http_timeout`. |
@@ -149,8 +149,10 @@ operator-scoped location, and a workspace-level agent directory would be
 repository-controlled prompt material with no trust model. Moving the state
 directory moves the definitions with it. `-max-subagents` is the one new
 scalar delegation setting because a fan-out guard depends on the operator's
-patience and provider plan, while the definitions themselves are content and
-`agent_overrides` (§2.2) only routes them.
+patience and provider plan; per-call concurrency stays at the SDK default of
+eight because the current delegate declaration already caps one call at eight,
+while the definitions themselves are content and `agent_overrides` (§2.2) only
+routes them.
 
 ### 2.2 Agent overrides
 
@@ -288,7 +290,7 @@ invariant; changing one changes what the harness means, not how it is deployed:
 - `web_fetch` body 2 MiB, header 64 KiB, 5 redirects, 8 KiB URL, 60 KiB text
   page, and the 16 MiB Crawl4AI response cap. These are transcript and safety
   boundaries; `web_timeout` is the configurable part.
-- Session line 4 MiB, session schema version, cache version 3, file modes
+- Session line 4 MiB, session schema version, cache version 4, file modes
   0600/0700, and the retention policy (none).
 - Transport attempt budget (5), retry backoff, `Retry-After` cap, and the
   context-overflow retry count.

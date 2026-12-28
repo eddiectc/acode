@@ -58,7 +58,7 @@ Each area links to the reference that owns its detail.
 - **Workspace instructions** — the workspace root `AGENTS.md` composed into a
   new session's prompt, recorded, and inherited by delegated children
   ([architecture.md §1](docs/architecture.md#1-role-and-boundaries)).
-- **Delegated subagents** — up to four children per call from five shipped
+- **Delegated subagents** — up to eight children per call from five shipped
   roles, with a live `/agent-hub` roster and child focus
   ([tui.md](docs/tui.md),
   [configuration.md §2.2](docs/configuration.md#22-agent-overrides)).

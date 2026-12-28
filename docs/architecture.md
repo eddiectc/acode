@@ -21,7 +21,7 @@ acode depends on the aharness module and imports its component packages:
 |---|---|
 | `aharness/agent` | Runner construction, display events, history, state, agent definition discovery, spawner, and stop reasons. |
 | `aharness/engine` | New/resume/fork session composition, workspace and work-directory setup, lock-free inspection, and `BuildRunner`. |
-| `aharness/model` | Canonical model types, Chat and Responses adapters, catalog discovery, and pricing. |
+| `aharness/model` | Canonical model types, Chat, Responses, and Gemini adapters, catalog discovery, and pricing. |
 | `aharness/session` | The durable JSONL store, locks, replay, and session IDs. |
 | `aharness/tools` | The registry, workspace root, built-in tools, web configuration, and todo/delegation state. |
 
