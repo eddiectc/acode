@@ -40,7 +40,7 @@ func configSettingDefs() []configSettingDef {
 		{key: "workspace", label: "workspace", kind: tui.SettingText,
 			hint: "the current session keeps the workspace it opened"},
 		{key: "provider_base_url", label: "provider base URL", kind: tui.SettingText,
-			hint: "empty uses the catalog URL"},
+			hint: "prefix for catalog model routes; empty uses the catalog URL"},
 		{key: "models_dev_url", label: "catalog URL", kind: tui.SettingText,
 			hint: "empty uses models.dev"},
 		{key: "thinking_effort", label: "thinking effort", kind: tui.SettingText,
@@ -419,7 +419,7 @@ func effectiveSettingRaw(cfg config, key string) string {
 	case "workspace":
 		return cfg.Workspace
 	case "provider_base_url":
-		return cfg.BaseURL
+		return cfg.ProviderBaseURL
 	case "models_dev_url":
 		return cfg.ModelsDevURL
 	case "searxng_url":

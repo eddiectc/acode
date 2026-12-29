@@ -1111,18 +1111,18 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 		model   string
 		dialect string
 		context int
-		baseURL func(server string) string
+		base    string
 		path    string
 		answer  string
 	}{
-		{name: "chat", model: "kimi-k2.7-code", dialect: "openai-chat", context: 262_144, path: "/chat/completions", answer: "picked chat"},
-		{name: "responses", model: "gpt-6-luna", dialect: "openai-responses", context: 1_050_000, path: "/responses", answer: "picked responses"},
-		{name: "translated chat", model: "qwen3.7-plus", dialect: "openai-chat", context: 131_072, path: "/chat/completions", answer: "picked chat"},
+		{name: "chat", model: "kimi-k2.7-code", dialect: "openai-chat", context: 262_144, base: testOpenAIRoutePath, path: testOpenAIRoutePath + "/chat/completions", answer: "picked chat"},
+		{name: "responses", model: "gpt-6-luna", dialect: "openai-responses", context: 1_050_000, base: testOpenAIRoutePath, path: testOpenAIRoutePath + "/responses", answer: "picked responses"},
+		{name: "translated chat", model: "qwen3.7-plus", dialect: "openai-chat", context: 131_072, base: testOpenAIRoutePath, path: testOpenAIRoutePath + "/chat/completions", answer: "picked chat"},
 		{
 			name: "gemini", model: "gemini-4-argon", dialect: "gemini", context: 1_048_576,
-			baseURL: func(server string) string { return server + "/v1beta" + testGeminiModelPath },
-			path:    "/v1beta" + testGeminiModelPath + ":streamGenerateContent",
-			answer:  "picked gemini",
+			base:   testGeminiRoutePath,
+			path:   testGeminiRoutePath + ":streamGenerateContent",
+			answer: "picked gemini",
 		},
 	}
 	for _, tc := range cases {
@@ -1132,7 +1132,7 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 					t.Errorf("path = %q, want %q", r.URL.Path, tc.path)
 				}
 				switch {
-				case tc.path == "/responses":
+				case tc.path == testOpenAIRoutePath+"/responses":
 					w.Header().Set("Content-Type", "text/event-stream")
 					w.WriteHeader(http.StatusOK)
 					writeSSE(t, w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"`+tc.answer+`"}`)
@@ -1157,11 +1157,8 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 				`{"v":1,"type":"frame"}`,
 				`{"v":1,"type":"quit"}`,
 			}, "\n") + "\n"
-			baseURL := f.url
-			if tc.baseURL != nil {
-				baseURL = tc.baseURL(f.url)
-			}
-			stdout, stderr, exit := runHarnessRaw(t, bin, t.TempDir(), stateDir, baseURL, strings.NewReader(script),
+			baseURL := f.url + tc.base
+			stdout, stderr, exit := runHarnessRaw(t, bin, t.TempDir(), stateDir, f.url, strings.NewReader(script),
 				"-ui-json", "-ui-size", "120x40", "-model", "deepseek-v4.1-flash")
 			if exit != 0 {
 				t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
@@ -1318,8 +1315,8 @@ func TestBinaryUIJSONDeprecatedModelSelectable(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if r.URL.Path != "/chat/completions" {
-			t.Errorf("path = %q, want /chat/completions", r.URL.Path)
+		if r.URL.Path != testOpenAIRoutePath+"/chat/completions" {
+			t.Errorf("path = %q, want %s/chat/completions", r.URL.Path, testOpenAIRoutePath)
 		}
 		sseFinal(t, w, "old model answered")
 	})
@@ -1373,7 +1370,7 @@ func TestBinaryUIJSONThinkingEffortPickerAndClearing(t *testing.T) {
 	extra := []string{"ACODE_MODELS_DEV_URL=" + catalog.URL()}
 
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if r.URL.Path == "/responses" {
+		if r.URL.Path == testOpenAIRoutePath+"/responses" {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
 			writeSSE(t, w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"picked"}`)

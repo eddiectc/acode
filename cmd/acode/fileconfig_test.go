@@ -89,7 +89,7 @@ func TestConfigPrecedenceFlagEnvFileDefault(t *testing.T) {
 		{"catalog timeout from file", cfg.CatalogTimeout, 5 * time.Second},
 		{"log requests from file", cfg.LogRequests, true},
 		{"theme from file", cfg.UITheme, "solarized-light"},
-		{"base URL from env", cfg.BaseURL, "http://env.example/v1"},
+		{"base URL prefix from env", cfg.ProviderBaseURL, "http://env.example/v1"},
 	}
 	for _, tc := range cases {
 		if tc.got != tc.want {
@@ -103,9 +103,9 @@ func TestConfigPrecedenceFlagEnvFileDefault(t *testing.T) {
 			cfg.maxTurnsSet, cfg.maxTotalTokensSet, cfg.maxOutputSet,
 			cfg.sessionTimeoutSet, cfg.modelTimeoutSet, cfg.httpTimeoutSet, cfg.catalogTimeoutSet)
 	}
-	if cfg.modelSet != true || !cfg.workspaceSet || !cfg.baseURLSet {
-		t.Errorf("set bits = model %t workspace %t base URL %t, want all true",
-			cfg.modelSet, cfg.workspaceSet, cfg.baseURLSet)
+	if cfg.modelSet != true || !cfg.workspaceSet || cfg.ProviderBaseURL != "http://env.example/v1" {
+		t.Errorf("resolved = model %t workspace %t base prefix %q, want all explicit",
+			cfg.modelSet, cfg.workspaceSet, cfg.ProviderBaseURL)
 	}
 }
 

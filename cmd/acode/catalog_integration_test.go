@@ -431,8 +431,8 @@ func TestBinaryExplicitOutputBudgetPassThrough(t *testing.T) {
 		field string
 		final map[string]any
 	}{
-		{model: "deepseek-v4.1-flash", path: "/chat/completions", field: "max_tokens", final: chatFinalResponse("chat done")},
-		{model: "crouton-alpha-free", path: "/responses", field: "max_output_tokens", final: responsesFinalResponse("responses done")},
+		{model: "deepseek-v4.1-flash", path: testOpenAIRoutePath + "/chat/completions", field: "max_tokens", final: chatFinalResponse("chat done")},
+		{model: "crouton-alpha-free", path: testOpenAIRoutePath + "/responses", field: "max_output_tokens", final: responsesFinalResponse("responses done")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.model, func(t *testing.T) {
@@ -543,8 +543,8 @@ func TestBinaryTranslatedModelUsesChat(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if r.URL.Path != "/chat/completions" {
-			t.Errorf("path = %q, want /chat/completions for a translated model", r.URL.Path)
+		if r.URL.Path != testOpenAIRoutePath+"/chat/completions" {
+			t.Errorf("path = %q, want %s/chat/completions for a translated model", r.URL.Path, testOpenAIRoutePath)
 		}
 		writeJSON(w, 200, chatFinalResponse("translated done"))
 	})
@@ -570,8 +570,8 @@ func TestBinaryDeprecatedModelWarnsAndRuns(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if r.URL.Path != "/chat/completions" {
-			t.Errorf("path = %q, want /chat/completions", r.URL.Path)
+		if r.URL.Path != testOpenAIRoutePath+"/chat/completions" {
+			t.Errorf("path = %q, want %s/chat/completions", r.URL.Path, testOpenAIRoutePath)
 		}
 		writeJSON(w, 200, chatFinalResponse("deprecated done"))
 	})
@@ -639,7 +639,7 @@ func TestBinaryResumeOfflineWithoutExplicitModel(t *testing.T) {
 		t.Fatalf("run_start events = %d, want 2", len(starts))
 	}
 	rs := starts[1]
-	if rs.Model != "deepseek-v4.1-flash" || rs.Dialect != "openai-chat" || rs.BaseURL != f.url {
+	if rs.Model != "deepseek-v4.1-flash" || rs.Dialect != "openai-chat" || rs.BaseURL != f.url+testOpenAIRoutePath {
 		t.Fatalf("resumed run_start = %+v", rs)
 	}
 	if rs.Limits.MaxContextTokens != 1_000_000 {
@@ -654,13 +654,13 @@ func TestBinaryResumeExplicitModelChange(t *testing.T) {
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
 		switch call {
 		case 1:
-			if r.URL.Path != "/chat/completions" {
-				t.Errorf("first path = %q, want /chat/completions", r.URL.Path)
+			if r.URL.Path != testOpenAIRoutePath+"/chat/completions" {
+				t.Errorf("first path = %q, want %s/chat/completions", r.URL.Path, testOpenAIRoutePath)
 			}
 			writeJSON(w, 200, chatFinalResponse("first done"))
 		default:
-			if r.URL.Path != "/responses" {
-				t.Errorf("changed-model path = %q, want /responses", r.URL.Path)
+			if r.URL.Path != testOpenAIRoutePath+"/responses" {
+				t.Errorf("changed-model path = %q, want %s/responses", r.URL.Path, testOpenAIRoutePath)
 			}
 			writeJSON(w, 200, responsesFinalResponse("changed done"))
 		}
@@ -696,7 +696,7 @@ func TestBinaryResumeExplicitModelChange(t *testing.T) {
 		t.Fatalf("run_start events = %d, want 2", len(starts))
 	}
 	rs := starts[1]
-	if rs.Model != "crouton-alpha-free" || rs.Dialect != "openai-responses" || rs.BaseURL != f.url {
+	if rs.Model != "crouton-alpha-free" || rs.Dialect != "openai-responses" || rs.BaseURL != f.url+testOpenAIRoutePath {
 		t.Fatalf("changed run_start = %+v", rs)
 	}
 	if rs.Limits.MaxContextTokens != 200_000 {

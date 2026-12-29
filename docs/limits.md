@@ -41,7 +41,7 @@ names which sources exist for that row.
 | Steering message | 64 KiB | TUI | Composer submission while a run is active. |
 | Session selection | UUIDv7 ID | flag | `-resume`/`-fork` resolve under the state directory; no arbitrary paths. |
 | Provider token | no length cap | `ACODE_PROVIDER_TOKEN` only | In memory only; never logged or passed to tools; deliberately not a flag or config key. |
-| Provider base URL | no length cap | flag, env, `provider_base_url` | Explicit override must be http(s) with a host; userinfo and query/fragment are rejected. Discovered URLs are HTTPS `opencode.ai`. |
+| Provider base URL | no length cap | flag, env, `provider_base_url` | Explicit override must be http(s) with a host; userinfo and query/fragment are rejected. A prefix: its scheme, host, and path prefix replace each catalog model route while the model path is preserved; a route already under the prefix is not doubled. Empty uses the discovered HTTPS `opencode.ai` routes. |
 | SearXNG base URL | 8 KiB | flag, `ACODE_SEARXNG_URL`, `searxng_url` | `web_search` backend. Absolute http(s); HTTP only for loopback hosts; userinfo, query, and fragment are rejected; a path prefix is allowed and trailing slashes are trimmed. Empty disables search while the tool remains registered. |
 | Web request timeout | 30 seconds, max 120 | flag, `ACODE_WEB_TIMEOUT`, `web_timeout` | `web_fetch` request bound. Must be positive in every layer; zero, negative, or above 120 seconds is a config error. Independent of `http_timeout`. |
 | `-web-fetch-provider` | `builtin` | flag, `ACODE_WEB_FETCH_PROVIDER`, `web_fetch_provider` | One of `builtin` or `crawl4ai`; selected once at startup with no fallback. |

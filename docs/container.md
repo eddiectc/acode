@@ -304,12 +304,35 @@ fine-grained PAT for the one repository with `Contents: write`,
 
 A gateway is worth it for one reason: the agent container holds a gateway key
 instead of the provider key (§1). `provider_base_url` accepts plain `http` for
-**any** host, and a path prefix is allowed, so both of these work:
+**any** host and is a prefix: its scheme, host, and path prefix replace each
+catalog model route while the model path survives, so one value serves the
+OpenAI-style, Responses, and native Gemini routes and follows a model switch:
 
 ```sh
--e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/v1            # with --network=host
--e ACODE_PROVIDER_BASE_URL=http://litellm:4000/go-native/v1    # pass-through prefix
+-e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/go-native   # with --network=host
+-e ACODE_PROVIDER_BASE_URL=http://litellm:4000/go-native     # pass-through prefix
 ```
+
+The stack sets that value itself, and its LiteLLM target is the upstream origin
+`https://opencode.ai`, so `/go-native/inference/go/openai/v1/...` and
+`/go-native/inference/go/google/v1beta/models/<id>` reach the same routes
+upstream. That target is a wider pass-through than a single API base: every
+path under `/go-native` reaches the origin with the provider key attached, so
+keep the gateway bound to loopback and treat its master key as a spending
+credential.
+
+A session created before `provider_base_url` became a prefix records an older
+gateway base such as `.../go-native/v1`; resume inherits that route as recorded,
+so pass `-model <id>` once on the CLI to re-derive the catalog path. Changing
+the prefix path leaves every recorded session carrying the old prefix the same
+way: re-derive each one with `-model <id>`, or in the TUI pick another model
+and back in the picker. A port-only move needs no
+migration because the path prefix is unchanged. The compose stack also requires
+a binary that rewrites catalog routes under the prefix: use the release that
+ships the change, or build a local binary image and point `ACODE_IMAGE` at it
+([§6](#6-building-the-image)). An older binary treats the value as a fixed base
+URL, appends only the dialect method path, and cannot route the native Gemini
+model resource path through the gateway.
 
 The model ID still has to exist in models.dev, which fixes the dialect, context
 window, and limits, so a name that exists only in the gateway is a startup error
@@ -449,7 +472,9 @@ identity committed; without it, `git commit` failed as documented. With
 the default checking level, while an empty or wrong `known_hosts` failed.
 `settings.yml` was checked against the SearXNG source, and each port variable
 moves its publish, listener, healthcheck, and acode's URL together. The gateway
-claims were read from the LiteLLM source; the gateway was not started.
+claims were read from the LiteLLM source; the gateway was not started with the
+origin target, so the OpenAI-style and Gemini paths, query-string forwarding,
+and SSE streaming through it are unverified upstream.
 
 Not verified: a `docker build` and `docker run` (the run above was rootless
 Podman); a TUI session on a real terminal; a real-provider run through the

@@ -159,8 +159,8 @@ func TestConfigDefaults(t *testing.T) {
 	if cfg.Limits != (agent.Limits{}) {
 		t.Errorf("Limits = %+v, want zero before resolution", cfg.Limits)
 	}
-	if cfg.maxContextSet || cfg.maxOutputSet || cfg.baseURLSet {
-		t.Errorf("explicit flags = context %t output %t base %t, want all false", cfg.maxContextSet, cfg.maxOutputSet, cfg.baseURLSet)
+	if cfg.maxContextSet || cfg.maxOutputSet || cfg.ProviderBaseURL != "" {
+		t.Errorf("explicit flags = context %t output %t base prefix %q, want all unset", cfg.maxContextSet, cfg.maxOutputSet, cfg.ProviderBaseURL)
 	}
 	if !cfg.modelSet {
 		t.Error("modelSet = false, want true for -model")
@@ -226,11 +226,8 @@ func TestConfigEnvFlagPrecedence(t *testing.T) {
 	if !cfg.maxContextSet {
 		t.Error("maxContextSet = false, want true for -max-context-tokens")
 	}
-	if cfg.BaseURL != "http://flag.example/v1" {
-		t.Errorf("BaseURL = %q, want flag value %q", cfg.BaseURL, "http://flag.example/v1")
-	}
-	if !cfg.baseURLSet {
-		t.Error("baseURLSet = false, want true for -provider-base-url")
+	if cfg.ProviderBaseURL != "http://flag.example/v1" {
+		t.Errorf("ProviderBaseURL = %q, want flag value %q", cfg.ProviderBaseURL, "http://flag.example/v1")
 	}
 	if cfg.Token != "env-token" {
 		t.Errorf("Token = %q, want environment value %q", cfg.Token, "env-token")
@@ -267,8 +264,8 @@ func TestConfigEnvOverridesDefaults(t *testing.T) {
 	if cfg.MaxContextTokens != 100_000 {
 		t.Errorf("MaxContextTokens = %d, want environment value 100000", cfg.MaxContextTokens)
 	}
-	if cfg.BaseURL != "http://env.example/v1" {
-		t.Errorf("BaseURL = %q, want environment value", cfg.BaseURL)
+	if cfg.ProviderBaseURL != "http://env.example/v1" {
+		t.Errorf("ProviderBaseURL = %q, want environment value", cfg.ProviderBaseURL)
 	}
 	if cfg.Token != "env-token" {
 		t.Errorf("Token = %q, want environment value", cfg.Token)
@@ -911,33 +908,33 @@ func TestConfigBaseURL(t *testing.T) {
 
 	t.Run("parse leaves it unset", func(t *testing.T) {
 		cfg := cfgTestParseOK(t, common, nil)
-		if cfg.BaseURL != "" {
-			t.Errorf("BaseURL = %q, want empty before discovery", cfg.BaseURL)
+		if cfg.ProviderBaseURL != "" || cfg.BaseURL != "" {
+			t.Errorf("ProviderBaseURL/BaseURL = %q/%q, want empty before discovery", cfg.ProviderBaseURL, cfg.BaseURL)
 		}
 	})
 
 	t.Run("environment", func(t *testing.T) {
 		cfg := cfgTestParseOK(t, common, map[string]string{
-			"ACODE_PROVIDER_BASE_URL": "http://env.example/v1",
+			"ACODE_PROVIDER_BASE_URL": "http://env.example/go-native",
 		})
-		if cfg.BaseURL != "http://env.example/v1" {
-			t.Errorf("BaseURL = %q, want environment override", cfg.BaseURL)
+		if cfg.ProviderBaseURL != "http://env.example/go-native" {
+			t.Errorf("ProviderBaseURL = %q, want environment override", cfg.ProviderBaseURL)
 		}
 	})
 
 	t.Run("loopback accepted", func(t *testing.T) {
 		cfg := cfgTestParseOK(t, append(append([]string{}, common...), "-provider-base-url", "http://127.0.0.1:1234/v1"), nil)
-		if cfg.BaseURL != "http://127.0.0.1:1234/v1" {
-			t.Errorf("BaseURL = %q", cfg.BaseURL)
+		if cfg.ProviderBaseURL != "http://127.0.0.1:1234/v1" {
+			t.Errorf("ProviderBaseURL = %q", cfg.ProviderBaseURL)
 		}
 	})
 
-	t.Run("explicit wins over discovery", func(t *testing.T) {
-		args := append(append([]string{}, common...), "-provider-base-url", "http://127.0.0.1:1234/v1")
+	t.Run("prefix routes the catalog path", func(t *testing.T) {
+		args := append(append([]string{}, common...), "-provider-base-url", "http://127.0.0.1:1234/go-native")
 		cfg := cfgTestParseOK(t, args, nil)
 		cfg, _ = cfgTestResolve(t, cfg, fake)
-		if cfg.BaseURL != "http://127.0.0.1:1234/v1" {
-			t.Errorf("BaseURL = %q, want the explicit loopback override", cfg.BaseURL)
+		if want := "http://127.0.0.1:1234/go-native/inference/go/openai/v1"; cfg.BaseURL != want {
+			t.Errorf("BaseURL = %q, want %q", cfg.BaseURL, want)
 		}
 	})
 
@@ -952,6 +949,161 @@ func TestConfigBaseURL(t *testing.T) {
 			err := cfgTestParseErr(t, append(append([]string{}, common...), "-provider-base-url", raw), nil)
 			if !strings.Contains(err.Error(), "provider base URL") {
 				t.Errorf("error = %q, want base URL error", err)
+			}
+		})
+	}
+}
+
+func TestConfigBaseURLPrefixRoutesModels(t *testing.T) {
+	t.Parallel()
+	fake := startFakeModelsDev(t)
+	const prefix = "http://127.0.0.1:4000/go-native"
+
+	t.Run("routes gemini model resource path", func(t *testing.T) {
+		args := cfgTestArgs(t, "-model", "gemini-4-argon")
+		cfg := cfgTestParseOK(t, args, map[string]string{"ACODE_PROVIDER_BASE_URL": prefix})
+		cfg, _ = cfgTestResolve(t, cfg, fake)
+		want := prefix + "/inference/go/google/v1beta/models/gemini-4-argon"
+		if cfg.BaseURL != want {
+			t.Errorf("BaseURL = %q, want %q", cfg.BaseURL, want)
+		}
+		if cfg.Dialect != model.DialectGemini {
+			t.Errorf("Dialect = %q, want %q", cfg.Dialect, model.DialectGemini)
+		}
+		if cfg.ProviderBaseURL != prefix {
+			t.Errorf("ProviderBaseURL = %q, want %q", cfg.ProviderBaseURL, prefix)
+		}
+	})
+
+	t.Run("routes openai base path", func(t *testing.T) {
+		args := cfgTestArgs(t, "-model", "deepseek-v4.1-flash")
+		cfg := cfgTestParseOK(t, args, map[string]string{"ACODE_PROVIDER_BASE_URL": prefix})
+		cfg, _ = cfgTestResolve(t, cfg, fake)
+		want := prefix + "/inference/go/openai/v1"
+		if cfg.BaseURL != want {
+			t.Errorf("BaseURL = %q, want %q", cfg.BaseURL, want)
+		}
+	})
+
+	t.Run("model switch re-derives the route", func(t *testing.T) {
+		args := cfgTestArgs(t, "-model", "deepseek-v4.1-flash")
+		cfg := cfgTestParseOK(t, args, map[string]string{"ACODE_PROVIDER_BASE_URL": prefix})
+		cfg, _ = cfgTestResolve(t, cfg, fake)
+		source, err := newCatalogSource(cfg)
+		if err != nil {
+			t.Fatalf("newCatalogSource: %v", err)
+		}
+		cat, err := source.Load(t.Context(), cfg.Provider)
+		if err != nil {
+			t.Fatalf("catalog load: %v", err)
+		}
+		gemini, err := cat.Lookup("gemini-4-argon")
+		if err != nil {
+			t.Fatalf("lookup gemini: %v", err)
+		}
+		if err := applyCatalogModel(&cfg, gemini, nil); err != nil {
+			t.Fatalf("applyCatalogModel(gemini): %v", err)
+		}
+		if want := prefix + "/inference/go/google/v1beta/models/gemini-4-argon"; cfg.BaseURL != want {
+			t.Errorf("gemini BaseURL = %q, want %q", cfg.BaseURL, want)
+		}
+		deepseek, err := cat.Lookup("deepseek-v4.1-flash")
+		if err != nil {
+			t.Fatalf("lookup deepseek: %v", err)
+		}
+		if err := applyCatalogModel(&cfg, deepseek, nil); err != nil {
+			t.Fatalf("applyCatalogModel(deepseek): %v", err)
+		}
+		if want := prefix + "/inference/go/openai/v1"; cfg.BaseURL != want {
+			t.Errorf("deepseek BaseURL = %q, want %q", cfg.BaseURL, want)
+		}
+	})
+
+	t.Run("flag wins over environment", func(t *testing.T) {
+		args := cfgTestArgs(t, "-provider-base-url", "http://127.0.0.1:5000/go-native")
+		cfg := cfgTestParseOK(t, args, map[string]string{"ACODE_PROVIDER_BASE_URL": prefix})
+		if cfg.ProviderBaseURL != "http://127.0.0.1:5000/go-native" {
+			t.Errorf("ProviderBaseURL = %q, want flag value", cfg.ProviderBaseURL)
+		}
+	})
+
+	t.Run("invalid environment rejected", func(t *testing.T) {
+		err := cfgTestParseErr(t, cfgTestArgs(t), map[string]string{
+			"ACODE_PROVIDER_BASE_URL": "ftp://prefix.example/go-native",
+		})
+		if !strings.Contains(err.Error(), "ACODE_PROVIDER_BASE_URL") {
+			t.Errorf("error = %q, want environment variable name", err)
+		}
+	})
+
+	t.Run("invalid config file rejected even under a flag", func(t *testing.T) {
+		path := writeConfigFile(t, `{"provider_base_url":"ftp://prefix.example/go-native"}`)
+		err := cfgTestParseErr(t, append(cfgTestArgs(t), "-provider-base-url", "http://flag.example/go-native", "-config", path), nil)
+		if !strings.Contains(err.Error(), "provider_base_url") {
+			t.Errorf("error = %q, want config key error", err)
+		}
+	})
+}
+
+func TestModelBaseURLRoute(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		base     string
+		override string
+		want     string
+	}{
+		{
+			name:     "gemini resource path",
+			base:     testGeminiModelRoute,
+			override: "http://127.0.0.1:4000/go-native",
+			want:     "http://127.0.0.1:4000/go-native/inference/go/google/v1beta/models/gemini-4-argon",
+		},
+		{
+			name:     "openai base path with trailing slash override",
+			base:     testCatalogBaseURL,
+			override: "http://127.0.0.1:4000/go-native/",
+			want:     "http://127.0.0.1:4000/go-native/inference/go/openai/v1",
+		},
+		{
+			name:     "root override",
+			base:     testGeminiModelRoute,
+			override: "http://127.0.0.1:4000",
+			want:     "http://127.0.0.1:4000/inference/go/google/v1beta/models/gemini-4-argon",
+		},
+		{
+			name:     "escaped model ID preserved",
+			base:     "https://opencode.ai/inference/go/google/v1beta/models/a%2Fb",
+			override: "http://127.0.0.1:4000/go-native",
+			want:     "http://127.0.0.1:4000/go-native/inference/go/google/v1beta/models/a%2Fb",
+		},
+		{
+			name:     "already routed is unchanged",
+			base:     "http://127.0.0.1:4000/go-native/inference/go/google/v1beta/models/gemini-4-argon",
+			override: "http://127.0.0.1:4000/go-native",
+			want:     "http://127.0.0.1:4000/go-native/inference/go/google/v1beta/models/gemini-4-argon",
+		},
+		{
+			name:     "moved prefix port reattaches once",
+			base:     "http://127.0.0.1:4000/go-native/inference/go/openai/v1",
+			override: "http://127.0.0.1:5000/go-native",
+			want:     "http://127.0.0.1:5000/go-native/inference/go/openai/v1",
+		},
+		{
+			name:     "path equal to the prefix is not doubled",
+			base:     "http://127.0.0.1:4000/go-native",
+			override: "http://127.0.0.1:5000/go-native",
+			want:     "http://127.0.0.1:5000/go-native/",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := routeModelBaseURL(tc.base, tc.override)
+			if err != nil {
+				t.Fatalf("routeModelBaseURL: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("routeModelBaseURL(%q, %q) = %q, want %q", tc.base, tc.override, got, tc.want)
 			}
 		})
 	}

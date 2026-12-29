@@ -87,8 +87,8 @@ against a temporary workspace and state directory. The standard harness:
 
 - sets `ACODE_MODELS_DEV_URL` to an `httptest` models.dev fixture;
 - sets `-provider-base-url` or `ACODE_PROVIDER_BASE_URL` to an `httptest`
-  provider that serves Chat Completions, Responses, or Gemini generateContent,
-  buffered or SSE;
+  provider prefix that serves Chat Completions, Responses, or Gemini
+  generateContent under the catalog paths, buffered or SSE;
 - sets `ACODE_STATE_DIR`/`-state-dir` to a temporary directory;
 - runs with a fake `HOME` where needed, and asserts stdout, stderr, exit code,
   session log contents, and the absence of leaked child processes.

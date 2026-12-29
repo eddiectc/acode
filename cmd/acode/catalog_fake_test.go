@@ -13,6 +13,10 @@ import (
 // provider. New sessions must discover exactly this value.
 const testCatalogBaseURL = "https://opencode.ai/inference/go/openai/v1"
 
+// testOpenAIRoutePath is the OpenAI-style catalog path under opencode.ai,
+// which a provider base URL prefix keeps when routing through a gateway.
+const testOpenAIRoutePath = "/inference/go/openai/v1"
+
 // testGeminiCatalogBaseURL is the documented Google base for the opencode-go
 // provider. The SDK derives a model resource route from it by appending
 // /models/<id>.
@@ -20,6 +24,12 @@ const testGeminiCatalogBaseURL = "https://opencode.ai/inference/go/google/v1beta
 
 // testGeminiModelPath is the model resource path under the Google base.
 const testGeminiModelPath = "/models/gemini-4-argon"
+
+// testGeminiBasePath is the Google catalog path under opencode.ai.
+const testGeminiBasePath = "/inference/go/google/v1beta"
+
+// testGeminiRoutePath is the full gemini-4-argon path under opencode.ai.
+const testGeminiRoutePath = testGeminiBasePath + testGeminiModelPath
 
 // testGeminiModelRoute is the discovered model resource route for
 // gemini-4-argon.

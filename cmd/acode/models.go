@@ -259,6 +259,47 @@ func usableCatalogModel(cat model.Catalog, id string) (model.CatalogModel, error
 	return m, nil
 }
 
+// routeModelBaseURL rewrites one catalog model base URL under the provider
+// base URL override: the override's scheme, host, and path prefix replace the
+// catalog route's while the model path survives, including any percent-escaped
+// Gemini resource ID. A recorded route that already carries the override
+// prefix has it stripped before reattachment, so a model switch or a gateway
+// port change never doubles the prefix.
+func routeModelBaseURL(modelBaseURL, providerBaseURL string) (string, error) {
+	base, err := url.Parse(modelBaseURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid model base URL %q: %w", modelBaseURL, err)
+	}
+	override, err := url.Parse(providerBaseURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid provider base URL %q: %w", providerBaseURL, err)
+	}
+	prefix := strings.TrimRight(override.EscapedPath(), "/")
+	path := base.EscapedPath()
+	if prefix != "" && (path == prefix || strings.HasPrefix(path, prefix+"/")) {
+		path = strings.TrimPrefix(path, prefix)
+	}
+	if path == "" {
+		path = "/"
+	} else if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	escaped := prefix + path
+	unescaped, err := url.PathUnescape(escaped)
+	if err != nil {
+		return "", fmt.Errorf("join provider base URL %q: %w", providerBaseURL, err)
+	}
+	override.Path = unescaped
+	override.RawPath = ""
+	if override.EscapedPath() != escaped {
+		override.RawPath = escaped
+	}
+	override.RawQuery = ""
+	override.ForceQuery = false
+	override.Fragment = ""
+	return override.String(), nil
+}
+
 // applyCatalogModel applies one discovered model to the effective
 // configuration. An explicit context flag is clamped to the model window and
 // remains the value used when the TUI switches models again.
@@ -268,8 +309,14 @@ func applyCatalogModel(cfg *config, m model.CatalogModel, warn func(string)) err
 	}
 	cfg.Model = m.ID
 	cfg.Dialect = m.Dialect
-	if !cfg.baseURLSet {
+	if cfg.ProviderBaseURL == "" {
 		cfg.BaseURL = m.BaseURL
+	} else {
+		routed, err := routeModelBaseURL(m.BaseURL, cfg.ProviderBaseURL)
+		if err != nil {
+			return fmt.Errorf("model %q: %w", m.ID, err)
+		}
+		cfg.BaseURL = routed
 	}
 	contextWindow := m.ContextWindow
 	if cfg.maxContextSet && cfg.maxContextValue < contextWindow {
@@ -420,11 +467,22 @@ func applySessionDefaults(ctx context.Context, cfg *config, state agent.State, s
 	if cfg.Workspace == "" {
 		return errors.New("session does not record a workspace; set -workspace")
 	}
-	if !cfg.baseURLSet && cfg.BaseURL == "" {
-		cfg.BaseURL = state.BaseURL
-	}
 	if cfg.BaseURL == "" {
-		cfg.BaseURL = model.DefaultBaseURL
+		if state.BaseURL != "" {
+			cfg.BaseURL = state.BaseURL
+		} else {
+			cfg.BaseURL = model.DefaultBaseURL
+		}
+	}
+	if err := validateBaseURL(cfg.BaseURL); err != nil {
+		return err
+	}
+	if cfg.ProviderBaseURL != "" {
+		routed, err := routeModelBaseURL(cfg.BaseURL, cfg.ProviderBaseURL)
+		if err != nil {
+			return err
+		}
+		cfg.BaseURL = routed
 	}
 	if err := validateBaseURL(cfg.BaseURL); err != nil {
 		return err

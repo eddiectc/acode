@@ -290,24 +290,26 @@ func TestBinaryRunsAllDialects(t *testing.T) {
 		context    int
 		inputLimit int
 		advertised int
-		baseURL    func(server string) string
+		basePath   string
 		path       string
 		first      map[string]any
 		final      map[string]any
 	}{
 		{
 			model: "deepseek-v4.1-flash", dialect: "openai-chat", context: 1_000_000, inputLimit: 0, advertised: 384_000,
-			path: "/chat/completions", first: chatToolCallResponse(), final: chatFinalResponse("chat done"),
+			basePath: testOpenAIRoutePath,
+			path:     testOpenAIRoutePath + "/chat/completions", first: chatToolCallResponse(), final: chatFinalResponse("chat done"),
 		},
 		{
 			model: "crouton-alpha-free", dialect: "openai-responses", context: 200_000, inputLimit: 0, advertised: 8_192,
-			path: "/responses", first: responsesToolCallResponse(), final: responsesFinalResponse("responses done"),
+			basePath: testOpenAIRoutePath,
+			path:     testOpenAIRoutePath + "/responses", first: responsesToolCallResponse(), final: responsesFinalResponse("responses done"),
 		},
 		{
 			model: "gemini-4-argon", dialect: "gemini", context: 1_048_576, inputLimit: 0, advertised: 65_536,
-			baseURL: func(server string) string { return server + "/v1beta" + testGeminiModelPath },
-			path:    "/v1beta" + testGeminiModelPath + ":generateContent",
-			first:   geminiToolCallResponse(), final: geminiFinalResponse("gemini done"),
+			basePath: testGeminiRoutePath,
+			path:     testGeminiRoutePath + ":generateContent",
+			first:    geminiToolCallResponse(), final: geminiFinalResponse("gemini done"),
 		},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
@@ -340,11 +342,8 @@ func TestBinaryRunsAllDialects(t *testing.T) {
 				t.Fatal(err)
 			}
 			stateDir := filepath.Join(t.TempDir(), "state")
-			baseURL := f.url
-			if tc.baseURL != nil {
-				baseURL = tc.baseURL(f.url)
-			}
-			run := runHarness(t, bin, workspace, stateDir, baseURL,
+			baseURL := f.url + tc.basePath
+			run := runHarness(t, bin, workspace, stateDir, f.url,
 				"-batch",
 				"-task", "read hello.txt and finish",
 				"-model", tc.model,
@@ -429,6 +428,114 @@ func TestBinaryRunsAllDialects(t *testing.T) {
 			}
 			if got := stateInfo.Mode().Perm(); got != 0o700 {
 				t.Errorf("state dir mode = %o, want 700", got)
+			}
+		})
+	}
+}
+
+func TestBinaryBaseURLPrefixRoutesModelPaths(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	const basePrefix = "/go-native"
+	cases := []struct {
+		name    string
+		model   string
+		path    string
+		query   string
+		answer  string
+		stream  bool
+		respond func(w http.ResponseWriter)
+	}{
+		{
+			name:   "chat",
+			model:  "deepseek-v4.1-flash",
+			path:   basePrefix + testOpenAIRoutePath + "/chat/completions",
+			answer: "chat done",
+			respond: func(w http.ResponseWriter) {
+				writeJSON(w, 200, chatFinalResponse("chat done"))
+			},
+		},
+		{
+			name:   "responses",
+			model:  "crouton-alpha-free",
+			path:   basePrefix + testOpenAIRoutePath + "/responses",
+			answer: "responses done",
+			respond: func(w http.ResponseWriter) {
+				writeJSON(w, 200, responsesFinalResponse("responses done"))
+			},
+		},
+		{
+			name:   "gemini",
+			model:  "gemini-4-argon",
+			path:   basePrefix + testGeminiRoutePath + ":generateContent",
+			answer: "gemini done",
+			respond: func(w http.ResponseWriter) {
+				writeJSON(w, 200, geminiFinalResponse("gemini done"))
+			},
+		},
+		{
+			name:   "gemini stream",
+			model:  "gemini-4-argon",
+			path:   basePrefix + testGeminiRoutePath + ":streamGenerateContent",
+			query:  "alt=sse",
+			answer: "gemini stream done",
+			stream: true,
+			respond: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				writeSSE(t, w, "", `{"candidates":[{"content":{"role":"model","parts":[{"text":"gemini stream done"}]},"finishReason":"STOP"}]}`)
+				writeSSE(t, w, "", `{"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2}}`)
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+				if r.URL.Path != tc.path {
+					t.Errorf("provider path = %q, want %q", r.URL.Path, tc.path)
+				}
+				if r.URL.RawQuery != tc.query {
+					t.Errorf("provider query = %q, want %q", r.URL.RawQuery, tc.query)
+				}
+				tc.respond(w)
+			})
+			prefix := f.url + basePrefix
+			workspace := t.TempDir()
+			stateDir := filepath.Join(t.TempDir(), "state")
+			args := []string{
+				"-batch",
+				"-task", "say done",
+				"-model", tc.model,
+				"-max-turns", "1",
+			}
+			if tc.stream {
+				args = append(args, "-stream")
+			}
+			run := runHarnessEnv(t, bin, workspace, stateDir, prefix, []string{
+				"ACODE_PROVIDER_TOKEN=test-token",
+			}, args...)
+			if run.exit != 0 {
+				t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
+			}
+			if !strings.Contains(run.stdout, tc.answer) {
+				t.Errorf("stdout = %q, want %q", run.stdout, tc.answer)
+			}
+			wantBase := prefix + strings.TrimSuffix(strings.TrimPrefix(tc.path, basePrefix), map[string]string{
+				"chat":          "/chat/completions",
+				"responses":     "/responses",
+				"gemini":        ":generateContent",
+				"gemini stream": ":streamGenerateContent",
+			}[tc.name])
+			start, _ := recordedSession(t, filepath.Join(stateDir, "sessions", run.id+".jsonl"))
+			if start.BaseURL != wantBase {
+				t.Errorf("session_start base_url = %q, want %q", start.BaseURL, wantBase)
+			}
+			f.mu.Lock()
+			calls := f.calls
+			f.mu.Unlock()
+			if calls != 1 {
+				t.Errorf("provider calls = %d, want 1", calls)
 			}
 		})
 	}

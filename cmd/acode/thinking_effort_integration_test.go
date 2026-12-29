@@ -85,37 +85,34 @@ func TestBinaryNewSessionThinkingEffort(t *testing.T) {
 		name     string
 		model    string
 		dialect  string
-		baseURL  func(server string) string
 		path     string
 		effort   string
 		response map[string]any
 	}{
 		{
 			name: "chat supported", model: "deepseek-v4.1-flash", dialect: "openai-chat",
-			path: "/chat/completions", effort: "high", response: chatFinalResponse("chat done"),
+			path: testOpenAIRoutePath + "/chat/completions", effort: "high", response: chatFinalResponse("chat done"),
 		},
 		{
 			name: "responses supported", model: "gpt-6-luna", dialect: "openai-responses",
-			path: "/responses", effort: "high", response: responsesFinalResponse("responses done"),
+			path: testOpenAIRoutePath + "/responses", effort: "high", response: responsesFinalResponse("responses done"),
 		},
 		{
 			name: "gemini supported", model: "gemini-4-argon", dialect: "gemini",
-			baseURL: func(server string) string { return server + "/v1beta" + testGeminiModelPath },
-			path:    "/v1beta" + testGeminiModelPath + ":generateContent",
-			effort:  "high", response: geminiFinalResponse("gemini done"),
+			path:   testGeminiRoutePath + ":generateContent",
+			effort: "high", response: geminiFinalResponse("gemini done"),
 		},
 		{
 			name: "chat omitted", model: "deepseek-v4.1-flash", dialect: "openai-chat",
-			path: "/chat/completions", response: chatFinalResponse("chat default"),
+			path: testOpenAIRoutePath + "/chat/completions", response: chatFinalResponse("chat default"),
 		},
 		{
 			name: "responses omitted", model: "gpt-6-luna", dialect: "openai-responses",
-			path: "/responses", response: responsesFinalResponse("responses default"),
+			path: testOpenAIRoutePath + "/responses", response: responsesFinalResponse("responses default"),
 		},
 		{
 			name: "gemini omitted", model: "gemini-4-argon", dialect: "gemini",
-			baseURL:  func(server string) string { return server + "/v1beta" + testGeminiModelPath },
-			path:     "/v1beta" + testGeminiModelPath + ":generateContent",
+			path:     testGeminiRoutePath + ":generateContent",
 			response: geminiFinalResponse("gemini default"),
 		},
 	}
@@ -136,11 +133,7 @@ func TestBinaryNewSessionThinkingEffort(t *testing.T) {
 			if tc.effort != "" {
 				args = append(args, "-thinking-effort", tc.effort)
 			}
-			baseURL := f.url
-			if tc.baseURL != nil {
-				baseURL = tc.baseURL(f.url)
-			}
-			run := runHarnessEnv(t, bin, workspace, stateDir, baseURL,
+			run := runHarnessEnv(t, bin, workspace, stateDir, f.url,
 				[]string{"ACODE_MODELS_DEV_URL=" + catalog.URL()}, args...)
 			if run.exit != 0 {
 				t.Fatalf("exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", run.exit, run.stdout, run.stderr)
@@ -406,7 +399,7 @@ func TestBinaryResumeThinkingEffortModelChange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			catalog := startEffortCatalog(t)
 			f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-				if r.URL.Path == "/responses" {
+				if r.URL.Path == testOpenAIRoutePath+"/responses" {
 					writeJSON(w, 200, responsesFinalResponse("changed done"))
 					return
 				}

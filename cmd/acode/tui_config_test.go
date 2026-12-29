@@ -267,6 +267,49 @@ func TestTUIResolveAgentModelCarriesTheImageCapability(t *testing.T) {
 	}
 }
 
+// TestTUIResolveAgentModelRoutesUnderProviderBasePrefix pins delegated-child
+// routing through a non-root provider base prefix: a child on a different
+// model re-derives that model's catalog path under the prefix, while a child on
+// the run's model keeps the run's captured route.
+func TestTUIResolveAgentModelRoutesUnderProviderBasePrefix(t *testing.T) {
+	t.Parallel()
+	const prefix = "http://127.0.0.1:4000/go-native"
+	textOnly := false
+	sel := runSelection{
+		model: "text", dialect: model.DialectChat,
+		baseURL: prefix + testOpenAIRoutePath, imageInput: &textOnly,
+	}
+	host := &tuiHost{
+		cfg: config{
+			ProviderBaseURL: prefix, Model: "text", MaxContextTokens: 200_000,
+			MaxTurns: defaultMaxTurns, MaxTotalTokens: defaultMaxTotalTokens,
+			SessionTimeout: defaultSessionTimeout, ModelTimeout: defaultModelTimeout,
+		},
+		next: sel,
+		catalog: model.Catalog{Models: map[string]model.CatalogModel{
+			"text": {ID: "text", Dialect: model.DialectChat, BaseURL: testCatalogBaseURL, ContextWindow: 200_000, ToolCall: true},
+			"gemini": {
+				ID: "gemini", Dialect: model.DialectGemini, BaseURL: testGeminiModelRoute,
+				ContextWindow: 1_048_576, ToolCall: true,
+			},
+		}},
+	}
+	resolution, err := host.resolveAgentModel(sel, "gemini", "")
+	if err != nil {
+		t.Fatalf("resolveAgentModel(gemini): %v", err)
+	}
+	if resolution.Dialect != string(model.DialectGemini) || resolution.BaseURL != prefix+testGeminiRoutePath {
+		t.Fatalf("gemini child resolution = %+v, want %s%s", resolution, prefix, testGeminiRoutePath)
+	}
+	resolution, err = host.resolveAgentModel(sel, "text", "")
+	if err != nil {
+		t.Fatalf("resolveAgentModel(text): %v", err)
+	}
+	if resolution.BaseURL != sel.baseURL {
+		t.Fatalf("text child BaseURL = %q, want the run's captured %q", resolution.BaseURL, sel.baseURL)
+	}
+}
+
 // TestTUIRunResolverUsesTheCapturedSelection pins the run snapshot: a resolver
 // bound when a run started keeps resolving that run's model and its
 // read_image gate, even after the host's next-run selection has moved on. The

@@ -44,7 +44,7 @@ before the file is read, and a key in the file cannot move its own location.
 ```json
 {
   "model": "deepseek-v4.1-flash",
-  "provider_base_url": "https://opencode.ai/inference/go/v1",
+  "provider_base_url": "http://127.0.0.1:4000/go-native",
   "web_allowed_origins": ["http://127.0.0.1:8888"],
   "max_turns": 40, "http_timeout": "10m", "thinking_effort": "high", "ui_rich": true,
   "image_generation_url": "https://images.example.test/v1", "image_generation_model": "gpt-image-1",
@@ -63,7 +63,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `model` | string | `-model` / `ACODE_MODEL` | Required for a new session. |
 | `provider` | string | `-provider` / `ACODE_PROVIDER` | Only `opencode-go`. |
 | `workspace` | string | `-workspace` / `ACODE_WORKSPACE` | Inherited on resume/fork unless explicit. |
-| `provider_base_url` | string | `-provider-base-url` / `ACODE_PROVIDER_BASE_URL` | Validated like the flag. Replaces the resolved model base URL verbatim; for a Gemini model that is its model resource URL ending in `/models/<id>`. It is pinned across a model switch, so one override cannot serve both an OpenAI-style base and a Gemini model resource URL; clear it to re-derive each model's route. |
+| `provider_base_url` | string | `-provider-base-url` / `ACODE_PROVIDER_BASE_URL` | Validated in every layer as http(s) with a host; userinfo and query/fragment are rejected, and a path prefix is allowed. A prefix, not one fixed API base: its scheme, host, and path prefix replace each catalog model route while the remaining model path survives, including a Gemini model resource path; a route whose path already begins with the prefix is not doubled. One value therefore serves every dialect and is re-derived on a model switch. Empty uses each model's catalog URL directly. |
 | `models_dev_url` | string | `ACODE_MODELS_DEV_URL` | No flag; HTTPS except loopback HTTP. |
 | `searxng_url` | string | `-searxng-url` / `ACODE_SEARXNG_URL` | `web_search` base URL; empty disables search. Absolute http(s); http only for loopback hosts; no userinfo, query, or fragment; a path prefix is allowed; trailing slashes are trimmed; at most 8 KiB. |
 | `web_timeout` | duration | `-web-timeout` / `ACODE_WEB_TIMEOUT` | One `web_fetch` request, including connect, redirects, and body reads. Must be positive and at most 120s; default 30s. Independent of `http_timeout`. |
@@ -271,7 +271,7 @@ deployment, the provider plan, or the task:
 | **Web render endpoint/key/timeout** (unset, unset, 30s) | The sidecar address, its token, and the call bound are deployment facts, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
 | **Web fetch allowed origins** (none) | A local dev server needs its exact origin named by the operator, while the default refusal of loopback, private, and shared addresses stays in force. The list is never widened by model input or fetched content. | flag, env, config |
 | **Image and model generation endpoint/model/key/timeout** (unset, unset, unset, 120s / 300s) | The OpenAI-compatible `generate_image` and `generate_model` providers are deployment facts; the model is required with the endpoint, the key belongs in the environment where possible, and an unset endpoint keeps the tool registered but unusable. | flag, env, config |
-| **Model, provider, base URL, workspace, and thinking effort** (effort unset) | The everyday selectors, plus a per-model reasoning effort an operator reuses across runs. | flag, env, config |
+| **Model, provider, base URL, workspace, and thinking effort** (effort unset) | The everyday selectors, plus a per-model reasoning effort an operator reuses across runs. The base URL is a prefix that keeps each catalog model path, so one value serves every dialect. | flag, env, config |
 
 Intentionally **not** configurable. Each is a container-format or protocol
 invariant; changing one changes what the harness means, not how it is deployed:

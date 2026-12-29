@@ -253,16 +253,15 @@ func (h *tuiHost) ResumeSession(id string) (tui.SessionSnapshot, error) {
 	cfg.ResumeID = canonical
 	cfg.ForkID = ""
 	// A session switch inherits the target's recorded model, base URL, and
-	// thinking effort. Runtime budgets and the explicit provider override stay
-	// on the current invocation, matching -resume.
+	// thinking effort, rewritten under the explicit provider base prefix when
+	// one is set on this invocation. Runtime budgets and that prefix stay on
+	// the current invocation, matching -resume.
 	cfg.modelSet = false
 	cfg.thinkingEffortSet = false
 	// The inherited model is not resolved through the catalog here, so its
 	// image capability is unknown and read_image must let the provider decide.
 	cfg.ImageInput = nil
-	if !cfg.baseURLSet {
-		cfg.BaseURL = ""
-	}
+	cfg.BaseURL = ""
 	// The switch stays in this process's workspace; the engine rejects a
 	// target recorded elsewhere.
 	cfg.Workspace = h.host.Workspace()
