@@ -142,8 +142,9 @@ harness opens the log under `<state>/sessions` with an exclusive lock, validates
 and loads history and counters before closing the current log, so a locked, corrupt,
 or incompatible session leaves the active one untouched. The resumed session
 inherits its recorded model, dialect, base URL, context and output limits, and
-effort; explicit run budgets and timeouts from this invocation stay in effect,
-matching `-resume`. Idle only.
+effort; an explicit provider base URL prefix on this invocation rewrites that
+recorded route, and explicit run budgets and timeouts from this invocation stay
+in effect, matching `-resume`. Idle only.
 
 ### `/quit` and `/exit`
 

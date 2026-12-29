@@ -61,8 +61,15 @@ type config struct {
 	Model     string
 	Provider  string
 	Dialect   model.Dialect
-	BaseURL   string
-	Token     string
+	// ProviderBaseURL is the explicit provider prefix that catalog model
+	// routes are rewritten under: the override's scheme, host, and path prefix
+	// replace the catalog route's while the model path is preserved. Empty
+	// uses each model's catalog URL directly.
+	ProviderBaseURL string
+	// BaseURL is the effective model route sent to the provider: the catalog
+	// model base URL rewritten under ProviderBaseURL when that is set.
+	BaseURL string
+	Token   string
 	// SearXNGURL is the validated web_search base URL. Empty disables search.
 	SearXNGURL string
 	// WebTimeout bounds one web_fetch request, covering connect, redirects,
@@ -198,7 +205,6 @@ type config struct {
 	modelSet          bool
 	providerSet       bool
 	workspaceSet      bool
-	baseURLSet        bool
 	maxTurnsSet       bool
 	maxTotalTokensSet bool
 	maxSubagentsSet   bool
@@ -419,6 +425,11 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	env.thinkingEffortSet = env.thinkingEffort != ""
 
 	var err error
+	if env.baseURLSet {
+		if err := validateBaseURL(env.baseURL); err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_PROVIDER_BASE_URL: %w", err)
+		}
+	}
 	if env.searxngURLSet {
 		env.searxngURL, err = tools.ParseSearXNGURL(env.searxngURL)
 		if err != nil {
@@ -652,7 +663,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	fs.DurationVar(&catalogTimeout, "catalog-timeout", durationOr(env.catalogTimeout, env.catalogTimeoutSet, model.CatalogRequestTimeout), "catalog HTTP request timeout, including body reads (default: ACODE_CATALOG_TIMEOUT, then "+model.CatalogRequestTimeout.String()+"; must be positive)")
 	fs.IntVar(&maxOutputTokens, "max-output-tokens", env.maxOutput, "maximum output tokens per model call (0: no harness cap; negative is invalid)")
 	fs.StringVar(&thinkingEffort, "thinking-effort", env.thinkingEffort, "model-advertised reasoning effort for model calls, or \"default\" to clear (default: ACODE_THINKING_EFFORT)")
-	fs.StringVar(&providerBaseURL, "provider-base-url", env.baseURL, "provider base URL override (default: model catalog; a gemini model takes its model resource URL)")
+	fs.StringVar(&providerBaseURL, "provider-base-url", env.baseURL, "provider base URL prefix; catalog model routes are rewritten under it keeping each model path (default: ACODE_PROVIDER_BASE_URL, then the config file; empty uses the catalog routes)")
 	fs.StringVar(&searxngURL, "searxng-url", env.searxngURL, "SearXNG base URL for web_search (default: ACODE_SEARXNG_URL, then the config file; empty disables search)")
 	fs.DurationVar(&webTimeout, "web-timeout", durationOr(env.webTimeout, env.webTimeoutSet, tools.WebTimeoutDefault), "web_fetch request timeout, including body reads (default: ACODE_WEB_TIMEOUT, then "+tools.WebTimeoutDefault.String()+"; maximum "+tools.WebTimeoutMax.String()+")")
 	webFetchProviderDefault := env.webFetchProvider
@@ -832,7 +843,11 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	workspaceSet := visited["workspace"] || env.workspaceSet || file.Workspace != nil
 	providerBaseURL = layered(providerBaseURL, visited["provider-base-url"], env.baseURL, env.baseURLSet,
 		file.ProviderBaseURL, "").value()
-	baseURLSet := visited["provider-base-url"] || env.baseURLSet || file.ProviderBaseURL != nil
+	if providerBaseURL != "" {
+		if err := validateBaseURL(providerBaseURL); err != nil {
+			return config{}, fmt.Errorf("-provider-base-url: %w", err)
+		}
+	}
 	modelsDevURL := layered("", false, env.modelsDevURL, env.modelsDevURL != "", file.ModelsDevURL, "").value()
 	catalogTimeoutLayer := durationLayer(catalogTimeout, visited["catalog-timeout"], env.catalogTimeout, env.catalogTimeoutSet,
 		file.CatalogTimeout, model.CatalogRequestTimeout)
@@ -1078,6 +1093,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		StateDir:                 state,
 		Model:                    modelName,
 		Provider:                 provider,
+		ProviderBaseURL:          providerBaseURL,
 		Token:                    env.token,
 		SearXNGURL:               searxngURL,
 		WebTimeout:               webTimeoutLayer.value(),
@@ -1129,7 +1145,6 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		modelSet:                 modelSet,
 		providerSet:              providerSet,
 		workspaceSet:             workspaceSet,
-		baseURLSet:               baseURLSet,
 		maxTurnsSet:              maxTurnsLayer.set(),
 		maxTotalTokensSet:        maxTotalTokensLayer.set(),
 		maxSubagentsSet:          maxSubagentsLayer.set(),
@@ -1144,14 +1159,6 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	}
 	if cfg.maxContextSet {
 		cfg.maxContextValue = cfg.MaxContextTokens
-	}
-	if providerBaseURL != "" {
-		cfg.BaseURL = providerBaseURL
-	}
-	if cfg.baseURLSet {
-		if err := validateBaseURL(cfg.BaseURL); err != nil {
-			return config{}, err
-		}
 	}
 	if cfg.workspaceSet {
 		dir, err := resolveWorkspace(workspace)

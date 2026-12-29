@@ -132,6 +132,56 @@ func v1ResumeConfig(t *testing.T, args ...string) config {
 	return cfgTestParseOK(t, append(base, args...), nil)
 }
 
+func TestApplySessionDefaultsRoutesThroughBaseURLPrefix(t *testing.T) {
+	t.Parallel()
+	const prefix = "http://127.0.0.1:4000/go-native"
+
+	t.Run("recorded upstream route is rewritten", func(t *testing.T) {
+		cfg := v1ResumeConfig(t, "-provider-base-url", prefix)
+		if err := applySessionDefaults(t.Context(), &cfg, v1State(), nil, nil); err != nil {
+			t.Fatalf("applySessionDefaults: %v", err)
+		}
+		if want := prefix + "/inference/go/v1"; cfg.BaseURL != want {
+			t.Fatalf("BaseURL = %q, want %q", cfg.BaseURL, want)
+		}
+	})
+
+	t.Run("recorded prefix route is not prefixed twice", func(t *testing.T) {
+		want := prefix + "/inference/go/v1"
+		state := v1State()
+		state.BaseURL = want
+		cfg := v1ResumeConfig(t, "-provider-base-url", prefix)
+		if err := applySessionDefaults(t.Context(), &cfg, state, nil, nil); err != nil {
+			t.Fatalf("applySessionDefaults: %v", err)
+		}
+		if cfg.BaseURL != want {
+			t.Fatalf("BaseURL = %q, want unchanged %q", cfg.BaseURL, want)
+		}
+	})
+
+	t.Run("moved prefix port reattaches the prefix once", func(t *testing.T) {
+		state := v1State()
+		state.BaseURL = prefix + "/inference/go/v1"
+		cfg := v1ResumeConfig(t, "-provider-base-url", "http://127.0.0.1:5000/go-native")
+		if err := applySessionDefaults(t.Context(), &cfg, state, nil, nil); err != nil {
+			t.Fatalf("applySessionDefaults: %v", err)
+		}
+		if want := "http://127.0.0.1:5000/go-native/inference/go/v1"; cfg.BaseURL != want {
+			t.Fatalf("BaseURL = %q, want %q", cfg.BaseURL, want)
+		}
+	})
+
+	t.Run("invalid recorded route is rejected before routing", func(t *testing.T) {
+		state := v1State()
+		state.BaseURL = "https://user:pass@opencode.ai/v1"
+		cfg := v1ResumeConfig(t, "-provider-base-url", prefix)
+		err := applySessionDefaults(t.Context(), &cfg, state, nil, nil)
+		if err == nil || !strings.Contains(err.Error(), "provider base URL") {
+			t.Fatalf("applySessionDefaults = %v, want a base URL validation error", err)
+		}
+	})
+}
+
 func TestApplySessionDefaultsInheritsOffline(t *testing.T) {
 	t.Parallel()
 	cfg := v1ResumeConfig(t)
@@ -326,8 +376,8 @@ func TestApplySessionDefaultsExplicitModelChange(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit base URL wins", func(t *testing.T) {
-		cfg := v1ResumeConfig(t, "-model", "gpt-6-luna", "-provider-base-url", "http://127.0.0.1:4321/v1")
+	t.Run("explicit base prefix routes the catalog path", func(t *testing.T) {
+		cfg := v1ResumeConfig(t, "-model", "gpt-6-luna", "-provider-base-url", "http://127.0.0.1:4321/go-native")
 		cfg.ModelsDevURL = fake.URL()
 		source, err := newCatalogSource(cfg)
 		if err != nil {
@@ -336,8 +386,8 @@ func TestApplySessionDefaultsExplicitModelChange(t *testing.T) {
 		if err := applySessionDefaults(t.Context(), &cfg, v1State(), source, nil); err != nil {
 			t.Fatalf("applySessionDefaults: %v", err)
 		}
-		if cfg.BaseURL != "http://127.0.0.1:4321/v1" {
-			t.Fatalf("BaseURL = %q, want the explicit override", cfg.BaseURL)
+		if want := "http://127.0.0.1:4321/go-native/inference/go/openai/v1"; cfg.BaseURL != want {
+			t.Fatalf("BaseURL = %q, want %q", cfg.BaseURL, want)
 		}
 	})
 
@@ -374,7 +424,7 @@ func TestApplySessionDefaultsOverrides(t *testing.T) {
 		"-state-dir", t.TempDir(),
 		"-model", "crouton-alpha-free",
 		"-workspace", t.TempDir(),
-		"-provider-base-url", "http://override.example/v1",
+		"-provider-base-url", "http://override.example/go-native",
 	}
 	args = append(args, "-max-turns", "200", "-max-total-tokens", "5000000", "-max-context-tokens", "120000", "-max-output-tokens", "4096", "-session-timeout", "2m", "-model-timeout", "3s")
 	cfg := cfgTestParseOK(t, args, nil)
@@ -390,8 +440,8 @@ func TestApplySessionDefaultsOverrides(t *testing.T) {
 	if cfg.Model != "crouton-alpha-free" || cfg.Dialect != model.DialectResponses {
 		t.Fatalf("model/dialect = %q/%q", cfg.Model, cfg.Dialect)
 	}
-	if cfg.BaseURL != "http://override.example/v1" {
-		t.Fatalf("base URL = %q", cfg.BaseURL)
+	if want := "http://override.example/go-native/inference/go/openai/v1"; cfg.BaseURL != want {
+		t.Fatalf("base URL = %q, want %q", cfg.BaseURL, want)
 	}
 	if cfg.MaxTurns != 200 || cfg.MaxTotalTokens != 5_000_000 {
 		t.Fatalf("budgets = %d/%d", cfg.MaxTurns, cfg.MaxTotalTokens)

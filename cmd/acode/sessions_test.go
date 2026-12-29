@@ -368,6 +368,27 @@ func TestSessionOpenFailureExitCodes(t *testing.T) {
 	}
 }
 
+func TestTUIHostResumeRoutesRecordedBaseUnderPrefix(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	workspace := t.TempDir()
+	host, _ := newSessionHost(t, stateDir, workspace)
+	const prefix = "http://127.0.0.1:4000/go-native"
+	host.cfg.ProviderBaseURL = prefix
+	previous := createTestSession(t, stateDir, workspace, "model-previous", "", "earlier task")
+
+	if _, err := host.ResumeSession(previous); err != nil {
+		t.Fatalf("ResumeSession: %v", err)
+	}
+	want := prefix + "/v1"
+	if got := host.host.Spec().BaseURL; got != want {
+		t.Fatalf("resumed BaseURL = %q, want %q", got, want)
+	}
+	if got := host.next.baseURL; got != want {
+		t.Fatalf("next run BaseURL = %q, want %q", got, want)
+	}
+}
+
 func TestTUIHostResumeSessionInheritsRecordedSettings(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()

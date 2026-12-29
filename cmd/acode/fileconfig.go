@@ -218,6 +218,11 @@ func (c fileConfig) validate(path string) error {
 	if err := agent.ValidateAgentOverrides(c.agentOverrides()); err != nil {
 		return fail("%v", err)
 	}
+	if c.ProviderBaseURL != nil && *c.ProviderBaseURL != "" {
+		if err := validateBaseURL(*c.ProviderBaseURL); err != nil {
+			return fail("provider_base_url: %v", err)
+		}
+	}
 	if c.SearXNGURL != nil && *c.SearXNGURL != "" {
 		if _, err := tools.ParseSearXNGURL(*c.SearXNGURL); err != nil {
 			return fail("searxng_url: %v", err)

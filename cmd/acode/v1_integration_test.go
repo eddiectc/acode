@@ -197,7 +197,6 @@ func TestBinaryStreamsAllDialects(t *testing.T) {
 	tests := []struct {
 		name     string
 		model    string
-		baseURL  func(server string) string
 		path     string
 		rawQuery string
 		first    func(t *testing.T, w http.ResponseWriter)
@@ -206,7 +205,7 @@ func TestBinaryStreamsAllDialects(t *testing.T) {
 		{
 			name:  "chat",
 			model: "deepseek-v4.1-flash",
-			path:  "/chat/completions",
+			path:  testOpenAIRoutePath + "/chat/completions",
 			first: func(t *testing.T, w http.ResponseWriter) {
 				writeSSE(t, w, "", `{"choices":[{"index":0,"delta":{"content":"hel"}}]}`)
 			},
@@ -220,7 +219,7 @@ func TestBinaryStreamsAllDialects(t *testing.T) {
 		{
 			name:  "responses",
 			model: "muse-spark-1.3-contributor",
-			path:  "/responses",
+			path:  testOpenAIRoutePath + "/responses",
 			first: func(t *testing.T, w http.ResponseWriter) {
 				writeSSE(t, w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"hel"}`)
 			},
@@ -232,8 +231,7 @@ func TestBinaryStreamsAllDialects(t *testing.T) {
 		{
 			name:     "gemini",
 			model:    "gemini-4-argon",
-			baseURL:  func(server string) string { return server + "/v1beta" + testGeminiModelPath },
-			path:     "/v1beta" + testGeminiModelPath + ":streamGenerateContent",
+			path:     testGeminiRoutePath + ":streamGenerateContent",
 			rawQuery: "alt=sse",
 			first: func(t *testing.T, w http.ResponseWriter) {
 				writeSSE(t, w, "", `{"candidates":[{"content":{"role":"model","parts":[{"text":"hel"}]}}]}`)
@@ -282,11 +280,7 @@ func TestBinaryStreamsAllDialects(t *testing.T) {
 				"-max-context-tokens", "200000",
 			)
 			cmd.Dir = workspace
-			baseURL := f.url
-			if tc.baseURL != nil {
-				baseURL = tc.baseURL(f.url)
-			}
-			cmd.Env = integrationEnv(stateDir, baseURL)
+			cmd.Env = integrationEnv(stateDir, f.url)
 			stdoutPipe, err := cmd.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)

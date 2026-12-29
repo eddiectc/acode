@@ -44,7 +44,11 @@ services:
       # treats as unset, so the config file's model (/settings) or `-model`
       # wins. Set ACODE_MODEL in .env only to pin a model above the file.
       ACODE_MODEL: ${ACODE_MODEL-}
-      ACODE_PROVIDER_BASE_URL: http://127.0.0.1:${LITELLM_PORT:-4000}/go-native/v1
+      # A path prefix, not a single API base: each model's catalog path is
+      # appended beneath it, so one value serves every dialect and survives a
+      # model switch. A native Gemini resource path and the OpenAI-style paths
+      # reach the same gateway.
+      ACODE_PROVIDER_BASE_URL: http://127.0.0.1:${LITELLM_PORT:-4000}/go-native
       ACODE_PROVIDER_TOKEN: ${LITELLM_MASTER_KEY:-sk-acode-local}
       ACODE_SEARXNG_URL: http://127.0.0.1:${SEARXNG_PORT:-8889}
       # builtin, not crawl4ai: a non-empty web_allowed_origins with crawl4ai is

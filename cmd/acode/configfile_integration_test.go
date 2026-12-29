@@ -57,7 +57,7 @@ func TestBinaryReadsConfigFile(t *testing.T) {
 		t.Fatalf("session logs = %v, want 1", files)
 	}
 	start, starts := recordedSession(t, files[0])
-	if start.Model != "deepseek-v4.1-flash" || start.BaseURL != f.url {
+	if start.Model != "deepseek-v4.1-flash" || start.BaseURL != f.url+testOpenAIRoutePath {
 		t.Errorf("session_start model/base URL = %q/%q, want the config values", start.Model, start.BaseURL)
 	}
 	if len(starts) != 1 || starts[0].MaxTurns != 5 {
