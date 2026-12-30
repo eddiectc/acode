@@ -33,7 +33,7 @@ jobs:
   # is not, and the binaries and the image label both use this output.
   version:
     name: Resolve the version
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted]
     outputs:
       value: ${{ steps.version.outputs.value }}
     steps:
@@ -54,7 +54,7 @@ jobs:
   binaries:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: version
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted]
     strategy:
       # A broken platform should not hide the other three.
       fail-fast: false
@@ -100,7 +100,7 @@ jobs:
   image:
     name: Build and publish the image
     needs: [version, binaries]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted]
     permissions:
       contents: read
       packages: write
@@ -168,7 +168,7 @@ jobs:
     # A release is a tag. A main push and a pull request publish no files, and
     # an attestation for them would describe an artifact nobody can download.
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted]
     # A job-level block replaces the workflow-level one, so every permission the
     # attestation and the release upload need has to be listed again.
     permissions:
