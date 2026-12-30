@@ -85,7 +85,7 @@ Opens the help overlay, idle or running. `Esc` closes it.
 
 Reports the active provider in the status line and opens the details overlay, which
 shows the provider and base URL under configuration. Informational only:
-`-provider`/`ACODE_PROVIDER` selects `opencode-go` at process start, so there is no
+`-provider`/`ACODE_PROVIDER` selects the provider catalog key at process start (`opencode-go` default, `unorouter` supported), so there is no
 in-session switch, and an explicit provider on resume or fork must match the recorded
 one.
 

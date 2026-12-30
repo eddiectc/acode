@@ -36,7 +36,7 @@ func configSettingDefs() []configSettingDef {
 		{key: "model", label: "model", kind: tui.SettingText,
 			hint: "new sessions only; resume and fork keep the recorded model"},
 		{key: "provider", label: "provider", kind: tui.SettingText,
-			hint: "only opencode-go is supported"},
+			hint: "supported: opencode-go, unorouter"},
 		{key: "workspace", label: "workspace", kind: tui.SettingText,
 			hint: "the current session keeps the workspace it opened"},
 		{key: "provider_base_url", label: "provider base URL", kind: tui.SettingText,

@@ -97,8 +97,21 @@ func defaultFakeCatalogModels() map[string]fakeCatalogModel {
 	}
 }
 
-// catalogPayload renders a models.dev api.json body for the opencode-go
-// provider.
+const (
+	testUnoRouterBaseURL = "https://api.unorouter.com/v1"
+)
+
+// defaultUnoRouterCatalogModels is a small unorouter fixture. Models use the
+// real unorouter host shape; the sample IDs mirror models.dev names.
+func defaultUnoRouterCatalogModels() map[string]fakeCatalogModel {
+	return map[string]fakeCatalogModel{
+		"minimax-m2.7":           testCatalogModel("MiniMax M2.7", "@ai-sdk/openai-compatible", 200_000, 0, 8_192),
+		"deepseek-v4-flash:free": testCatalogModel("DeepSeek V4 Flash Free", "@ai-sdk/openai-compatible", 1_000_000, 0, 128_000),
+	}
+}
+
+// catalogPayload renders a models.dev api.json body containing the opencode-go
+// and unorouter providers.
 func catalogPayload(models map[string]fakeCatalogModel) []byte {
 	encoded := make(map[string]any, len(models))
 	for id, m := range models {
@@ -155,11 +168,45 @@ func catalogPayload(models map[string]fakeCatalogModel) []byte {
 		}
 		encoded[id] = entry
 	}
+	unoEncoded := make(map[string]any)
+	for id, m := range defaultUnoRouterCatalogModels() {
+		outputMods := m.OutputMods
+		if outputMods == nil {
+			outputMods = []string{"text"}
+		}
+		limit := map[string]any{}
+		if m.Context > 0 {
+			limit["context"] = m.Context
+		}
+		if m.Input > 0 {
+			limit["input"] = m.Input
+		}
+		if m.Output > 0 {
+			limit["output"] = m.Output
+		}
+		entry := map[string]any{"name": m.Name, "tool_call": m.ToolCall, "limit": limit, "modalities": map[string]any{"output": outputMods}}
+		if m.SDK != "" || m.API != "" {
+			provider := map[string]any{}
+			if m.SDK != "" {
+				provider["npm"] = m.SDK
+			}
+			if m.API != "" {
+				provider["api"] = m.API
+			}
+			entry["provider"] = provider
+		}
+		unoEncoded[id] = entry
+	}
 	document := map[string]any{
 		providerName: map[string]any{
 			"npm":    "@ai-sdk/openai-compatible",
 			"api":    testCatalogBaseURL,
 			"models": encoded,
+		},
+		providerUnorouter: map[string]any{
+			"npm":    "@ai-sdk/openai-compatible",
+			"api":    testUnoRouterBaseURL,
+			"models": unoEncoded,
 		},
 	}
 	body, err := json.Marshal(document)

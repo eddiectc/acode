@@ -309,14 +309,23 @@ catalog model route while the model path survives, so one value serves the
 OpenAI-style, Responses, and native Gemini routes and follows a model switch:
 
 ```sh
+# opencode-go (default)
+-e ACODE_PROVIDER=opencode-go
 -e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/go-native   # with --network=host
 -e ACODE_PROVIDER_BASE_URL=http://litellm:4000/go-native     # pass-through prefix
+
+# unorouter (set UNO_API_KEY for litellm; leave OPENCODE_API_KEY unset if unused)
+-e ACODE_PROVIDER=unorouter
+-e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/uno-native  # with --network=host
+-e ACODE_PROVIDER_BASE_URL=http://litellm:4000/uno-native    # pass-through prefix
 ```
 
-The stack sets that value itself, and its LiteLLM target is the upstream origin
-`https://opencode.ai`, so `/go-native/inference/go/openai/v1/...` and
+The stack sets that value itself. For `opencode-go` the LiteLLM target is the
+upstream origin `https://opencode.ai` and the prefix is `/go-native`, so
+`/go-native/inference/go/openai/v1/...` and
 `/go-native/inference/go/google/v1beta/models/<id>` reach the same routes
-upstream. That target is a wider pass-through than a single API base: every
+upstream. For `unorouter` the target is `https://api.unorouter.com` and the
+prefix is `/uno-native` (the catalog model path is appended after the prefix). That target is a wider pass-through than a single API base: every
 path under `/go-native` reaches the origin with the provider key attached, so
 keep the gateway bound to loopback and treat its master key as a spending
 credential.

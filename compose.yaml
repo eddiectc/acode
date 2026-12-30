@@ -44,11 +44,15 @@ services:
       # treats as unset, so the config file's model (/settings) or `-model`
       # wins. Set ACODE_MODEL in .env only to pin a model above the file.
       ACODE_MODEL: ${ACODE_MODEL-}
+      # Provider catalog key. Supported: opencode-go (default), unorouter.
+      # The matching upstream key must be set for litellm below.
+      ACODE_PROVIDER: ${ACODE_PROVIDER:-opencode-go}
       # A path prefix, not a single API base: each model's catalog path is
       # appended beneath it, so one value serves every dialect and survives a
       # model switch. A native Gemini resource path and the OpenAI-style paths
-      # reach the same gateway.
-      ACODE_PROVIDER_BASE_URL: http://127.0.0.1:${LITELLM_PORT:-4000}/go-native
+      # reach the same gateway. Default routes opencode-go through /go-native;
+      # set to http://127.0.0.1:${LITELLM_PORT:-4000}/uno-native for unorouter.
+      ACODE_PROVIDER_BASE_URL: ${ACODE_PROVIDER_BASE_URL:-http://127.0.0.1:${LITELLM_PORT:-4000}/go-native}
       ACODE_PROVIDER_TOKEN: ${LITELLM_MASTER_KEY:-sk-acode-local}
       ACODE_SEARXNG_URL: http://127.0.0.1:${SEARXNG_PORT:-8889}
       # builtin, not crawl4ai: a non-empty web_allowed_origins with crawl4ai is
@@ -112,8 +116,9 @@ services:
     command: ["--config", "/etc/litellm/config.yaml", "--host", "0.0.0.0", "--port", "${LITELLM_PORT:-4000}"]
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-acode-local}
-      # Only this service sees the real provider key.
+      # Only this service sees the real provider keys.
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      UNO_API_KEY: ${UNO_API_KEY:-}
     ports:
       - "127.0.0.1:${LITELLM_PORT:-4000}:${LITELLM_PORT:-4000}"
     volumes:

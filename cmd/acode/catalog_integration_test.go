@@ -191,8 +191,32 @@ func TestBinaryListModelsUnknownProviderExitsTwo(t *testing.T) {
 	if exit != exitConfig {
 		t.Fatalf("exit = %d, want %d\nstderr:\n%s", exit, exitConfig, stderr)
 	}
-	if !strings.Contains(stderr, "opencode-go") {
-		t.Fatalf("stderr does not list the supported provider:\n%s", stderr)
+	if !strings.Contains(stderr, "opencode-go") || !strings.Contains(stderr, "unorouter") {
+		t.Fatalf("stderr does not list the supported providers:\n%s", stderr)
+	}
+	assertNoSessionFiles(t, stateDir)
+}
+
+func TestBinaryListModelsUnorouterProvider(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	fake := startFakeModelsDev(t)
+	stateDir := filepath.Join(t.TempDir(), "state")
+	extra := []string{"ACODE_MODELS_DEV_URL=" + fake.URL(), "ACODE_PROVIDER_TOKEN="}
+
+	stdout, stderr, exit := runHarnessRawEnv(t, bin, t.TempDir(), stateDir, "", extra, nil,
+		"-list-models", "-provider", "unorouter")
+	if exit != 0 {
+		t.Fatalf("exit = %d, want 0\nstderr:\n%s", exit, stderr)
+	}
+	if !strings.Contains(stdout, "minimax-m2.7") || !strings.Contains(stdout, "deepseek-v4-flash:free") {
+		t.Fatalf("stdout missing unorouter models:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "deepseek-v4.1-flash") {
+		t.Fatalf("stdout unexpectedly contains opencode-go model:\n%s", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
 	}
 	assertNoSessionFiles(t, stateDir)
 }

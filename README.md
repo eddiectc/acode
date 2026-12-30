@@ -50,7 +50,7 @@ Each area links to the reference that owns its detail.
 - **Terminal workbench** — rich Markdown, workspace images, foldable thinking
   and tool blocks, a todo panel, and every key and command behind `F1`
   ([tui.md](docs/tui.md), [commands.md](docs/commands.md)).
-- **Models and thinking effort** — the `opencode-go` provider, a models.dev
+- **Models and thinking effort** — the `opencode-go` (default) and `unorouter` providers, a models.dev
   catalog with model and effort pickers, and a per-run reasoning effort
   ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md)).
 - **Sessions** — append-only v2 JSONL logs, `-resume`, `-fork`, and `/new`
