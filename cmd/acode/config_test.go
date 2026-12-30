@@ -602,6 +602,12 @@ func TestConfigProviderSelection(t *testing.T) {
 			t.Fatalf("provider = %q explicit = %t", cfg.Provider, cfg.providerSet)
 		}
 	})
+	t.Run("unorouter flag", func(t *testing.T) {
+		cfg := cfgTestParseOK(t, append(cfgTestBaseArgs(t), "-provider", providerUnorouter), nil)
+		if cfg.Provider != providerUnorouter || !cfg.providerSet {
+			t.Fatalf("provider = %q explicit = %t", cfg.Provider, cfg.providerSet)
+		}
+	})
 	t.Run("environment", func(t *testing.T) {
 		cfg := cfgTestParseOK(t, cfgTestBaseArgs(t), map[string]string{"ACODE_PROVIDER": providerName})
 		if cfg.Provider != providerName || !cfg.providerSet {
@@ -610,7 +616,7 @@ func TestConfigProviderSelection(t *testing.T) {
 	})
 	t.Run("unknown flag", func(t *testing.T) {
 		err := cfgTestParseErr(t, append(cfgTestBaseArgs(t), "-provider", "other"), nil)
-		if !strings.Contains(err.Error(), "unsupported provider") || !strings.Contains(err.Error(), providerName) {
+		if !strings.Contains(err.Error(), "unsupported provider") || !strings.Contains(err.Error(), providerName) || !strings.Contains(err.Error(), providerUnorouter) {
 			t.Fatalf("error = %q, want supported provider list", err)
 		}
 	})

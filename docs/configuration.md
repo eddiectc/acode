@@ -44,6 +44,7 @@ before the file is read, and a key in the file cannot move its own location.
 ```json
 {
   "model": "deepseek-v4.1-flash",
+  "provider": "opencode-go",
   "provider_base_url": "http://127.0.0.1:4000/go-native",
   "web_allowed_origins": ["http://127.0.0.1:8888"],
   "max_turns": 40, "http_timeout": "10m", "thinking_effort": "high", "ui_rich": true,
@@ -61,7 +62,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | Key | Type | Maps to | Notes |
 |---|---|---|---|
 | `model` | string | `-model` / `ACODE_MODEL` | Required for a new session. |
-| `provider` | string | `-provider` / `ACODE_PROVIDER` | Only `opencode-go`. |
+| `provider` | string | `-provider` / `ACODE_PROVIDER` | `opencode-go` (default) or `unorouter`. |
 | `workspace` | string | `-workspace` / `ACODE_WORKSPACE` | Inherited on resume/fork unless explicit. |
 | `provider_base_url` | string | `-provider-base-url` / `ACODE_PROVIDER_BASE_URL` | Validated in every layer as http(s) with a host; userinfo and query/fragment are rejected, and a path prefix is allowed. A prefix, not one fixed API base: its scheme, host, and path prefix replace each catalog model route while the remaining model path survives, including a Gemini model resource path; a route whose path already begins with the prefix is not doubled. One value therefore serves every dialect and is re-derived on a model switch. Empty uses each model's catalog URL directly. |
 | `models_dev_url` | string | `ACODE_MODELS_DEV_URL` | No flag; HTTPS except loopback HTTP. |

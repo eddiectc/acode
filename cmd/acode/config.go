@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	providerName = "opencode-go"
+	providerName      = "opencode-go"
+	providerUnorouter = "unorouter"
 
 	// Run budgets default to unlimited. A zero value disables the
 	// corresponding check; each flag accepts an explicit positive budget.
@@ -638,7 +639,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	if providerDefault == "" {
 		providerDefault = providerName
 	}
-	fs.StringVar(&providerNameFlag, "provider", providerDefault, "provider catalog key (supported: "+providerName+")")
+	fs.StringVar(&providerNameFlag, "provider", providerDefault, "provider catalog key (supported: "+strings.Join(supportedProviders, ", ")+")")
 	fs.BoolVar(&listModels, "list-models", false, "print the usable provider catalog and exit")
 	fs.BoolVar(&refreshModels, "refresh-models", false, "unconditionally refresh the model catalog cache and exit")
 	fs.StringVar(&resumeID, "resume", "", "continue an existing v2 session under the state directory")
@@ -1364,7 +1365,7 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "       acode -batch (-task text | -task-file path) -model model-id [flags]")
 	_, _ = fmt.Fprintln(w, "       acode -batch -resume session-id [options]")
 	_, _ = fmt.Fprintln(w, "       acode -ui-json -model model-id [-ui-size WxH] [options]")
-	_, _ = fmt.Fprintln(w, "       acode -list-models [-provider opencode-go]")
+	_, _ = fmt.Fprintln(w, "       acode -list-models [-provider opencode-go|unorouter]")
 	_, _ = fmt.Fprintln(w, "       acode -refresh-models [-list-models]")
 	_, _ = fmt.Fprintln(w)
 	fs.VisitAll(func(f *flag.Flag) {
@@ -1449,12 +1450,26 @@ func resolveTask(task, taskFile string) (string, string, bool, error) {
 	}
 }
 
+// supportedProviders is the allowlisted catalog provider key set. The default
+// remains opencode-go to avoid behavior change; unorouter is accepted once the
+// aharness catalog source allows its discovered host.
+var supportedProviders = []string{providerName, providerUnorouter}
+
+func isSupportedProvider(name string) bool {
+	for _, p := range supportedProviders {
+		if name == p {
+			return true
+		}
+	}
+	return false
+}
+
 // validateProvider rejects provider keys outside the supported catalog.
 func validateProvider(name string) error {
-	if name == providerName {
+	if isSupportedProvider(name) {
 		return nil
 	}
-	return fmt.Errorf("unsupported provider %q; supported providers: %s", name, providerName)
+	return fmt.Errorf("unsupported provider %q; supported providers: %s", name, strings.Join(supportedProviders, ", "))
 }
 
 func resolveWorkspace(raw string) (string, error) {

@@ -380,8 +380,8 @@ func applySessionDefaults(ctx context.Context, cfg *config, state agent.State, s
 	if warn == nil {
 		warn = func(string) {}
 	}
-	if state.Provider != providerName {
-		return fmt.Errorf("session provider %q is not supported; want %q", state.Provider, providerName)
+	if !isSupportedProvider(state.Provider) {
+		return fmt.Errorf("session provider %q is not supported; supported providers: %s", state.Provider, strings.Join(supportedProviders, ", "))
 	}
 	if cfg.providerSet && cfg.Provider != state.Provider {
 		return fmt.Errorf("provider %q does not match the session provider %q", cfg.Provider, state.Provider)

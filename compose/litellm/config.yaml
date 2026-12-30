@@ -5,9 +5,10 @@
 # rather than an OpenAI base, so the catalog's whole path reaches upstream:
 # /inference/go/openai/v1 for the OpenAI-style dialects and
 # /inference/go/google/v1beta/models/<id> for native Gemini. ACODE_PROVIDER_BASE_URL
-# is the /go-native prefix these paths are appended to. That forwards any
-# /go-native path to the origin with the provider key, so keep the listener on
-# loopback. No model_list, routing, or budget. See docs/container.md section 5.
+# is the provider prefix these paths are appended to (/go-native for
+# opencode-go, /uno-native for unorouter). That forwards any matching path to
+# the origin with the provider key, so keep the listener on loopback. No
+# model_list, routing, or budget. See docs/container.md section 5.
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
@@ -24,3 +25,12 @@ general_settings:
       auth: true
       headers:
         Authorization: "Bearer os.environ/OPENCODE_API_KEY"
+    - path: "/uno-native"
+      # Unorouter origin. Same pass-through shape as /go-native: the catalog
+      # model path is appended after /uno-native and forwarded unchanged.
+      target: "https://api.unorouter.com"
+      include_subpath: true
+      forward_headers: true
+      auth: true
+      headers:
+        Authorization: "Bearer os.environ/UNO_API_KEY"
