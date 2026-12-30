@@ -16,6 +16,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 
 	"github.com/eddiectc/aharness/model"
@@ -41,10 +42,10 @@ type HeadlessOptions struct {
 }
 
 type emuWriter struct {
-	mu      sync.Mutex
-	emu     *vt.SafeEmulator
-	writes  atomic.Uint64
-	flushed chan struct{}
+	mu       sync.Mutex
+	emu      *vt.SafeEmulator
+	repaints atomic.Uint64
+	flushed  chan struct{}
 }
 
 func newEmuWriter(emu *vt.SafeEmulator) *emuWriter {
@@ -55,8 +56,11 @@ func (w *emuWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	n, err := w.emu.Write(p)
 	w.mu.Unlock()
-	if n > 0 {
-		w.writes.Add(1)
+	// A clear-screen repaint writes the whole view. Terminal mode queries and
+	// cursor toggles also reach this writer, so counting any write would let
+	// sync return before the frame is on screen.
+	if n > 0 && bytes.Contains(p, []byte(ansi.EraseEntireScreen)) {
+		w.repaints.Add(1)
 		select {
 		case w.flushed <- struct{}{}:
 		default:
@@ -324,13 +328,11 @@ func (h *headless) sendCommand(cmd Command) error {
 
 // sync waits until the renderer has written the current view to the emulator.
 // A clear-screen message forces a full repaint even when the view is
-// unchanged; the acknowledgement round trip after it proves the event loop
-// has already rendered the view, so any later flush is current and no startup
-// flush can satisfy the wait. Waiting for that write is a deterministic
-// barrier instead of a guessed settle.
+// unchanged; the acknowledgement round trip proves the event loop has already
+// rendered the view, so the next clear-screen repaint write is current and no
+// startup query or mode write can satisfy the wait.
 func (h *headless) sync() error {
 	ack := make(chan struct{}, 1)
-	h.program.Send(tea.ClearScreen())
 	h.program.Send(syncMsg{ack: ack})
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
@@ -341,9 +343,9 @@ func (h *headless) sync() error {
 	case <-timer.C:
 		return errors.New("renderer did not acknowledge the frame in 10s")
 	}
-	base := h.writer.writes.Load()
+	base := h.writer.repaints.Load()
 	h.program.Send(tea.ClearScreen())
-	for h.writer.writes.Load() == base {
+	for h.writer.repaints.Load() == base {
 		select {
 		case <-h.writer.flushed:
 		case <-h.done:
