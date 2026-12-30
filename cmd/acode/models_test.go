@@ -124,7 +124,7 @@ func TestProviderModelsFileSeedsDiscovery(t *testing.T) {
 				ToolCall:         true,
 				ImageInput:       true,
 				Reasoning:        true,
-				ReasoningEfforts: []string{"low", "high"},
+				ReasoningEfforts: []string{"high", "low"},
 				Cost:             &model.CatalogCost{InputMicroUSD: 51_030, OutputMicroUSD: 160_382},
 			},
 		},
@@ -167,6 +167,9 @@ func TestProviderModelsFileSeedsDiscovery(t *testing.T) {
 	}
 	if seeded.Cost == nil || seeded.Cost.InputMicroUSD != 51_030 || seeded.Cost.OutputMicroUSD != 160_382 {
 		t.Fatalf("seeded cost = %+v", seeded.Cost)
+	}
+	if got := strings.Join(seeded.ReasoningEfforts, ","); got != "low,high" {
+		t.Fatalf("seeded efforts = %q, want SDK-normalized low,high", got)
 	}
 	unknown, err := cat.Lookup("unknown")
 	if err != nil {

@@ -328,7 +328,7 @@ upstream origin `https://opencode.ai` and the prefix is `/go-native`, so
 `/go-native/inference/go/openai/v1/...` and
 `/go-native/inference/go/google/v1beta/models/<id>` reach the same routes
 upstream. For `unorouter` the stack uses LiteLLM's deployment gateway at the root: `go run ./scripts/refresh-unorouter-models` writes the `model_list` block in `compose/litellm/config.yaml` (routing each curated model to `https://api.unorouter.com/v1` with `model_info` limits) and the metadata seed in `compose/acode/unorouter-models.json`, mounted read-only at `/etc/acode` (§3).
-The script merges unorouter's public model and pricing endpoints with models.dev only as a fallback and `compose/acode/unorouter-overrides.json` (`enabled`, `name`, `context_window`, `max_output_tokens`, `tool_call`, `image_input`, `reasoning`, `reasoning_efforts`; `enabled: true` force-includes a model missing from the pricing catalog and a bad value is an error); rerun it and recreate `litellm` after catalog changes.
+The script merges unorouter's public model and pricing endpoints with models.dev only as a fallback (including reasoning efforts other providers publish for the same model ID or a `:free` alias's base) and `compose/acode/unorouter-overrides.json` (`enabled`, `name`, `context_window`, `max_output_tokens`, `tool_call`, `image_input`, `reasoning`, `reasoning_efforts`; `enabled: true` force-includes a model missing from the pricing catalog and a bad value is an error); rerun it and recreate `litellm` after catalog changes.
 `/uno-native` remains a direct pass-through to the same origin; keep the gateway bound to loopback and treat its master key as a spending credential.
 
 A session created before `provider_base_url` became a prefix records an older

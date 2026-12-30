@@ -2,6 +2,7 @@ package main
 
 import (
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -378,6 +379,215 @@ func TestRefreshWarnsWhenModelsDevProviderIsAbsent(t *testing.T) {
 	}
 	if len(summary.warnings) != 1 || !strings.Contains(summary.warnings[0], "models.dev fallback unavailable") {
 		t.Fatalf("warnings = %v", summary.warnings)
+	}
+}
+
+const testEffortModelsFixture = `{
+  "object": "list",
+  "data": [
+    {"id":"alpha","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"alpha:free","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"beta:free","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"gamma","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"seed-wins","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"override-only","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"not-reasoning","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]},
+    {"id":"no-efforts","object":"model","context_length":1000,"max_output_tokens":100,"supported_endpoint_types":["openai"]}
+  ]
+}`
+
+const testEffortPricingFixture = `{
+  "models": [
+    {"model_name":"alpha","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"alpha:free","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"beta:free","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"gamma","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"seed-wins","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"override-only","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"not-reasoning","type":"text","chat":true,"tags":["Text","Tools"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0},
+    {"model_name":"no-efforts","type":"text","chat":true,"tags":["Text","Tools","Reasoning"],"supported_endpoint_types":["openai"],"input_price":0,"output_price":0}
+  ]
+}`
+
+const testEffortModelsDevFixture = `{
+  "unorouter": {
+    "npm": "@ai-sdk/openai-compatible",
+    "api": "https://api.unorouter.com/v1",
+    "models": {
+      "seed-wins": {
+        "name": "Seed Wins",
+        "tool_call": true,
+        "reasoning": true,
+        "reasoning_options": [{"type":"effort","values":["low","medium"]}],
+        "limit": {"context": 1000, "output": 100},
+        "modalities": {"input":["text"],"output":["text"]}
+      }
+    }
+  },
+  "p1": {
+    "models": {
+      "alpha": {"reasoning_options":[{"type":"effort","values":["low","high"]}]},
+      "beta": {"reasoning_options":[{"type":"effort","values":["low","medium","high"]}]},
+      "gamma": {"reasoning_options":[{"type":"effort","values":["low","high"]}]},
+      "seed-wins": {"reasoning_options":[{"type":"effort","values":["low","medium","high","xhigh","max"]}]},
+      "not-reasoning": {"reasoning_options":[{"type":"effort","values":["low","high"]}]},
+      "no-efforts": {"reasoning_options":[{"type":"toggle"}]}
+    }
+  },
+  "p2": {
+    "models": {
+      "alpha": {"reasoning_options":[{"type":"effort","values":["high","low"]}]},
+      "beta": {"reasoning_options":[{"type":"effort","values":["low","medium","high"]}]},
+      "gamma": {"reasoning_options":[{"type":"effort","values":["low","medium","high"]}]}
+    }
+  },
+  "p3": {
+    "models": {
+      "alpha": {"reasoning_options":[{"type":"effort","values":["low","high"]}]},
+      "gamma": {"reasoning_options":[{"type":"effort","values":["low","high"]}]},
+      "override-only": {"reasoning_options":[{"type":"effort","values":["low","high"]}]}
+    }
+  }
+}`
+
+func TestIndexModelsDevEfforts(t *testing.T) {
+	t.Parallel()
+	catalog := modelsDevEffortCatalog{
+		"one": {Models: map[string]modelsDevEffortModel{
+			"majority": {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"low", "high"}}}},
+			"tie":      {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"low", "high"}}}},
+			"lex":      {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"low", "high"}}}},
+			"weird":    {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"default", "low", "", "Low"}}}},
+			"many":     {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: manyEfforts(20)}}},
+		}},
+		"two": {Models: map[string]modelsDevEffortModel{
+			"majority": {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"high", "low"}}}},
+			"tie":      {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"low", "medium", "high"}}}},
+			"lex":      {ReasoningOptions: []modelsDevReasoningOption{{Type: "effort", Values: []string{"medium", "high"}}}},
+			"toggle":   {ReasoningOptions: []modelsDevReasoningOption{{Type: "toggle"}}},
+		}},
+	}
+	index := indexModelsDevEfforts(catalog)
+	want := map[string]string{
+		"majority": "high,low",
+		"tie":      "high,low",
+		"lex":      "high,low",
+		"weird":    "low",
+	}
+	if got := len(index["many"]); got != model.MaxReasoningEfforts {
+		t.Errorf("many efforts = %d, want %d", got, model.MaxReasoningEfforts)
+	}
+	delete(index, "many")
+	if len(index) != len(want) {
+		t.Fatalf("index = %v, want %d entries", index, len(want))
+	}
+	for id, wantValues := range want {
+		if got := strings.Join(index[id], ","); got != wantValues {
+			t.Errorf("index[%q] = %q, want %q", id, got, wantValues)
+		}
+	}
+}
+
+func manyEfforts(n int) []string {
+	values := make([]string, 0, n)
+	for i := range n {
+		values = append(values, fmt.Sprintf("level%02d", i))
+	}
+	return values
+}
+
+func TestDerivedEffortsFallsBackFromFreeAlias(t *testing.T) {
+	t.Parallel()
+	index := map[string][]string{
+		"alpha":      {"low", "high"},
+		"alpha:free": {"high"},
+		"other:free": {"low"},
+	}
+	cases := []struct {
+		id   string
+		want string
+	}{
+		{id: "alpha", want: "low,high"},
+		{id: "alpha:free", want: "high"},
+		{id: "other:free", want: "low"},
+		{id: "missing:free", want: ""},
+		{id: "missing", want: ""},
+	}
+	for _, tc := range cases {
+		if got := strings.Join(derivedEfforts(index, tc.id), ","); got != tc.want {
+			t.Errorf("derivedEfforts(%q) = %q, want %q", tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestRefreshDerivesReasoningEfforts(t *testing.T) {
+	t.Parallel()
+	modelsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusOK, testEffortModelsFixture)
+	}))
+	t.Cleanup(modelsSrv.Close)
+	catalogSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusOK, testEffortPricingFixture)
+	}))
+	t.Cleanup(catalogSrv.Close)
+	modelsDevSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, http.StatusOK, testEffortModelsDevFixture)
+	}))
+	t.Cleanup(modelsDevSrv.Close)
+
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "overrides.json"), `{
+  "models": {
+    "override-only": {"reasoning_efforts": ["high"]}
+  }
+}`)
+	writeTestFile(t, filepath.Join(dir, "config.yaml"), beginMarker+"\n"+endMarker+"\n")
+	seedPath := filepath.Join(dir, "seed.json")
+	summary, err := refresh(t.Context(), options{
+		modelsURL:         modelsSrv.URL,
+		catalogURL:        catalogSrv.URL,
+		modelsDevURL:      modelsDevSrv.URL,
+		overridesPath:     filepath.Join(dir, "overrides.json"),
+		litellmConfigPath: filepath.Join(dir, "config.yaml"),
+		acodeModelsPath:   seedPath,
+		baseURL:           defaultBaseURL,
+		timeout:           5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if len(summary.warnings) != 0 {
+		t.Fatalf("warnings = %v, want none", summary.warnings)
+	}
+	seedData, err := os.ReadFile(seedPath)
+	if err != nil {
+		t.Fatalf("read seed: %v", err)
+	}
+	var seed seedDocument
+	if err := jsonv2.Unmarshal(seedData, &seed, jsonv2.RejectUnknownMembers(true)); err != nil {
+		t.Fatalf("seed does not match the acode seed schema: %v\n%s", err, seedData)
+	}
+	want := map[string]string{
+		"alpha":         "high,low",
+		"alpha:free":    "high,low",
+		"beta:free":     "high,low,medium",
+		"gamma":         "high,low",
+		"seed-wins":     "low,medium",
+		"override-only": "high",
+		"not-reasoning": "",
+		"no-efforts":    "",
+	}
+	if len(seed.Models) != len(want) {
+		t.Fatalf("seed models = %d, want %d", len(seed.Models), len(want))
+	}
+	for id, wantValues := range want {
+		entry, ok := seed.Models[id]
+		if !ok {
+			t.Fatalf("seed missing %q", id)
+		}
+		if got := strings.Join(entry.ReasoningEfforts, ","); got != wantValues {
+			t.Errorf("%s efforts = %q, want %q", id, got, wantValues)
+		}
 	}
 }
 
