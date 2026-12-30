@@ -50,9 +50,9 @@ func TestBinaryUIJSONSettingsWritesConfig(t *testing.T) {
 	h.send(`{"v":1,"type":"key","key":"enter"}`)
 	h.waitFor("saved assistant rendering")
 
-	// max_turns is the seventh row: home, then six downs.
+	// max_turns is the eighth row: home, then seven downs.
 	h.send(`{"v":1,"type":"key","key":"home"}`)
-	for range 6 {
+	for range 7 {
 		h.send(`{"v":1,"type":"key","key":"down"}`)
 	}
 	h.send(`{"v":1,"type":"key","key":"enter"}`)

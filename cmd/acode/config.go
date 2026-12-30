@@ -188,9 +188,12 @@ type config struct {
 	RefreshModels     bool
 	ModelsDevURL      string
 	ProviderModelsURL string
-	HarnessVersion    string
-	PromptVersion     string
-	ToolsetVersion    string
+	// ProviderModelsFile is the optional operator-supplied model seed file for
+	// provider_models_url discovery. Its entries replace the models.dev seed.
+	ProviderModelsFile string
+	HarnessVersion     string
+	PromptVersion      string
+	ToolsetVersion     string
 	// ConfigPath is the resolved config file path, empty when no file is
 	// consulted. It is reported at startup for operator visibility.
 	ConfigPath string
@@ -271,6 +274,7 @@ type envSettings struct {
 	modelsDevURL              string
 	providerModelsURL         string
 	providerModelsURLSet      bool
+	providerModelsFile        string
 	thinkingEffort            string
 	thinkingEffortSet         bool
 	maxTurns                  int
@@ -409,6 +413,7 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		modelGenerationKey:   getenv("ACODE_MODEL_GENERATION_KEY"),
 		modelsDevURL:         getenv("ACODE_MODELS_DEV_URL"),
 		providerModelsURL:    getenv("ACODE_PROVIDER_MODELS_URL"),
+		providerModelsFile:   getenv("ACODE_PROVIDER_MODELS_FILE"),
 		thinkingEffort:       getenv("ACODE_THINKING_EFFORT"),
 		config:               getenv("ACODE_CONFIG"),
 	}
@@ -563,6 +568,14 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		// Explicit empty means unset.
 		env.providerModelsURL = ""
 	}
+	if raw := strings.TrimSpace(env.providerModelsFile); raw != "" {
+		if strings.ContainsAny(raw, "\x00\r\n") {
+			return envSettings{}, errors.New("ACODE_PROVIDER_MODELS_FILE must be a single path")
+		}
+		env.providerModelsFile = raw
+	} else {
+		env.providerModelsFile = ""
+	}
 	if env.requireUsage, env.requireUsageSet, err = envBool(getenv, "ACODE_REQUIRE_USAGE"); err != nil {
 		return envSettings{}, err
 	}
@@ -623,6 +636,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		catalogTimeout         time.Duration
 		providerBaseURL        string
 		providerModelsURL      string
+		providerModelsFile     string
 		searxngURL             string
 		webTimeout             time.Duration
 		webFetchProvider       string
@@ -866,6 +880,10 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 	}
 	modelsDevURL := layered("", false, env.modelsDevURL, env.modelsDevURL != "", file.ModelsDevURL, "").value()
 	providerModelsURL = layered("", false, env.providerModelsURL, env.providerModelsURLSet, file.ProviderModelsURL, "").value()
+	providerModelsFile = env.providerModelsFile
+	if providerModelsFile != "" && providerModelsURL == "" {
+		return config{}, errors.New("ACODE_PROVIDER_MODELS_FILE requires provider_models_url (ACODE_PROVIDER_MODELS_URL)")
+	}
 	catalogTimeoutLayer := durationLayer(catalogTimeout, visited["catalog-timeout"], env.catalogTimeout, env.catalogTimeoutSet,
 		file.CatalogTimeout, model.CatalogRequestTimeout)
 
@@ -877,16 +895,17 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 			return config{}, fmt.Errorf("catalog timeout must be positive, got %s", catalogTimeout)
 		}
 		return config{
-			Provider:          provider,
-			providerSet:       providerSet,
-			StateDir:          state,
-			Token:             env.token,
-			ModelsDevURL:      modelsDevURL,
-			ProviderModelsURL: providerModelsURL,
-			CatalogTimeout:    catalogTimeout,
-			ListModels:        listModels,
-			RefreshModels:     refreshModels,
-			ConfigPath:        configPath,
+			Provider:           provider,
+			providerSet:        providerSet,
+			StateDir:           state,
+			Token:              env.token,
+			ModelsDevURL:       modelsDevURL,
+			ProviderModelsURL:  providerModelsURL,
+			ProviderModelsFile: providerModelsFile,
+			CatalogTimeout:     catalogTimeout,
+			ListModels:         listModels,
+			RefreshModels:      refreshModels,
+			ConfigPath:         configPath,
 		}, nil
 	}
 
@@ -1140,6 +1159,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		ThinkingEffort:           thinkingEffort,
 		ModelsDevURL:             modelsDevURL,
 		ProviderModelsURL:        providerModelsURL,
+		ProviderModelsFile:       providerModelsFile,
 		HTTPTimeout:              httpTimeoutLayer.value(),
 		CatalogTimeout:           catalogTimeoutLayer.value(),
 		SessionTimeout:           sessionTimeoutLayer.value(),
@@ -1404,7 +1424,8 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "ACODE_MAX_OUTPUT_TOKENS, ACODE_MAX_SUBAGENTS, ACODE_SESSION_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_MODEL_TIMEOUT, ACODE_HTTP_TIMEOUT, ACODE_CATALOG_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_REQUIRE_USAGE, ACODE_LOG_REQUESTS, ACODE_SEARXNG_URL,")
-	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_PROVIDER_MODELS_URL, ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
+	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_PROVIDER_MODELS_URL, ACODE_PROVIDER_MODELS_FILE,")
+	_, _ = fmt.Fprintln(w, "ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_FETCH_URL, ACODE_WEB_FETCH_KEY, ACODE_WEB_ALLOWED_ORIGINS,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_RENDER_URL, ACODE_WEB_RENDER_KEY, ACODE_WEB_RENDER_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_IMAGE_GENERATION_URL, ACODE_IMAGE_GENERATION_MODEL,")

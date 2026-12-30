@@ -197,6 +197,7 @@ func TestTUIHostSetsEveryConfigSetting(t *testing.T) {
 		"workspace":                workspace,
 		"provider_base_url":        "https://example.test/v1",
 		"models_dev_url":           "https://models.example.test/api.json",
+		"provider_models_url":      "http://127.0.0.1:4000/v1/models",
 		"searxng_url":              "http://127.0.0.1:8080",
 		"web_timeout":              "20s",
 		"web_fetch_provider":       "crawl4ai",

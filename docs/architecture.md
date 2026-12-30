@@ -132,14 +132,14 @@ scripts/
   acode-bwrap          # optional bubblewrap sandbox launcher
   acode-docker         # optional compose stack launcher (docker compose)
   acode-podman         # optional compose stack launcher (podman-compose)
+  refresh-unorouter-models/ # unorouter LiteLLM/seed registry generator
 docs/
 ```
 
-`cmd/acode` is wiring and I/O: parse, validate, choose a mode, open a session
-through `engine.Open`, start a run through the host, render the result, and map
-failures to exit codes. It does not implement the loop or tools. `internal/tui`
-is a display-only front end over the host's engine-built runner, registry, and
-store; it adds no durable event type and no schema version.
+`cmd/acode` is wiring and I/O: parse, validate, choose a mode, open a session through `engine.Open`, start
+a run through the host, render the result, and map failures to exit codes. It does not implement the loop or tools;
+`internal/tui` is a display-only front end over the host's engine-built runner, registry, and store and adds no
+durable event type or schema version.
 
 ## 3. Composition
 

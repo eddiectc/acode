@@ -35,10 +35,14 @@ services:
     # join cannot work with keep-id (docs/container.md section 5).
     network_mode: host
     depends_on:
-      - searxng
-      - litellm
-      - crawl4ai
-      - obscura
+      searxng:
+        condition: service_started
+      litellm:
+        condition: service_healthy
+      crawl4ai:
+        condition: service_started
+      obscura:
+        condition: service_started
     environment:
       # No stack default: unset or empty passes through empty, which acode
       # treats as unset, so the config file's model (/settings) or `-model`
@@ -50,9 +54,15 @@ services:
       # A path prefix, not a single API base: each model's catalog path is
       # appended beneath it, so one value serves every dialect and survives a
       # model switch. A native Gemini resource path and the OpenAI-style paths
-      # reach the same gateway. Default routes opencode-go through /go-native;
-      # set to http://127.0.0.1:${LITELLM_PORT:-4000}/uno-native for unorouter.
+      # reach the same gateway. Default routes opencode-go through /go-native.
+      # For unorouter the stack uses the LiteLLM deployment gateway at the root
+      # (http://127.0.0.1:${LITELLM_PORT:-4000}); the generated seed supplies
+      # each model's /v1 base path. /uno-native remains a direct pass-through.
       ACODE_PROVIDER_BASE_URL: ${ACODE_PROVIDER_BASE_URL:-http://127.0.0.1:${LITELLM_PORT:-4000}/go-native}
+      # Unorouter discovery plus the generated metadata seed mounted below.
+      # Both stay empty for the default opencode-go models.dev catalog.
+      ACODE_PROVIDER_MODELS_URL: ${ACODE_PROVIDER_MODELS_URL:-}
+      ACODE_PROVIDER_MODELS_FILE: ${ACODE_PROVIDER_MODELS_FILE:-}
       ACODE_PROVIDER_TOKEN: ${LITELLM_MASTER_KEY:-sk-acode-local}
       ACODE_SEARXNG_URL: http://127.0.0.1:${SEARXNG_PORT:-8889}
       # builtin, not crawl4ai: a non-empty web_allowed_origins with crawl4ai is
@@ -84,6 +94,14 @@ services:
       - go-mod-cache:/home/acode/go/pkg/mod
       - go-build-cache:/home/acode/.cache/go-build
       - cargo-registry-cache:/home/acode/.cargo/registry
+      # The generated unorouter model seed and its manual overrides, read-only.
+      # ACODE_PROVIDER_MODELS_FILE names the seed path inside the container.
+      - type: bind
+        source: ${ACODE_STACK_DIR:-.}/compose/acode
+        target: /etc/acode
+        read_only: true
+        bind:
+          selinux: Z
       # Always on, and read-only. A machine with none of these still runs: the
       # launchers create an empty directory or file first, so gh reports no
       # login and ssh finds no key instead of the engine leaving root-owned
