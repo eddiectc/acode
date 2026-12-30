@@ -38,6 +38,7 @@ type fileConfig struct {
 	Workspace              *string                      `json:"workspace,omitzero"`
 	ProviderBaseURL        *string                      `json:"provider_base_url,omitzero"`
 	ModelsDevURL           *string                      `json:"models_dev_url,omitzero"`
+	ProviderModelsURL      *string                      `json:"provider_models_url,omitzero"`
 	SearXNGURL             *string                      `json:"searxng_url,omitzero"`
 	WebTimeout             *configDuration              `json:"web_timeout,omitzero"`
 	WebFetchProvider       *string                      `json:"web_fetch_provider,omitzero"`
@@ -221,6 +222,11 @@ func (c fileConfig) validate(path string) error {
 	if c.ProviderBaseURL != nil && *c.ProviderBaseURL != "" {
 		if err := validateBaseURL(*c.ProviderBaseURL); err != nil {
 			return fail("provider_base_url: %v", err)
+		}
+	}
+	if c.ProviderModelsURL != nil && *c.ProviderModelsURL != "" {
+		if err := validateBaseURL(*c.ProviderModelsURL); err != nil {
+			return fail("provider_models_url: %v", err)
 		}
 	}
 	if c.SearXNGURL != nil && *c.SearXNGURL != "" {

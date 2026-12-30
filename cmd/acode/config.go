@@ -183,13 +183,14 @@ type config struct {
 	// parent prompt.
 	Agents []agent.AgentInfo
 
-	ShowVersion    bool
-	ListModels     bool
-	RefreshModels  bool
-	ModelsDevURL   string
-	HarnessVersion string
-	PromptVersion  string
-	ToolsetVersion string
+	ShowVersion       bool
+	ListModels        bool
+	RefreshModels     bool
+	ModelsDevURL      string
+	ProviderModelsURL string
+	HarnessVersion    string
+	PromptVersion     string
+	ToolsetVersion    string
 	// ConfigPath is the resolved config file path, empty when no file is
 	// consulted. It is reported at startup for operator visibility.
 	ConfigPath string
@@ -268,6 +269,8 @@ type envSettings struct {
 	modelGenerationTimeout    time.Duration
 	modelGenerationTimeoutSet bool
 	modelsDevURL              string
+	providerModelsURL         string
+	providerModelsURLSet      bool
 	thinkingEffort            string
 	thinkingEffortSet         bool
 	maxTurns                  int
@@ -405,6 +408,7 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 		modelGenerationModel: getenv("ACODE_MODEL_GENERATION_MODEL"),
 		modelGenerationKey:   getenv("ACODE_MODEL_GENERATION_KEY"),
 		modelsDevURL:         getenv("ACODE_MODELS_DEV_URL"),
+		providerModelsURL:    getenv("ACODE_PROVIDER_MODELS_URL"),
 		thinkingEffort:       getenv("ACODE_THINKING_EFFORT"),
 		config:               getenv("ACODE_CONFIG"),
 	}
@@ -549,6 +553,16 @@ func loadEnv(getenv func(string) string) (envSettings, error) {
 	if env.catalogTimeout, env.catalogTimeoutSet, err = envDuration(getenv, "ACODE_CATALOG_TIMEOUT"); err != nil {
 		return envSettings{}, err
 	}
+	if raw := strings.TrimSpace(env.providerModelsURL); raw != "" {
+		if err := validateBaseURL(raw); err != nil {
+			return envSettings{}, fmt.Errorf("ACODE_PROVIDER_MODELS_URL: %w", err)
+		}
+		env.providerModelsURL = raw
+		env.providerModelsURLSet = true
+	} else if env.providerModelsURL != "" {
+		// Explicit empty means unset.
+		env.providerModelsURL = ""
+	}
 	if env.requireUsage, env.requireUsageSet, err = envBool(getenv, "ACODE_REQUIRE_USAGE"); err != nil {
 		return envSettings{}, err
 	}
@@ -608,6 +622,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		httpTimeout            time.Duration
 		catalogTimeout         time.Duration
 		providerBaseURL        string
+		providerModelsURL      string
 		searxngURL             string
 		webTimeout             time.Duration
 		webFetchProvider       string
@@ -850,6 +865,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		}
 	}
 	modelsDevURL := layered("", false, env.modelsDevURL, env.modelsDevURL != "", file.ModelsDevURL, "").value()
+	providerModelsURL = layered("", false, env.providerModelsURL, env.providerModelsURLSet, file.ProviderModelsURL, "").value()
 	catalogTimeoutLayer := durationLayer(catalogTimeout, visited["catalog-timeout"], env.catalogTimeout, env.catalogTimeoutSet,
 		file.CatalogTimeout, model.CatalogRequestTimeout)
 
@@ -861,14 +877,16 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 			return config{}, fmt.Errorf("catalog timeout must be positive, got %s", catalogTimeout)
 		}
 		return config{
-			Provider:       provider,
-			providerSet:    providerSet,
-			StateDir:       state,
-			ModelsDevURL:   modelsDevURL,
-			CatalogTimeout: catalogTimeout,
-			ListModels:     listModels,
-			RefreshModels:  refreshModels,
-			ConfigPath:     configPath,
+			Provider:          provider,
+			providerSet:       providerSet,
+			StateDir:          state,
+			Token:             env.token,
+			ModelsDevURL:      modelsDevURL,
+			ProviderModelsURL: providerModelsURL,
+			CatalogTimeout:    catalogTimeout,
+			ListModels:        listModels,
+			RefreshModels:     refreshModels,
+			ConfigPath:        configPath,
 		}, nil
 	}
 
@@ -1121,6 +1139,7 @@ func parseConfig(args []string, getenv func(string) string, out io.Writer) (conf
 		MaxOutputTokens:          maxOutputLayer.value(),
 		ThinkingEffort:           thinkingEffort,
 		ModelsDevURL:             modelsDevURL,
+		ProviderModelsURL:        providerModelsURL,
 		HTTPTimeout:              httpTimeoutLayer.value(),
 		CatalogTimeout:           catalogTimeoutLayer.value(),
 		SessionTimeout:           sessionTimeoutLayer.value(),
@@ -1219,6 +1238,7 @@ func configSettingSources(visited map[string]bool, env envSettings, file fileCon
 		"workspace":                source("workspace", "ACODE_WORKSPACE", env.workspaceSet, file.Workspace != nil),
 		"provider_base_url":        source("provider-base-url", "ACODE_PROVIDER_BASE_URL", env.baseURLSet, file.ProviderBaseURL != nil),
 		"models_dev_url":           source("", "ACODE_MODELS_DEV_URL", env.modelsDevURL != "", file.ModelsDevURL != nil),
+		"provider_models_url":      source("", "ACODE_PROVIDER_MODELS_URL", env.providerModelsURLSet, file.ProviderModelsURL != nil),
 		"searxng_url":              source("searxng-url", "ACODE_SEARXNG_URL", env.searxngURLSet, file.SearXNGURL != nil),
 		"web_timeout":              source("web-timeout", "ACODE_WEB_TIMEOUT", env.webTimeoutSet, file.WebTimeout != nil),
 		"web_fetch_provider":       source("web-fetch-provider", "ACODE_WEB_FETCH_PROVIDER", env.webFetchProviderSet, file.WebFetchProvider != nil),
@@ -1384,7 +1404,7 @@ func writeUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = fmt.Fprintln(w, "ACODE_MAX_OUTPUT_TOKENS, ACODE_MAX_SUBAGENTS, ACODE_SESSION_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_MODEL_TIMEOUT, ACODE_HTTP_TIMEOUT, ACODE_CATALOG_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_REQUIRE_USAGE, ACODE_LOG_REQUESTS, ACODE_SEARXNG_URL,")
-	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
+	_, _ = fmt.Fprintln(w, "ACODE_PROVIDER_BASE_URL, ACODE_PROVIDER_MODELS_URL, ACODE_WEB_TIMEOUT, ACODE_WEB_FETCH_PROVIDER,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_FETCH_URL, ACODE_WEB_FETCH_KEY, ACODE_WEB_ALLOWED_ORIGINS,")
 	_, _ = fmt.Fprintln(w, "ACODE_WEB_RENDER_URL, ACODE_WEB_RENDER_KEY, ACODE_WEB_RENDER_TIMEOUT,")
 	_, _ = fmt.Fprintln(w, "ACODE_IMAGE_GENERATION_URL, ACODE_IMAGE_GENERATION_MODEL,")

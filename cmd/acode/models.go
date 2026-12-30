@@ -24,10 +24,42 @@ const (
 	exitProtocol = 4
 )
 
-// newCatalogSource wires the models.dev source for this invocation. The
-// source is unauthenticated and never receives the provider token.
+// newCatalogSource wires the configured model catalog source. The default is
+// the unauthenticated models.dev source, which never receives the provider
+// token. When a provider model-list endpoint is configured, acode uses the
+// SDK OpenAI /v1/models source, sends the provider token only to that
+// configured endpoint, and seeds missing metadata from models.dev for the same
+// provider when available.
 func newCatalogSource(cfg config) (model.CatalogSource, error) {
-	return model.NewModelsDevSource(model.CatalogOptions{
+	if strings.TrimSpace(cfg.ProviderModelsURL) == "" {
+		return model.NewModelsDevSource(model.CatalogOptions{
+			URL:       cfg.ModelsDevURL,
+			StateDir:  cfg.StateDir,
+			UserAgent: acodeUserAgent(cfg.HarnessVersion),
+			Now:       time.Now,
+			TTL:       model.CatalogTTL,
+			Timeout:   cfg.CatalogTimeout,
+		})
+	}
+	seed := modelsDevSeed(cfg)
+	return model.NewOpenAIModelsSource(model.OpenAIModelsOptions{
+		URL:       cfg.ProviderModelsURL,
+		StateDir:  cfg.StateDir,
+		Token:     cfg.Token,
+		UserAgent: acodeUserAgent(cfg.HarnessVersion),
+		Now:       time.Now,
+		TTL:       model.CatalogTTL,
+		Timeout:   cfg.CatalogTimeout,
+		Seed:      seed,
+	})
+}
+
+// modelsDevSeed loads models.dev metadata for the provider as best-effort seed
+// data. The seed never receives the provider token and never blocks discovery:
+// on any error the provider endpoint remains the only source and missing
+// metadata is reported as unavailable.
+func modelsDevSeed(cfg config) map[string]model.CatalogModel {
+	src, err := model.NewModelsDevSource(model.CatalogOptions{
 		URL:       cfg.ModelsDevURL,
 		StateDir:  cfg.StateDir,
 		UserAgent: acodeUserAgent(cfg.HarnessVersion),
@@ -35,6 +67,17 @@ func newCatalogSource(cfg config) (model.CatalogSource, error) {
 		TTL:       model.CatalogTTL,
 		Timeout:   cfg.CatalogTimeout,
 	})
+	if err != nil {
+		return nil
+	}
+	cat, err := src.Load(context.Background(), cfg.Provider)
+	if err != nil {
+		return nil
+	}
+	if len(cat.Models) == 0 {
+		return nil
+	}
+	return cat.Models
 }
 
 // catalogExitCode maps catalog failures to the documented exit codes.
