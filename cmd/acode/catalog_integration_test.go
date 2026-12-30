@@ -737,6 +737,65 @@ func TestBinaryResumeExplicitModelChange(t *testing.T) {
 	}
 }
 
+func TestBinaryProviderModelsEndpointDiscovery(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	modelsEndpoint := startFakeOpenAIModels(t, []string{"minimax-m2.7", "deepseek-v4-flash:free"})
+	catalog := startFakeModelsDev(t) // seed metadata
+	provider := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
+		if got := r.Header.Get("Authorization"); got != "Bearer gateway-token" {
+			t.Errorf("Authorization = %q", got)
+		}
+		writeJSON(w, 200, map[string]any{
+			"id": "chatcmpl-1", "object": "chat.completion",
+			"choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": "ok"}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+		})
+	})
+	workspace := t.TempDir()
+	stateDir := filepath.Join(t.TempDir(), "state")
+	stdout, stderr, exit := runHarnessRawEnv(t, bin, workspace, stateDir, provider.url,
+		[]string{
+			"ACODE_MODELS_DEV_URL=" + catalog.URL(),
+			"ACODE_PROVIDER_MODELS_URL=" + modelsEndpoint.URL(),
+			"ACODE_PROVIDER_TOKEN=gateway-token",
+		}, nil,
+		"-batch", "-task", "say hi", "-provider", "unorouter", "-model", "minimax-m2.7")
+	if exit != 0 {
+		t.Fatalf("exit = %d\nstdout:\n%s\nstderr:\n%s", exit, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "ok") {
+		t.Fatalf("stdout = %q", stdout)
+	}
+	if modelsEndpoint.authSeen() != "Bearer gateway-token" {
+		t.Fatalf("discovery auth = %q, want bearer token", modelsEndpoint.authSeen())
+	}
+	// list-models should also use the provider endpoint.
+	stdout, stderr, exit = runHarnessRawEnv(t, bin, workspace, stateDir, provider.url,
+		[]string{
+			"ACODE_MODELS_DEV_URL=" + catalog.URL(),
+			"ACODE_PROVIDER_MODELS_URL=" + modelsEndpoint.URL(),
+			"ACODE_PROVIDER_TOKEN=gateway-token",
+		}, nil,
+		"-list-models", "-provider", "unorouter")
+	if exit != 0 {
+		t.Fatalf("list exit = %d\nstderr:\n%s", exit, stderr)
+	}
+	if !strings.Contains(stdout, "minimax-m2.7") || !strings.Contains(stdout, "deepseek-v4-flash:free") {
+		t.Fatalf("stdout missing discovered models:\n%s", stdout)
+	}
+	// default models.dev behavior unchanged when provider endpoint not set.
+	stdout, stderr, exit = runHarnessRawEnv(t, bin, workspace, stateDir, provider.url,
+		[]string{"ACODE_MODELS_DEV_URL=" + catalog.URL()}, nil,
+		"-list-models", "-provider", "opencode-go")
+	if exit != 0 {
+		t.Fatalf("default list exit = %d\nstderr:\n%s", exit, stderr)
+	}
+	if !strings.Contains(stdout, "deepseek-v4.1-flash") {
+		t.Fatalf("stdout missing models.dev model:\n%s", stdout)
+	}
+}
+
 func TestBinaryCatalogFailureExitCodes(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)

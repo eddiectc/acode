@@ -358,6 +358,40 @@ func testCatalogEnv() string {
 }
 
 // startFakeModelsDev returns a per-test catalog server.
+type fakeOpenAIModels struct {
+	srv    *httptest.Server
+	mu     sync.Mutex
+	auth   string
+	hits   int
+	models []string
+}
+
+func startFakeOpenAIModels(t *testing.T, models []string) *fakeOpenAIModels {
+	t.Helper()
+	f := &fakeOpenAIModels{models: append([]string(nil), models...)}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.hits++
+		f.auth = r.Header.Get("Authorization")
+		f.mu.Unlock()
+		type item struct {
+			ID     string `json:"id"`
+			Object string `json:"object"`
+		}
+		var data []item
+		for _, m := range f.models {
+			data = append(data, item{ID: m, Object: "model"})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+func (f *fakeOpenAIModels) URL() string      { return f.srv.URL + "/v1/models" }
+func (f *fakeOpenAIModels) authSeen() string { f.mu.Lock(); defer f.mu.Unlock(); return f.auth }
+func (f *fakeOpenAIModels) hitsSeen() int    { f.mu.Lock(); defer f.mu.Unlock(); return f.hits }
+
 func startFakeModelsDev(t *testing.T) *fakeModelsDev {
 	t.Helper()
 	f := newFakeModelsDev()

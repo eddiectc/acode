@@ -57,3 +57,34 @@ func TestImageCapabilityFollowsTheResolvedModel(t *testing.T) {
 		t.Fatalf("resolved spec ImageInput = %v, want unknown", *opened.ImageInput)
 	}
 }
+
+func TestNewCatalogSourceUsesOpenAIModelsEndpoint(t *testing.T) {
+	t.Parallel()
+	cfg := config{
+		Provider:          providerUnorouter,
+		ProviderModelsURL: "https://api.unorouter.com/v1/models",
+		StateDir:          t.TempDir(),
+		CatalogTimeout:    model.CatalogRequestTimeout,
+		HarnessVersion:    "test",
+		Token:             "secret",
+	}
+	source, err := newCatalogSource(cfg)
+	if err != nil {
+		t.Fatalf("newCatalogSource: %v", err)
+	}
+	if _, ok := source.(*model.OpenAIModelsSource); !ok {
+		t.Fatalf("source type = %T, want *model.OpenAIModelsSource", source)
+	}
+}
+
+func TestNewCatalogSourceDefaultsToModelsDev(t *testing.T) {
+	t.Parallel()
+	cfg := config{Provider: providerName, StateDir: t.TempDir(), CatalogTimeout: model.CatalogRequestTimeout, HarnessVersion: "test"}
+	source, err := newCatalogSource(cfg)
+	if err != nil {
+		t.Fatalf("newCatalogSource: %v", err)
+	}
+	if _, ok := source.(*model.ModelsDevSource); !ok {
+		t.Fatalf("source type = %T, want *model.ModelsDevSource", source)
+	}
+}

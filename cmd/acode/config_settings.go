@@ -43,6 +43,8 @@ func configSettingDefs() []configSettingDef {
 			hint: "prefix for catalog model routes; empty uses the catalog URL"},
 		{key: "models_dev_url", label: "catalog URL", kind: tui.SettingText,
 			hint: "empty uses models.dev"},
+		{key: "provider_models_url", label: "provider models URL", kind: tui.SettingText,
+			hint: "OpenAI /v1/models endpoint; empty uses models.dev only"},
 		{key: "thinking_effort", label: "thinking effort", kind: tui.SettingText,
 			hint: "validated against the model; default clears"},
 		{key: "max_turns", label: "max turns", kind: tui.SettingInt,
@@ -229,6 +231,8 @@ func fileSettingRaw(file fileConfig, key string) (raw string, set bool) {
 		return derefString(file.ProviderBaseURL)
 	case "models_dev_url":
 		return derefString(file.ModelsDevURL)
+	case "provider_models_url":
+		return derefString(file.ProviderModelsURL)
 	case "searxng_url":
 		return derefString(file.SearXNGURL)
 	case "web_timeout":
@@ -422,6 +426,8 @@ func effectiveSettingRaw(cfg config, key string) string {
 		return cfg.ProviderBaseURL
 	case "models_dev_url":
 		return cfg.ModelsDevURL
+	case "provider_models_url":
+		return cfg.ProviderModelsURL
 	case "searxng_url":
 		return cfg.SearXNGURL
 	case "web_timeout":

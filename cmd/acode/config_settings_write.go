@@ -177,6 +177,15 @@ func (h *tuiHost) applyConfigSetting(file *fileConfig, key, value string) error 
 			return err
 		}
 		file.ModelsDevURL = &value
+	case "provider_models_url":
+		if value == "" {
+			file.ProviderModelsURL = nil
+			return nil
+		}
+		if err := validateBaseURL(value); err != nil {
+			return fmt.Errorf("provider_models_url: %w", err)
+		}
+		file.ProviderModelsURL = &value
 	case "searxng_url":
 		if value == "" {
 			file.SearXNGURL = nil
@@ -690,6 +699,8 @@ func clearConfigSetting(cfg config, file *fileConfig, key string) (bool, error) 
 		return clearString(&file.ProviderBaseURL)
 	case "models_dev_url":
 		return clearString(&file.ModelsDevURL)
+	case "provider_models_url":
+		return clearString(&file.ProviderModelsURL)
 	case "searxng_url":
 		return clearString(&file.SearXNGURL)
 	case "web_timeout":
