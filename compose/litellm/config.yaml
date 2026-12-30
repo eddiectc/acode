@@ -106,6 +106,9 @@ model_list:
   - model_name: "command-a-plus-05-2026:free"
     litellm_params: {model: "openai/command-a-plus-05-2026:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 128000, max_output_tokens: 64000, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
+  - model_name: "deepseek-flash:free"
+    litellm_params: {model: "openai/deepseek-flash:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
+    model_info: {max_input_tokens: 1000000, max_output_tokens: 393216, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
   - model_name: "deepseek-v3-0324"
     litellm_params: {model: "openai/deepseek-v3-0324", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 128000, max_output_tokens: 128000, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: false}
@@ -121,9 +124,6 @@ model_list:
   - model_name: "deepseek-v4-flash"
     litellm_params: {model: "openai/deepseek-v4-flash", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, max_output_tokens: 384000, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
-  - model_name: "deepseek-v4-flash-0731"
-    litellm_params: {model: "openai/deepseek-v4-flash-0731", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
-    model_info: {max_input_tokens: 1000000, max_output_tokens: 384000, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
   - model_name: "deepseek-v4-pro"
     litellm_params: {model: "openai/deepseek-v4-pro", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, max_output_tokens: 384000, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
@@ -139,6 +139,9 @@ model_list:
   - model_name: "deepseek-v4.1-flash-1214"
     litellm_params: {model: "openai/deepseek-v4.1-flash-1214", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, max_output_tokens: 384000, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
+  - model_name: "deepseek-v4.1-flash:free"
+    litellm_params: {model: "openai/deepseek-v4.1-flash:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
+    model_info: {max_input_tokens: 1000000, max_output_tokens: 393216, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
   - model_name: "ergo-1.0"
     litellm_params: {model: "openai/ergo-1.0", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, max_output_tokens: 131072, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
@@ -199,6 +202,9 @@ model_list:
   - model_name: "gemma-4-31b:free"
     litellm_params: {model: "openai/gemma-4-31b:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 18000, max_output_tokens: 18000, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
+  - model_name: "glm-4.5-flash:free"
+    litellm_params: {model: "openai/glm-4.5-flash:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
+    model_info: {max_input_tokens: 131100, max_output_tokens: 32000, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
   - model_name: "glm-4.6"
     litellm_params: {model: "openai/glm-4.6", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 202800, max_output_tokens: 131072, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
@@ -240,6 +246,9 @@ model_list:
     model_info: {max_input_tokens: 202800, max_output_tokens: 128000, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
   - model_name: "gpt-4.1-mini:free"
     litellm_params: {model: "openai/gpt-4.1-mini:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
+    model_info: {max_input_tokens: 1000000, max_output_tokens: 32768, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: false}
+  - model_name: "gpt-4.1:free"
+    litellm_params: {model: "openai/gpt-4.1:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, max_output_tokens: 32768, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: false}
   - model_name: "gpt-5.4-mini:free"
     litellm_params: {model: "openai/gpt-5.4-mini:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
@@ -376,15 +385,15 @@ model_list:
   - model_name: "nemotron-3-nano-omni-30b-a3b-reasoning:free"
     litellm_params: {model: "openai/nemotron-3-nano-omni-30b-a3b-reasoning:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 256000, max_output_tokens: 65536, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
+  - model_name: "nemotron-3-ultra-550b-a55b:free"
+    litellm_params: {model: "openai/nemotron-3-ultra-550b-a55b:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
+    model_info: {max_input_tokens: 1000000, max_output_tokens: 182520, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
   - model_name: "nemotron-3.5-bolt-e4b:free"
     litellm_params: {model: "openai/nemotron-3.5-bolt-e4b:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 65536, max_output_tokens: 65536, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: false}
   - model_name: "nemotron-3.5-lightning-30b-a3b:free"
     litellm_params: {model: "openai/nemotron-3.5-lightning-30b-a3b:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 262144, max_output_tokens: 262143, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}
-  - model_name: "nemotron-3.5-super-vl:free"
-    litellm_params: {model: "openai/nemotron-3.5-super-vl:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
-    model_info: {max_input_tokens: 1048576, max_output_tokens: 235929, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
   - model_name: "or-claude-haiku-5-5"
     litellm_params: {model: "openai/or-claude-haiku-5-5", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: true}
@@ -433,9 +442,6 @@ model_list:
   - model_name: "plamo-3.1-prime:free"
     litellm_params: {model: "openai/plamo-3.1-prime:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 262144, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: false}
-  - model_name: "qwen2.5-vl-7b-instruct-awq:free"
-    litellm_params: {model: "openai/qwen2.5-vl-7b-instruct-awq:free", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
-    model_info: {max_input_tokens: 32768, mode: chat, supports_function_calling: true, supports_vision: true, supports_reasoning: false}
   - model_name: "qwen3.7-max"
     litellm_params: {model: "openai/qwen3.7-max", api_base: "https://api.unorouter.com/v1", api_key: "os.environ/UNO_API_KEY"}
     model_info: {max_input_tokens: 1000000, max_output_tokens: 65536, mode: chat, supports_function_calling: true, supports_vision: false, supports_reasoning: true}

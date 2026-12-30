@@ -87,6 +87,26 @@ type pricingModel struct {
 	OutputPrice            *float64 `json:"output_price"`
 }
 
+// modelsDevEffortCatalog is the minimal models.dev shape read for the
+// cross-provider effort index. The unorouter provider's own metadata stays
+// with the SDK's catalog source; this probe only reads reasoning options that
+// other providers publish for the same model ID, because unorouter's entries
+// in models.dev are few and never carry effort levels.
+type modelsDevEffortCatalog map[string]modelsDevEffortProvider
+
+type modelsDevEffortProvider struct {
+	Models map[string]modelsDevEffortModel `json:"models"`
+}
+
+type modelsDevEffortModel struct {
+	ReasoningOptions []modelsDevReasoningOption `json:"reasoning_options"`
+}
+
+type modelsDevReasoningOption struct {
+	Type   string   `json:"type"`
+	Values []string `json:"values"`
+}
+
 type overridesFile struct {
 	Models map[string]modelOverride `json:"models"`
 }
@@ -191,7 +211,7 @@ func buildModels(ctx context.Context, client *http.Client, opts options) (buildS
 	if err != nil {
 		return summary, err
 	}
-	devModels := loadModelsDevFallback(ctx, opts.modelsDevURL, opts.timeout, &summary.warnings)
+	devModels, devEfforts := loadModelsDev(ctx, client, opts.modelsDevURL, opts.timeout, &summary.warnings)
 	overrides, err := loadOverrides(opts.overridesPath)
 	if err != nil {
 		return summary, err
@@ -222,7 +242,7 @@ func buildModels(ctx context.Context, client *http.Client, opts options) (buildS
 
 	for _, id := range ids {
 		price, hasPrice := pricing[id]
-		entry, ok, reason := buildModel(id, entries[id], price, hasPrice, devModels[id], overrides[id], opts.baseURL)
+		entry, ok, reason := buildModel(id, entries[id], price, hasPrice, devModels[id], derivedEfforts(devEfforts, id), overrides[id], opts.baseURL)
 		if !ok {
 			if reason != "" {
 				if summary.skipped == nil {
@@ -246,18 +266,40 @@ func buildModels(ctx context.Context, client *http.Client, opts options) (buildS
 	return summary, nil
 }
 
+// loadModelsDev reads models.dev for two independent pieces of metadata: the
+// unorouter provider entry through the SDK's catalog source, normalized like
+// acode, and a cross-provider effort index for the same model IDs. Any failure
+// or absent provider is a warning, never a hard refresh failure.
+func loadModelsDev(ctx context.Context, client *http.Client, rawURL string, timeout time.Duration, warnings *[]string) (map[string]model.CatalogModel, map[string][]string) {
+	if strings.TrimSpace(rawURL) == "" {
+		return nil, nil
+	}
+	if err := model.ValidateCatalogURL(rawURL); err != nil {
+		*warnings = append(*warnings, fmt.Sprintf("models.dev fallback unavailable: %v", err))
+		return nil, nil
+	}
+	fallback, fallbackWarning := loadModelsDevFallback(ctx, rawURL, timeout)
+	if fallbackWarning != "" {
+		*warnings = append(*warnings, fallbackWarning)
+	}
+	catalog, err := fetchJSON[modelsDevEffortCatalog](ctx, client, rawURL, "")
+	if err != nil {
+		// The SDK fallback already reported the same unreachable catalog.
+		if fallbackWarning == "" {
+			*warnings = append(*warnings, fmt.Sprintf("models.dev effort lookup unavailable: %v", err))
+		}
+		return fallback, nil
+	}
+	return fallback, indexModelsDevEfforts(catalog)
+}
+
 // loadModelsDevFallback loads the unorouter provider from models.dev through the
 // SDK's catalog source so the fallback uses the same normalization as acode.
-// The provider is untrusted and partial; any failure or absent provider is a
-// warning, never a hard refresh failure.
-func loadModelsDevFallback(ctx context.Context, rawURL string, timeout time.Duration, warnings *[]string) map[string]model.CatalogModel {
-	if strings.TrimSpace(rawURL) == "" {
-		return nil
-	}
+// A non-empty return is the warning to report; it is never fatal.
+func loadModelsDevFallback(ctx context.Context, rawURL string, timeout time.Duration) (map[string]model.CatalogModel, string) {
 	dir, err := os.MkdirTemp("", "refresh-unorouter-models-")
 	if err != nil {
-		*warnings = append(*warnings, fmt.Sprintf("models.dev fallback unavailable: %v", err))
-		return nil
+		return nil, fmt.Sprintf("models.dev fallback unavailable: %v", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	source, err := model.NewModelsDevSource(model.CatalogOptions{
@@ -268,19 +310,111 @@ func loadModelsDevFallback(ctx context.Context, rawURL string, timeout time.Dura
 		Timeout:   timeout,
 	})
 	if err != nil {
-		*warnings = append(*warnings, fmt.Sprintf("models.dev fallback unavailable: %v", err))
-		return nil
+		return nil, fmt.Sprintf("models.dev fallback unavailable: %v", err)
 	}
 	catalog, err := source.Load(ctx, seedProvider)
 	if err != nil {
-		*warnings = append(*warnings, fmt.Sprintf("models.dev fallback unavailable: %v", err))
-		return nil
+		return nil, fmt.Sprintf("models.dev fallback unavailable: %v", err)
 	}
 	if len(catalog.Models) == 0 {
-		*warnings = append(*warnings, "models.dev fallback returned no unorouter models")
+		return nil, "models.dev fallback returned no unorouter models"
+	}
+	return catalog.Models, ""
+}
+
+// indexModelsDevEfforts picks one effort list per model ID from every
+// models.dev provider that publishes it. The most common list wins; a tie
+// prefers the shorter list, then the lexicographically smaller one, so the
+// result is deterministic and biased towards fewer advertised levels. A
+// single provider's list is accepted because models.dev records model
+// capabilities per model, not per routing provider.
+func indexModelsDevEfforts(catalog modelsDevEffortCatalog) map[string][]string {
+	type tally struct {
+		counts map[string]int
+		lists  map[string][]string
+	}
+	byID := make(map[string]*tally)
+	for _, provider := range catalog {
+		for id, raw := range provider.Models {
+			efforts := effortValues(raw.ReasoningOptions)
+			if len(efforts) == 0 {
+				continue
+			}
+			key := strings.Join(efforts, ",")
+			entry := byID[id]
+			if entry == nil {
+				entry = &tally{counts: make(map[string]int), lists: make(map[string][]string)}
+				byID[id] = entry
+			}
+			entry.counts[key]++
+			entry.lists[key] = efforts
+		}
+	}
+	index := make(map[string][]string, len(byID))
+	for id, entry := range byID {
+		bestKey := ""
+		bestCount := 0
+		for key, count := range entry.counts {
+			switch {
+			case count > bestCount:
+				bestKey, bestCount = key, count
+			case count == bestCount && betterEffortList(key, bestKey):
+				bestKey = key
+			}
+		}
+		index[id] = append([]string(nil), entry.lists[bestKey]...)
+	}
+	return index
+}
+
+// betterEffortList reports whether candidate wins a count tie against current.
+func betterEffortList(candidate, current string) bool {
+	candidateValues := strings.Split(candidate, ",")
+	currentValues := strings.Split(current, ",")
+	if len(candidateValues) != len(currentValues) {
+		return len(candidateValues) < len(currentValues)
+	}
+	return candidate < current
+}
+
+// effortValues extracts the validated, deduplicated effort values from one
+// model's reasoning options. Values are sorted lexicographically only so the
+// generated seed is deterministic; acode re-normalizes the list into the SDK's
+// canonical order when it loads the seed.
+func effortValues(options []modelsDevReasoningOption) []string {
+	var values []string
+	for _, option := range options {
+		if option.Type != "effort" {
+			continue
+		}
+		for _, value := range option.Values {
+			value = strings.TrimSpace(value)
+			if model.ValidReasoningEffort(value) {
+				values = append(values, value)
+			}
+		}
+	}
+	values = normalizeEfforts(values)
+	slices.Sort(values)
+	if len(values) > model.MaxReasoningEfforts {
+		values = values[:model.MaxReasoningEfforts]
+	}
+	return values
+}
+
+// derivedEfforts returns the cross-provider effort list for id, falling back
+// from a :free alias to the base model ID.
+func derivedEfforts(index map[string][]string, id string) []string {
+	if len(index) == 0 {
 		return nil
 	}
-	return catalog.Models
+	if efforts, ok := index[id]; ok {
+		return efforts
+	}
+	if base, ok := strings.CutSuffix(id, ":free"); ok {
+		return index[base]
+	}
+	return nil
 }
 
 // validateOverrides rejects bad override names or values up front so a typo
@@ -317,9 +451,10 @@ func validateOverrides(overrides map[string]modelOverride, entries map[string]un
 }
 
 // buildModel merges unorouter's own endpoints, the pricing catalog, best-effort
-// models.dev data, and operator overrides into one catalog entry. ok is false
-// with a skip reason when the model should not be published.
-func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPrice bool, dev model.CatalogModel, override modelOverride, baseURL string) (model.CatalogModel, bool, string) {
+// models.dev data (including cross-provider reasoning efforts), and operator
+// overrides into one catalog entry. ok is false with a skip reason when the
+// model should not be published.
+func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPrice bool, dev model.CatalogModel, fallbackEfforts []string, override modelOverride, baseURL string) (model.CatalogModel, bool, string) {
 	if override.Enabled != nil && !*override.Enabled {
 		return model.CatalogModel{}, false, "disabled by override"
 	}
@@ -380,9 +515,14 @@ func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPri
 	if override.Reasoning != nil {
 		reasoning = *override.Reasoning
 	}
-	efforts := append([]string(nil), dev.ReasoningEfforts...)
-	if override.ReasoningEfforts != nil {
+	var efforts []string
+	switch {
+	case override.ReasoningEfforts != nil:
 		efforts = append([]string(nil), (*override.ReasoningEfforts)...)
+	case len(dev.ReasoningEfforts) > 0:
+		efforts = append([]string(nil), dev.ReasoningEfforts...)
+	case reasoning:
+		efforts = append(efforts, fallbackEfforts...)
 	}
 	name := id
 	if dev.Name != "" {
