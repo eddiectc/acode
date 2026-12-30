@@ -796,6 +796,53 @@ func TestBinaryProviderModelsEndpointDiscovery(t *testing.T) {
 	}
 }
 
+func TestBinaryProviderModelsSeedFileDiscovery(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	modelsEndpoint := startFakeOpenAIModels(t, []string{"glm-test", "unknown"})
+	seedPath := writeProviderModelsFile(t, providerModelsFile{
+		Version:  1,
+		Provider: providerUnorouter,
+		Models: map[string]model.CatalogModel{
+			"glm-test": {
+				ID:            "glm-test",
+				Name:          "GLM Test",
+				Provider:      providerUnorouter,
+				Dialect:       model.DialectChat,
+				BaseURL:       "https://api.unorouter.com/v1",
+				ContextWindow: 1_000_000,
+				OutputLimit:   128_000,
+				ToolCall:      true,
+			},
+		},
+	})
+	stdout, stderr, exit := runHarnessRawEnv(t, bin, t.TempDir(), filepath.Join(t.TempDir(), "state"), "",
+		[]string{
+			"ACODE_PROVIDER_MODELS_URL=" + modelsEndpoint.URL(),
+			"ACODE_PROVIDER_MODELS_FILE=" + seedPath,
+			"ACODE_PROVIDER_TOKEN=gateway-token",
+		}, nil,
+		"-list-models", "-provider", "unorouter")
+	if exit != 0 {
+		t.Fatalf("exit = %d\nstderr:\n%s", exit, stderr)
+	}
+	if !strings.Contains(stdout, "glm-test\tGLM Test\topenai-chat\t1000000\t128000") {
+		t.Fatalf("stdout missing seeded model:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "unknown") {
+		t.Fatalf("stdout unexpectedly lists unseeded model:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "unknown") || !strings.Contains(stderr, "missing dialect") {
+		t.Fatalf("stderr = %q, want unseeded-model warning", stderr)
+	}
+	if modelsEndpoint.authSeen() != "Bearer gateway-token" {
+		t.Fatalf("discovery auth = %q, want bearer token", modelsEndpoint.authSeen())
+	}
+	if modelsEndpoint.hitsSeen() != 1 {
+		t.Fatalf("discovery hits = %d, want 1", modelsEndpoint.hitsSeen())
+	}
+}
+
 func TestBinaryCatalogFailureExitCodes(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)

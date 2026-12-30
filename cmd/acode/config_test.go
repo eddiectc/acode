@@ -83,6 +83,7 @@ func cfgTestClearEnv(t *testing.T) {
 		"ACODE_MAX_CONTEXT_TOKENS",
 		"ACODE_LOG_REQUESTS",
 		"ACODE_PROVIDER_BASE_URL",
+		"ACODE_PROVIDER_MODELS_FILE",
 		"ACODE_MODELS_DEV_URL",
 		"ACODE_SEARXNG_URL",
 	} {
@@ -630,6 +631,45 @@ func TestConfigProviderSelection(t *testing.T) {
 		cfg := cfgTestParseOK(t, append(cfgTestBaseArgs(t), "-provider", providerName), map[string]string{"ACODE_PROVIDER": "other"})
 		if cfg.Provider != providerName {
 			t.Fatalf("provider = %q, want %q", cfg.Provider, providerName)
+		}
+	})
+}
+
+func TestConfigProviderModelsFile(t *testing.T) {
+	t.Parallel()
+	env := map[string]string{
+		"ACODE_PROVIDER_MODELS_URL":  "https://gateway.example.test/v1/models",
+		"ACODE_PROVIDER_MODELS_FILE": " /etc/acode/unorouter-models.json ",
+	}
+	t.Run("environment with models URL", func(t *testing.T) {
+		cfg := cfgTestParseOK(t, cfgTestBaseArgs(t), env)
+		if cfg.ProviderModelsFile != "/etc/acode/unorouter-models.json" {
+			t.Fatalf("ProviderModelsFile = %q", cfg.ProviderModelsFile)
+		}
+	})
+	t.Run("terminal action keeps the file", func(t *testing.T) {
+		args := []string{"-list-models", "-state-dir", t.TempDir()}
+		cfg := cfgTestParseOK(t, args, env)
+		if cfg.ProviderModelsFile != "/etc/acode/unorouter-models.json" || cfg.ProviderModelsURL != env["ACODE_PROVIDER_MODELS_URL"] {
+			t.Fatalf("terminal config = %+v", cfg)
+		}
+	})
+	t.Run("requires a models URL", func(t *testing.T) {
+		err := cfgTestParseErr(t, cfgTestBaseArgs(t), map[string]string{
+			"ACODE_PROVIDER_MODELS_FILE": "/etc/acode/unorouter-models.json",
+		})
+		if !strings.Contains(err.Error(), "ACODE_PROVIDER_MODELS_FILE requires") {
+			t.Fatalf("error = %q, want missing models URL", err)
+		}
+	})
+	t.Run("single path only", func(t *testing.T) {
+		values := map[string]string{
+			"ACODE_PROVIDER_MODELS_URL":  env["ACODE_PROVIDER_MODELS_URL"],
+			"ACODE_PROVIDER_MODELS_FILE": "/etc/acode/a.json\n/etc/acode/b.json",
+		}
+		err := cfgTestParseErr(t, cfgTestBaseArgs(t), values)
+		if !strings.Contains(err.Error(), "single path") {
+			t.Fatalf("error = %q, want single path", err)
 		}
 	})
 }

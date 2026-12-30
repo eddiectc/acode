@@ -39,7 +39,7 @@ cd ~/src/project
 | Service | Role | Port (env) |
 |---|---|---|
 | `acode` | The agent, built from [`compose/Dockerfile`](../compose/Dockerfile) | none |
-| `litellm` | Credential holder, pass-through | 4000 (`LITELLM_PORT`) |
+| `litellm` | Credential holder, pass-through, unorouter model registry | 4000 (`LITELLM_PORT`) |
 | `searxng` | `web_search` backend | 8889 (`SEARXNG_PORT`) |
 | `crawl4ai` | `web_fetch` renderer | 11235 (`CRAWL4AI_PORT`) |
 | `obscura` | `web_render` CDP sidecar | 9223 (`OBSCURA_PORT`) |
@@ -141,8 +141,8 @@ on the same workspace race on every edit. For separate state and ports, run a
 second stack as its own project (`-p acode-2`, with other `SEARXNG_PORT`,
 `LITELLM_PORT`, and `CRAWL4AI_PORT` values).
 
-The healthchecks are informational: `depends_on` waits only for the services to
-start, so the first model call may need a retry while LiteLLM boots.
+`docker compose run` waits for LiteLLM's healthcheck; `podman-compose run` starts
+it and the other services without waiting, so a first call may need a retry.
 
 ## 2. The published image on its own
 
@@ -182,6 +182,7 @@ still leave a process behind.
 | State | `/home/acode/.acode`, a named volume | Sessions, the catalog cache, and the config file. |
 | Build caches | named volumes | `/home/acode/go/pkg/mod`, `/home/acode/.cache/go-build`, and `/home/acode/.cargo/registry`, so a rebuild is not cold and a checked-in Rust asset crate does not refetch crates per one-off container. |
 | Credentials | three read-only binds from `compose.yaml` | Always mounted: the `gh` login, the commit identity, and `.ssh` (§5). An absent one is simply absent. |
+| Unorouter seed | `compose/acode`, read-only, at `/etc/acode` | The generated model seed (`unorouter-models.json`) and its manual overrides (`unorouter-overrides.json`); `ACODE_PROVIDER_MODELS_FILE` names it. |
 
 A session records its workspace and `-resume` reuses that recorded path, so an
 identical absolute path keeps host-created and container-created sessions
@@ -314,21 +315,21 @@ OpenAI-style, Responses, and native Gemini routes and follows a model switch:
 -e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/go-native   # with --network=host
 -e ACODE_PROVIDER_BASE_URL=http://litellm:4000/go-native     # pass-through prefix
 
-# unorouter (set UNO_API_KEY for litellm; leave OPENCODE_API_KEY unset if unused)
+# unorouter (set UNO_API_KEY for litellm; leave OPENCODE_API_KEY unset if unused);
+# from a bridge network substitute the gateway host for 127.0.0.1
 -e ACODE_PROVIDER=unorouter
--e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/uno-native  # with --network=host
--e ACODE_PROVIDER_BASE_URL=http://litellm:4000/uno-native    # pass-through prefix
+-e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000
+-e ACODE_PROVIDER_MODELS_URL=http://127.0.0.1:4000/v1/models
+-e ACODE_PROVIDER_MODELS_FILE=/etc/acode/unorouter-models.json  # mount compose/acode read-only
 ```
 
 The stack sets that value itself. For `opencode-go` the LiteLLM target is the
 upstream origin `https://opencode.ai` and the prefix is `/go-native`, so
 `/go-native/inference/go/openai/v1/...` and
 `/go-native/inference/go/google/v1beta/models/<id>` reach the same routes
-upstream. For `unorouter` the target is `https://api.unorouter.com` and the
-prefix is `/uno-native` (the catalog model path is appended after the prefix). That target is a wider pass-through than a single API base: every
-path under `/go-native` reaches the origin with the provider key attached, so
-keep the gateway bound to loopback and treat its master key as a spending
-credential.
+upstream. For `unorouter` the stack uses LiteLLM's deployment gateway at the root: `go run ./scripts/refresh-unorouter-models` writes the `model_list` block in `compose/litellm/config.yaml` (routing each curated model to `https://api.unorouter.com/v1` with `model_info` limits) and the metadata seed in `compose/acode/unorouter-models.json`, mounted read-only at `/etc/acode` (§3).
+The script merges unorouter's public model and pricing endpoints with models.dev only as a fallback and `compose/acode/unorouter-overrides.json` (`enabled`, `name`, `context_window`, `max_output_tokens`, `tool_call`, `image_input`, `reasoning`, `reasoning_efforts`; `enabled: true` force-includes a model missing from the pricing catalog and a bad value is an error); rerun it and recreate `litellm` after catalog changes.
+`/uno-native` remains a direct pass-through to the same origin; keep the gateway bound to loopback and treat its master key as a spending credential.
 
 A session created before `provider_base_url` became a prefix records an older
 gateway base such as `.../go-native/v1`; resume inherits that route as recorded,
@@ -343,11 +344,10 @@ ships the change, or build a local binary image and point `ACODE_IMAGE` at it
 URL, appends only the dialect method path, and cannot route the native Gemini
 model resource path through the gateway.
 
-The model ID still has to exist in models.dev, which fixes the dialect, context
-window, and limits, so a name that exists only in the gateway is a startup error
-(exit 2). A pass-through gateway forwards that ID upstream verbatim; a
-deployment-shaped gateway maps it in its own configuration, and only that kind
-can enforce a model allowlist. Neither replaces a spending cap at the provider.
+For `opencode-go` the model ID must exist in models.dev, which fixes the dialect, context
+window, and limits, so a name that exists only in the gateway is a startup error (exit 2);
+for `unorouter` the generated seed file is the catalog source. A deployment-shaped gateway
+enforces the model allowlist; neither replaces a spending cap at the provider.
 
 | Mode | Egress | Use when |
 |---|---|---|
@@ -483,7 +483,7 @@ the default checking level, while an empty or wrong `known_hosts` failed.
 moves its publish, listener, healthcheck, and acode's URL together. The gateway
 claims were read from the LiteLLM source; the gateway was not started with the
 origin target, so the OpenAI-style and Gemini paths, query-string forwarding,
-and SSE streaming through it are unverified upstream.
+SSE streaming through it, and the generated unorouter model_list and seed file are unverified upstream.
 
 Not verified: a `docker build` and `docker run` (the run above was rootless
 Podman); a TUI session on a real terminal; a real-provider run through the

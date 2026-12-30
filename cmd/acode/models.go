@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -22,14 +24,26 @@ const (
 	exitProvider = 3
 	// exitProtocol is the malformed provider/catalog response exit code.
 	exitProtocol = 4
+	// maxProviderModelsFileBytes caps the operator-supplied provider model
+	// seed file. It matches the config-file cap.
+	maxProviderModelsFileBytes = 1 << 20
 )
+
+// providerModelsFile is the JSON shape of an operator-supplied model seed for
+// OpenAI /v1/models discovery. Every entry uses the SDK's catalog schema and
+// replaces the models.dev seed for the selected provider.
+type providerModelsFile struct {
+	Version  int                           `json:"version"`
+	Provider string                        `json:"provider"`
+	Models   map[string]model.CatalogModel `json:"models"`
+}
 
 // newCatalogSource wires the configured model catalog source. The default is
 // the unauthenticated models.dev source, which never receives the provider
 // token. When a provider model-list endpoint is configured, acode uses the
 // SDK OpenAI /v1/models source, sends the provider token only to that
-// configured endpoint, and seeds missing metadata from models.dev for the same
-// provider when available.
+// configured endpoint, and seeds metadata from the configured seed file or,
+// when absent, best-effort from models.dev for the same provider.
 func newCatalogSource(cfg config) (model.CatalogSource, error) {
 	if strings.TrimSpace(cfg.ProviderModelsURL) == "" {
 		return model.NewModelsDevSource(model.CatalogOptions{
@@ -41,7 +55,10 @@ func newCatalogSource(cfg config) (model.CatalogSource, error) {
 			Timeout:   cfg.CatalogTimeout,
 		})
 	}
-	seed := modelsDevSeed(cfg)
+	seed, err := providerModelsSeed(cfg)
+	if err != nil {
+		return nil, err
+	}
 	return model.NewOpenAIModelsSource(model.OpenAIModelsOptions{
 		URL:       cfg.ProviderModelsURL,
 		StateDir:  cfg.StateDir,
@@ -52,6 +69,67 @@ func newCatalogSource(cfg config) (model.CatalogSource, error) {
 		Timeout:   cfg.CatalogTimeout,
 		Seed:      seed,
 	})
+}
+
+// providerModelsSeed returns the metadata seed for OpenAI /v1/models
+// discovery. An operator-supplied seed file replaces models.dev so discovery
+// does not depend on the network or on models.dev's limited provider entries.
+func providerModelsSeed(cfg config) (map[string]model.CatalogModel, error) {
+	if cfg.ProviderModelsFile != "" {
+		return loadProviderModelsFile(cfg.ProviderModelsFile, cfg.Provider)
+	}
+	return modelsDevSeed(cfg), nil
+}
+
+// loadProviderModelsFile reads and validates one operator-supplied model seed
+// file. Unknown members, a wrong version or provider, or an ID mismatch are
+// config errors because a typo must not silently mark models unavailable.
+func loadProviderModelsFile(path, provider string) (map[string]model.CatalogModel, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("read provider models file %s: %w", path, err)
+	}
+	// The seed file is read-only; a close error cannot change the result.
+	defer func() { _ = file.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxProviderModelsFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read provider models file %s: %w", path, err)
+	}
+	if len(data) > maxProviderModelsFileBytes {
+		return nil, fmt.Errorf("provider models file %s exceeds %d bytes", path, maxProviderModelsFileBytes)
+	}
+
+	var document providerModelsFile
+	if err := jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("provider models file %s: %w", path, err)
+	}
+	if document.Version != 1 {
+		return nil, fmt.Errorf("provider models file %s: unsupported version %d, want 1", path, document.Version)
+	}
+	if document.Provider != provider {
+		return nil, fmt.Errorf("provider models file %s: provider %q does not match selected provider %q", path, document.Provider, provider)
+	}
+	if len(document.Models) == 0 {
+		return nil, fmt.Errorf("provider models file %s: no models", path)
+	}
+	for id, entry := range document.Models {
+		if entry.ID != id {
+			return nil, fmt.Errorf("provider models file %s: model %q declares id %q", path, id, entry.ID)
+		}
+		if entry.Provider != "" && entry.Provider != provider {
+			return nil, fmt.Errorf("provider models file %s: model %q declares provider %q", path, id, entry.Provider)
+		}
+		entry.Provider = provider
+		if err := entry.Validate(); err != nil {
+			return nil, fmt.Errorf("provider models file %s: model %q: %w", path, id, err)
+		}
+		if !entry.ToolCall {
+			return nil, fmt.Errorf("provider models file %s: model %q: tool calls are not enabled", path, id)
+		}
+		document.Models[id] = entry
+	}
+	return document.Models, nil
 }
 
 // modelsDevSeed loads models.dev metadata for the provider as best-effort seed

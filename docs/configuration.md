@@ -65,8 +65,9 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `provider` | string | `-provider` / `ACODE_PROVIDER` | `opencode-go` (default) or `unorouter`. |
 | `workspace` | string | `-workspace` / `ACODE_WORKSPACE` | Inherited on resume/fork unless explicit. |
 | `provider_base_url` | string | `-provider-base-url` / `ACODE_PROVIDER_BASE_URL` | Validated in every layer as http(s) with a host; userinfo and query/fragment are rejected, and a path prefix is allowed. A prefix, not one fixed API base: its scheme, host, and path prefix replace each catalog model route while the remaining model path survives, including a Gemini model resource path; a route whose path already begins with the prefix is not doubled. One value therefore serves every dialect and is re-derived on a model switch. Empty uses each model's catalog URL directly. |
-| `models_dev_url` | string | `ACODE_MODELS_DEV_URL` | No flag; HTTPS except loopback HTTP. Used as the default catalog and as metadata seed when `provider_models_url` is set. |
-| `provider_models_url` | string | `ACODE_PROVIDER_MODELS_URL` | No flag. OpenAI-compatible `/v1/models` discovery endpoint. When set, acode loads model IDs from this endpoint, sends the provider token only to this configured endpoint, and uses models.dev as best-effort metadata seed for the same provider. Models that still lack required metadata (dialect, base URL, context window, tool calling) remain listed but unavailable with a reason. |
+| `models_dev_url` | string | `ACODE_MODELS_DEV_URL` | No flag; HTTPS except loopback HTTP. Used as the default catalog and as best-effort metadata seed when `provider_models_url` is set and `provider_models_file` is empty. |
+| `provider_models_url` | string | `ACODE_PROVIDER_MODELS_URL` | No flag. OpenAI-compatible `/v1/models` discovery endpoint. When set, acode loads model IDs from this endpoint, sends the provider token only to this configured endpoint, and seeds metadata from `provider_models_file` or, when absent, best-effort from models.dev for the same provider. Models that still lack required metadata (dialect, base URL, context window, tool calling) remain listed but unavailable with a reason. |
+| `provider_models_file` | string | `ACODE_PROVIDER_MODELS_FILE` | Environment only; 1 MiB JSON seed file with `version` 1, the selected `provider`, and `models` entries in the SDK catalog schema. Replaces the models.dev seed, requires `provider_models_url`, and rejects unknown members, a provider/ID mismatch, invalid model metadata, or tool calling disabled as config errors (exit 2). |
 | `searxng_url` | string | `-searxng-url` / `ACODE_SEARXNG_URL` | `web_search` base URL; empty disables search. Absolute http(s); http only for loopback hosts; no userinfo, query, or fragment; a path prefix is allowed; trailing slashes are trimmed; at most 8 KiB. |
 | `web_timeout` | duration | `-web-timeout` / `ACODE_WEB_TIMEOUT` | One `web_fetch` request, including connect, redirects, and body reads. Must be positive and at most 120s; default 30s. Independent of `http_timeout`. |
 | `web_fetch_provider` | string | `-web-fetch-provider` / `ACODE_WEB_FETCH_PROVIDER` | `builtin` (default) or `crawl4ai`; selected once at startup with no fallback. |
@@ -101,8 +102,8 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `ui_theme` | string | none | TUI palette: `acode` (default), `solarized-dark`, or `solarized-light`. The Solarized palettes paint the full frame background; `acode` leaves the terminal background alone. Display-only; no session event records it. |
 | `agent_overrides` | object | none | Per-agent routing overrides; see §2.2. |
 
-Every key in this table is editable in the TUI `/settings` browser, except
-`agent_overrides`, whose per-agent rows are edited in `/agents`. The browser
+Every config-file key in this table is editable in the TUI `/settings` browser, except
+`agent_overrides`, whose per-agent rows are edited in `/agents`; `provider_models_file` is environment-only. The browser
 shows the saved value or the current effective value, the winning layer (`file`,
 `flag`, `env`, or `current`), and validates the file's own values before each
 atomic 0600 replacement. A saved value applies at the next startup; `ui_rich`,
@@ -133,9 +134,8 @@ Deliberately **not** configurable in the file:
 | Agent definitions | They are files under `<state-dir>/agents/`, not config keys: a definition carries a tool grant and a prompt, and a settings surface must not widen authority without editing a file. The `agent_overrides` object changes only routing settings (§2.2). |
 | `ACODE_IMAGE_PROTOCOL` | A terminal capability, not harness configuration. |
 
-A key is validated in its own layer even when a higher layer wins, and
-cross-field rules are checked on the resolved values. The generation model and
-key have no field-level validator, so an overridden bad value is not reported.
+A key is validated in its own layer even when a higher layer wins, and cross-field rules are checked on the resolved values.
+The generation model and key have no field-level validator, so an overridden bad value is not reported.
 
 The agent directory is derived, not configured. Operator definitions live in
 `<state-dir>/agents/*.md`, replacing a role shipped with acode by exact name:

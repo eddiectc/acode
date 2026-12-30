@@ -155,6 +155,11 @@ func documentedHostNumbers() []documentedNumber {
 			source: "maxWorkspaceInstructionsBytes",
 		},
 		{
+			row:    "Provider models file",
+			want:   sizeLabel(maxProviderModelsFileBytes),
+			source: "maxProviderModelsFileBytes",
+		},
+		{
 			row:    "Resume picker sessions / head",
 			want:   fmt.Sprintf("%d per workspace / %d events", maxPreviousSessions, sessionHeadEvents),
 			source: "maxPreviousSessions, sessionHeadEvents",

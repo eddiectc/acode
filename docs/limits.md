@@ -61,6 +61,8 @@ names which sources exist for that row.
 | Model generation key | 4 KiB | flag, `ACODE_MODEL_GENERATION_KEY`, `model_generation_key` | Optional bearer token sent only to the 3D model provider; control characters are rejected; never logged. |
 | Model generation timeout | 300 seconds, max 900 | flag, `ACODE_MODEL_GENERATION_TIMEOUT`, `model_generation_timeout` | One `generate_model` provider request, covering connect, headers, and body reads. Must be positive in every layer. |
 | Catalog URL | no length cap | env, `models_dev_url` | Default `https://models.dev/api.json`; must be HTTPS except loopback HTTP. |
+| Provider models URL | no length cap | env, `provider_models_url` | OpenAI-compatible `/v1/models` discovery endpoint; HTTPS except loopback HTTP; the provider token is sent only to this URL. |
+| Provider models file | 1 MiB | env, `ACODE_PROVIDER_MODELS_FILE` | Optional JSON metadata seed for `provider_models_url`; requires that URL; unknown members, a wrong version or provider, an ID mismatch, or invalid model metadata are config errors (exit 2). |
 | State directory path | OS path limit | flag, `ACODE_STATE_DIR` | No explicit application cap. Deliberately not a config key: it locates the default config file. |
 | Session log retention | none | — | No rotation or automatic deletion. |
 
