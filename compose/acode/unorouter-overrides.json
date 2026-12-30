@@ -1,3 +1,7 @@
 {
-  "models": {}
+  "models": {
+    "claude-haiku-5-5:free": {
+      "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"]
+    }
+  }
 }
