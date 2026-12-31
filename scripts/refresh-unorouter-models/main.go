@@ -1,12 +1,12 @@
 // Command refresh-unorouter-models refreshes the unorouter model registry from
 // unorouter's public endpoints, merges optional models.dev fallback metadata
-// and operator overrides, and writes the LiteLLM model_list block plus the
-// acode provider models seed file.
+// and operator overrides, and writes the LiteLLM model_list block.
 package main
 
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,19 +25,17 @@ import (
 )
 
 const (
-	defaultModelsURL     = "https://api.unorouter.com/v1/models"
-	defaultCatalogURL    = "https://api.unorouter.com/api/pricing/catalog"
-	defaultModelsDevURL  = "https://models.dev/api.json"
-	defaultBaseURL       = "https://api.unorouter.com/v1"
-	defaultTimeout       = 30 * time.Second
-	maxResponseBytes     = 16 << 20
-	seedVersion          = 1
-	seedProvider         = "unorouter"
-	beginMarker          = "# BEGIN GENERATED unorouter model_list (scripts/refresh-unorouter-models)"
-	endMarker            = "# END GENERATED unorouter model_list (scripts/refresh-unorouter-models)"
-	composeOverridePath  = "compose/acode/unorouter-overrides.json"
-	composeConfigPath    = "compose/litellm/config.yaml"
-	composeAcodeSeedPath = "compose/acode/unorouter-models.json"
+	defaultModelsURL    = "https://api.unorouter.com/v1/models"
+	defaultCatalogURL   = "https://api.unorouter.com/api/pricing/catalog"
+	defaultModelsDevURL = "https://models.dev/api.json"
+	defaultBaseURL      = "https://api.unorouter.com/v1"
+	defaultTimeout      = 30 * time.Second
+	maxResponseBytes    = 16 << 20
+	unoProvider         = "unorouter"
+	beginMarker         = "# BEGIN GENERATED unorouter model_list (scripts/refresh-unorouter-models)"
+	endMarker           = "# END GENERATED unorouter model_list (scripts/refresh-unorouter-models)"
+	composeOverridePath = "compose/litellm/unorouter-overrides.json"
+	composeConfigPath   = "compose/litellm/config.yaml"
 )
 
 // options configures one refresh run.
@@ -46,7 +45,6 @@ type options struct {
 	modelsDevURL      string
 	overridesPath     string
 	litellmConfigPath string
-	acodeModelsPath   string
 	baseURL           string
 	token             string
 	timeout           time.Duration
@@ -57,9 +55,7 @@ type buildSummary struct {
 	included     int
 	skipped      map[string]int
 	warnings     []string
-	models       []model.CatalogModel
 	litellmBlock string
-	seedJSON     []byte
 }
 
 type unorouterModelsResponse struct {
@@ -85,6 +81,8 @@ type pricingModel struct {
 	SupportedEndpointTypes []string `json:"supported_endpoint_types"`
 	InputPrice             *float64 `json:"input_price"`
 	OutputPrice            *float64 `json:"output_price"`
+	CacheReadPrice         *float64 `json:"cache_read_price"`
+	CacheWritePrice        *float64 `json:"cache_write_price"`
 }
 
 // modelsDevEffortCatalog is the minimal models.dev shape read for the
@@ -112,14 +110,32 @@ type overridesFile struct {
 }
 
 type modelOverride struct {
-	Enabled          *bool     `json:"enabled,omitzero"`
-	Name             *string   `json:"name,omitzero"`
-	ContextWindow    *int      `json:"context_window,omitzero"`
-	MaxOutputTokens  *int      `json:"max_output_tokens,omitzero"`
-	ToolCall         *bool     `json:"tool_call,omitzero"`
-	ImageInput       *bool     `json:"image_input,omitzero"`
-	Reasoning        *bool     `json:"reasoning,omitzero"`
-	ReasoningEfforts *[]string `json:"reasoning_efforts,omitzero"`
+	Enabled          *bool                        `json:"enabled,omitzero"`
+	Name             *string                      `json:"name,omitzero"`
+	Dialect          routeOverride[model.Dialect] `json:"dialect"`
+	BaseURL          routeOverride[string]        `json:"base_url"`
+	ContextWindow    *int                         `json:"context_window,omitzero"`
+	MaxOutputTokens  *int                         `json:"max_output_tokens,omitzero"`
+	ToolCall         *bool                        `json:"tool_call,omitzero"`
+	ImageInput       *bool                        `json:"image_input,omitzero"`
+	Reasoning        *bool                        `json:"reasoning,omitzero"`
+	ReasoningEfforts *[]string                    `json:"reasoning_efforts,omitzero"`
+}
+
+// routeOverride distinguishes an omitted key from an explicit empty value,
+// including null, which the SDK rejects for both route fields.
+type routeOverride[T ~string] struct {
+	value T
+	set   bool
+}
+
+func (o *routeOverride[T]) UnmarshalJSON(data []byte) error {
+	var value T
+	if err := jsonv2.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*o = routeOverride[T]{value: value, set: true}
+	return nil
 }
 
 func main() {
@@ -139,8 +155,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.modelsDevURL, "models-dev-url", defaultModelsDevURL, "models.dev catalog URL used as a fallback (empty skips it)")
 	fs.StringVar(&opts.overridesPath, "overrides", filepath.Join(stackDir, composeOverridePath), "JSON file with manual per-model overrides")
 	fs.StringVar(&opts.litellmConfigPath, "litellm-config", filepath.Join(stackDir, composeConfigPath), "LiteLLM config file whose generated model_list block is replaced")
-	fs.StringVar(&opts.acodeModelsPath, "acode-models", filepath.Join(stackDir, composeAcodeSeedPath), "acode provider models seed file to write")
-	fs.StringVar(&opts.baseURL, "base-url", defaultBaseURL, "upstream unorouter API base URL written into every catalog entry")
+	fs.StringVar(&opts.baseURL, "base-url", defaultBaseURL, "LiteLLM upstream OpenAI Chat base URL and default acode inference base URL")
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout for each HTTP catalog request")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -162,7 +177,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if detail := formatSkipped(summary.skipped); detail != "" {
 		_, _ = fmt.Fprintf(stdout, " (%s)", detail)
 	}
-	_, _ = fmt.Fprintf(stdout, "; wrote %s and %s\n", opts.acodeModelsPath, opts.litellmConfigPath)
+	_, _ = fmt.Fprintf(stdout, "; wrote %s\n", opts.litellmConfigPath)
 	return 0
 }
 
@@ -173,8 +188,11 @@ func refresh(ctx context.Context, opts options) (buildSummary, error) {
 	if strings.TrimSpace(opts.catalogURL) == "" {
 		return buildSummary{}, errors.New("pricing catalog URL is required")
 	}
-	if strings.TrimSpace(opts.litellmConfigPath) == "" || strings.TrimSpace(opts.acodeModelsPath) == "" {
-		return buildSummary{}, errors.New("output paths are required")
+	if strings.TrimSpace(opts.litellmConfigPath) == "" {
+		return buildSummary{}, errors.New("litellm config path is required")
+	}
+	if err := (model.CatalogModel{Dialect: model.DialectChat, BaseURL: opts.baseURL, ContextWindow: 1}).Validate(); err != nil {
+		return buildSummary{}, fmt.Errorf("-base-url: %w", err)
 	}
 	client := &http.Client{Timeout: opts.timeout}
 	summary, err := buildModels(ctx, client, opts)
@@ -188,9 +206,6 @@ func refresh(ctx context.Context, opts options) (buildSummary, error) {
 	updated, err := replaceGeneratedBlock(existing, summary.litellmBlock)
 	if err != nil {
 		return buildSummary{}, fmt.Errorf("update %s: %w", opts.litellmConfigPath, err)
-	}
-	if err := writeFileAtomic(opts.acodeModelsPath, summary.seedJSON); err != nil {
-		return buildSummary{}, err
 	}
 	if err := writeFileAtomic(opts.litellmConfigPath, updated); err != nil {
 		return buildSummary{}, err
@@ -240,6 +255,7 @@ func buildModels(ctx context.Context, client *http.Client, opts options) (buildS
 	}
 	slices.Sort(ids)
 
+	var models []model.CatalogModel
 	for _, id := range ids {
 		price, hasPrice := pricing[id]
 		entry, ok, reason := buildModel(id, entries[id], price, hasPrice, devModels[id], derivedEfforts(devEfforts, id), overrides[id], opts.baseURL)
@@ -252,14 +268,13 @@ func buildModels(ctx context.Context, client *http.Client, opts options) (buildS
 			}
 			continue
 		}
-		summary.models = append(summary.models, entry)
+		models = append(models, entry)
 	}
-	if len(summary.models) == 0 {
+	if len(models) == 0 {
 		return summary, errors.New("no usable unorouter models")
 	}
-	summary.included = len(summary.models)
-	summary.litellmBlock = renderLiteLLMBlock(summary.models, opts.baseURL)
-	summary.seedJSON, err = renderSeed(summary.models)
+	summary.included = len(models)
+	summary.litellmBlock, err = renderLiteLLMBlock(models, opts.baseURL)
 	if err != nil {
 		return summary, err
 	}
@@ -312,7 +327,7 @@ func loadModelsDevFallback(ctx context.Context, rawURL string, timeout time.Dura
 	if err != nil {
 		return nil, fmt.Sprintf("models.dev fallback unavailable: %v", err)
 	}
-	catalog, err := source.Load(ctx, seedProvider)
+	catalog, err := source.Load(ctx, unoProvider)
 	if err != nil {
 		return nil, fmt.Sprintf("models.dev fallback unavailable: %v", err)
 	}
@@ -379,8 +394,8 @@ func betterEffortList(candidate, current string) bool {
 
 // effortValues extracts the validated, deduplicated effort values from one
 // model's reasoning options. Values are sorted lexicographically only so the
-// generated seed is deterministic; acode re-normalizes the list into the SDK's
-// canonical order when it loads the seed.
+// generated catalog is deterministic; the SDK puts the list in canonical
+// order when it loads the catalog.
 func effortValues(options []modelsDevReasoningOption) []string {
 	var values []string
 	for _, option := range options {
@@ -430,6 +445,20 @@ func validateOverrides(overrides map[string]modelOverride, entries map[string]un
 			return fmt.Errorf("override model %q is not in %s", id, modelsURL)
 		}
 		override := overrides[id]
+		// Check each routing key in isolation so a validation error names it,
+		// even when both keys are supplied or the model is filtered out.
+		if override.Dialect.set {
+			probe := model.CatalogModel{Dialect: override.Dialect.value, BaseURL: defaultBaseURL, ContextWindow: 1}
+			if err := probe.Validate(); err != nil {
+				return fmt.Errorf("override model %q: dialect: %w", id, err)
+			}
+		}
+		if override.BaseURL.set {
+			probe := model.CatalogModel{Dialect: model.DialectChat, BaseURL: override.BaseURL.value, ContextWindow: 1}
+			if err := probe.Validate(); err != nil {
+				return fmt.Errorf("override model %q: base_url: %w", id, err)
+			}
+		}
 		if override.ContextWindow != nil && *override.ContextWindow <= 0 {
 			return fmt.Errorf("override model %q: context_window must be positive", id)
 		}
@@ -537,11 +566,18 @@ func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPri
 	} else if dev.Cost != nil {
 		cost = dev.Cost
 	}
+	dialect := model.DialectChat
+	if override.Dialect.set {
+		dialect = override.Dialect.value
+	}
+	if override.BaseURL.set {
+		baseURL = override.BaseURL.value
+	}
 	return model.CatalogModel{
 		ID:               id,
 		Name:             name,
-		Provider:         seedProvider,
-		Dialect:          model.DialectChat,
+		Provider:         unoProvider,
+		Dialect:          dialect,
 		BaseURL:          baseURL,
 		ContextWindow:    contextWindow,
 		OutputLimit:      outputLimit,
@@ -569,7 +605,22 @@ func catalogCost(price pricingModel) *model.CatalogCost {
 	if !ok {
 		return nil
 	}
-	return &model.CatalogCost{InputMicroUSD: input, OutputMicroUSD: output}
+	cost := &model.CatalogCost{InputMicroUSD: input, OutputMicroUSD: output}
+	if price.CacheReadPrice != nil {
+		value, ok := microUSD(*price.CacheReadPrice)
+		if !ok {
+			return nil
+		}
+		cost.CacheReadMicroUSD = &value
+	}
+	if price.CacheWritePrice != nil {
+		value, ok := microUSD(*price.CacheWritePrice)
+		if !ok {
+			return nil
+		}
+		cost.CacheWriteMicroUSD = &value
+	}
+	return cost
 }
 
 func microUSD(dollarsPerMillion float64) (int64, bool) {
@@ -577,7 +628,7 @@ func microUSD(dollarsPerMillion float64) (int64, bool) {
 		return 0, false
 	}
 	value := math.Round(dollarsPerMillion * 1_000_000)
-	if value > math.MaxInt64 {
+	if value >= float64(math.MaxInt64) {
 		return 0, false
 	}
 	return int64(value), true
@@ -651,21 +702,76 @@ func fetchJSON[T any](ctx context.Context, client *http.Client, rawURL, token st
 	return value, nil
 }
 
-func renderLiteLLMBlock(entries []model.CatalogModel, baseURL string) string {
+// liteLLMModelInfo is the model_info mapping published by the LiteLLM
+// deployment. The SDK consumes it through GET /model/info.
+type liteLLMModelInfo struct {
+	MaxInputTokens  int            `json:"max_input_tokens"`
+	MaxOutputTokens int            `json:"max_output_tokens,omitzero"`
+	Mode            string         `json:"mode"`
+	ToolCall        bool           `json:"supports_function_calling"`
+	Vision          bool           `json:"supports_vision"`
+	Reasoning       bool           `json:"supports_reasoning"`
+	Efforts         []string       `json:"reasoning_effort_levels"`
+	Aharness        aharnessInfo   `json:"aharness"`
+	InputCost       jsontext.Value `json:"input_cost_per_token,omitzero"`
+	OutputCost      jsontext.Value `json:"output_cost_per_token,omitzero"`
+	CacheReadCost   jsontext.Value `json:"cache_read_input_token_cost,omitzero"`
+	CacheWriteCost  jsontext.Value `json:"cache_creation_input_token_cost,omitzero"`
+}
+
+type aharnessInfo struct {
+	Dialect    model.Dialect `json:"dialect"`
+	BaseURL    string        `json:"base_url"`
+	Name       string        `json:"name"`
+	TextOutput bool          `json:"text_output"`
+}
+
+func renderLiteLLMBlock(entries []model.CatalogModel, upstreamBaseURL string) (string, error) {
 	var b strings.Builder
 	b.WriteString("model_list:\n")
 	for _, entry := range entries {
+		// The root LiteLLM deployment always uses OpenAI Chat, independently
+		// of the inference route acode reads from model_info.aharness.
 		fmt.Fprintf(&b, "  - model_name: %s\n", yamlString(entry.ID))
 		fmt.Fprintf(&b, "    litellm_params: {model: %s, api_base: %s, api_key: \"os.environ/UNO_API_KEY\"}\n",
-			yamlString("openai/"+entry.ID), yamlString(baseURL))
-		fmt.Fprintf(&b, "    model_info: {max_input_tokens: %d", entry.ContextWindow)
-		if entry.OutputLimit > 0 {
-			fmt.Fprintf(&b, ", max_output_tokens: %d", entry.OutputLimit)
+			yamlString("openai/"+entry.ID), yamlString(upstreamBaseURL))
+		info := liteLLMModelInfo{
+			MaxInputTokens:  entry.ContextWindow,
+			MaxOutputTokens: entry.OutputLimit,
+			Mode:            "chat",
+			ToolCall:        entry.ToolCall,
+			Vision:          entry.ImageInput,
+			Reasoning:       entry.Reasoning,
+			// Even a nil Go slice becomes [] so LiteLLM's effort flags
+			// cannot add levels that the curated catalog did not select.
+			Efforts: entry.ReasoningEfforts,
+			Aharness: aharnessInfo{
+				Dialect: entry.Dialect, BaseURL: entry.BaseURL, Name: entry.Name, TextOutput: true,
+			},
 		}
-		fmt.Fprintf(&b, ", mode: chat, supports_function_calling: %t, supports_vision: %t, supports_reasoning: %t}\n",
-			entry.ToolCall, entry.ImageInput, entry.Reasoning)
+		if cost := entry.Cost; cost != nil {
+			info.InputCost = perTokenRate(cost.InputMicroUSD)
+			info.OutputCost = perTokenRate(cost.OutputMicroUSD)
+			if cost.CacheReadMicroUSD != nil {
+				info.CacheReadCost = perTokenRate(*cost.CacheReadMicroUSD)
+			}
+			if cost.CacheWriteMicroUSD != nil {
+				info.CacheWriteCost = perTokenRate(*cost.CacheWriteMicroUSD)
+			}
+		}
+		encoded, err := jsonv2.Marshal(info)
+		if err != nil {
+			return "", fmt.Errorf("marshal model_info for %q: %w", entry.ID, err)
+		}
+		fmt.Fprintf(&b, "    model_info: %s\n", encoded)
 	}
-	return b.String()
+	return b.String(), nil
+}
+
+func perTokenRate(microUSDPerMillion int64) jsontext.Value {
+	// LiteLLM's YAML loader can read JSON exponents like 5e-07 as strings.
+	// Use fixed decimals to keep every rate a number in both YAML and JSON.
+	return strconv.AppendFloat(nil, float64(microUSDPerMillion)/1e12, 'f', -1, 64)
 }
 
 func yamlString(value string) string {
@@ -674,31 +780,6 @@ func yamlString(value string) string {
 		return `""`
 	}
 	return string(encoded)
-}
-
-func renderSeed(entries []model.CatalogModel) ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteString("{\n")
-	fmt.Fprintf(&b, "  \"version\": %d,\n", seedVersion)
-	fmt.Fprintf(&b, "  \"provider\": %s,\n", yamlString(seedProvider))
-	b.WriteString("  \"models\": {\n")
-	for i, entry := range entries {
-		key, err := jsonv2.Marshal(entry.ID)
-		if err != nil {
-			return nil, fmt.Errorf("marshal seed key %q: %w", entry.ID, err)
-		}
-		value, err := jsonv2.Marshal(entry)
-		if err != nil {
-			return nil, fmt.Errorf("marshal seed model %q: %w", entry.ID, err)
-		}
-		fmt.Fprintf(&b, "    %s: %s", key, value)
-		if i < len(entries)-1 {
-			b.WriteByte(',')
-		}
-		b.WriteByte('\n')
-	}
-	b.WriteString("  }\n}\n")
-	return b.Bytes(), nil
 }
 
 func replaceGeneratedBlock(config []byte, block string) ([]byte, error) {
