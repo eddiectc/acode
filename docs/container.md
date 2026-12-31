@@ -354,10 +354,11 @@ using the default route, the LiteLLM root (no prefix) instead routes via
 `model_list` by model name. Per-model inference overrides do not change the
 root Chat deployments.
 
-For an existing UnoRouter stack, select an acode release with `/model/info`
-support via `ACODE_IMAGE`, or build the runtime image locally
-([§6](#6-building-the-image)). Rebuild the stack image with `ACODE_BUILD=1`
-and use the launcher to check `-version` before changing discovery.
+For an existing UnoRouter stack, set `ACODE_IMAGE` to an acode release with
+`/model/info` support. If you build the runtime image with `make image`
+([§6](#6-building-the-image)), set `ACODE_IMAGE=acode:local` instead. Run
+your stack launcher with `ACODE_BUILD=1` and `-version` to rebuild and verify
+that it runs the expected binary before changing discovery.
 Then change `ACODE_PROVIDER_MODELS_URL` from `/v1/models` to `/model/info` and
 remove `ACODE_PROVIDER_MODELS_FILE` from `.env`. Move local overrides to
 `compose/litellm/unorouter-overrides.json`. If you use native overrides, set
