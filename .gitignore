@@ -5,3 +5,4 @@
 .issues/
 /.env
 /compose.local.yaml
+/compose/litellm/config.yaml

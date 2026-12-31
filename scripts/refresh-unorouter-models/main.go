@@ -34,7 +34,6 @@ const (
 	unoProvider         = "unorouter"
 	beginMarker         = "# BEGIN GENERATED unorouter model_list (scripts/refresh-unorouter-models)"
 	endMarker           = "# END GENERATED unorouter model_list (scripts/refresh-unorouter-models)"
-	composeOverridePath = "compose/litellm/unorouter-overrides.json"
 	composeConfigPath   = "compose/litellm/config.yaml"
 )
 
@@ -153,7 +152,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.modelsURL, "models-url", defaultModelsURL, "unorouter OpenAI-compatible models endpoint")
 	fs.StringVar(&opts.catalogURL, "catalog-url", defaultCatalogURL, "unorouter public pricing catalog endpoint")
 	fs.StringVar(&opts.modelsDevURL, "models-dev-url", defaultModelsDevURL, "models.dev catalog URL used as a fallback (empty skips it)")
-	fs.StringVar(&opts.overridesPath, "overrides", filepath.Join(stackDir, composeOverridePath), "JSON file with manual per-model overrides")
+	fs.Func("overrides", "optional `path` to a JSON file with manual per-model overrides", func(path string) error {
+		if path == "" {
+			return errors.New("overrides path is required")
+		}
+		opts.overridesPath = path
+		return nil
+	})
 	fs.StringVar(&opts.litellmConfigPath, "litellm-config", filepath.Join(stackDir, composeConfigPath), "LiteLLM config file whose generated model_list block is replaced")
 	fs.StringVar(&opts.baseURL, "base-url", defaultBaseURL, "LiteLLM upstream OpenAI Chat base URL and default acode inference base URL")
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout for each HTTP catalog request")
@@ -655,6 +660,9 @@ func normalizeEfforts(values []string) []string {
 }
 
 func loadOverrides(path string) (map[string]modelOverride, error) {
+	if path == "" {
+		return nil, nil
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read overrides %s: %w", path, err)
