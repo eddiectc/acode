@@ -598,8 +598,7 @@ func TestRefreshDerivesReasoningEfforts(t *testing.T) {
 }
 
 func TestRefreshPublishesIndependentRoutes(t *testing.T) {
-	// An isolated stack lets us exercise the real default overrides and output
-	// paths, and prove that no extra seed artifact is created.
+	// Start with only the default LiteLLM config, then opt into manual overrides.
 	dir := t.TempDir()
 	t.Setenv("ACODE_STACK_DIR", dir)
 	t.Setenv("UNO_API_KEY", "")
@@ -632,20 +631,49 @@ func TestRefreshPublishesIndependentRoutes(t *testing.T) {
 	if err := os.MkdirAll(litellmDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(litellmDir, "unorouter-overrides.json"), `{"models":{
+	configPath := filepath.Join(litellmDir, "config.yaml")
+	writeTestFile(t, configPath, beginMarker+"\nmodel_list: []\n"+endMarker+"\n")
+	args := []string{"-models-url", server.URL + "/models", "-catalog-url", server.URL + "/prices", "-models-dev-url=", "-base-url", rootBase}
+	var stdout, stderr bytes.Buffer
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("run without overrides = %d, stderr = %s", code, &stderr)
+	}
+	generated := readTestFile(t, configPath)
+	catalog := loadDeploymentCatalog(t, readDeployments(t, generated, rootBase))
+	if got := catalog.Models["both"]; !got.Usable() || got.Dialect != model.DialectChat || got.BaseURL != rootBase {
+		t.Errorf("SDK model without overrides = %+v, want OpenAI Chat at %s", got, rootBase)
+	}
+
+	stderr.Reset()
+	if code := run(append(slices.Clone(args), "-overrides="), io.Discard, &stderr); code != 2 {
+		t.Errorf("run with empty overrides path = %d, want 2; stderr = %s", code, &stderr)
+	}
+	if got := readTestFile(t, configPath); !bytes.Equal(got, generated) {
+		t.Error("empty explicit overrides path changed the gateway config")
+	}
+
+	overridesPath := filepath.Join(dir, "overrides.json")
+	args = append(args, "-overrides", overridesPath)
+	stderr.Reset()
+	if code := run(args, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), overridesPath) {
+		t.Fatalf("run with missing overrides = %d, stderr = %s; want exit 1 and path %q", code, &stderr, overridesPath)
+	}
+	if got := readTestFile(t, configPath); !bytes.Equal(got, generated) {
+		t.Error("missing explicit overrides changed the gateway config")
+	}
+
+	writeTestFile(t, overridesPath, `{"models":{
 		"dialect-only":{"dialect":"anthropic"},
 		"url-only":{"base_url":"https://native.example/v1"},
 		"both":{"dialect":"gemini","base_url":"https://native.example/v1beta/models/both"},
 		"responses":{"dialect":"openai-responses"}
 	}}`)
-	configPath := filepath.Join(litellmDir, "config.yaml")
-	writeTestFile(t, configPath, beginMarker+"\n"+endMarker+"\n")
-	args := []string{"-models-url", server.URL + "/models", "-catalog-url", server.URL + "/prices", "-models-dev-url=", "-base-url", rootBase}
-	var stdout, stderr bytes.Buffer
+	stdout.Reset()
+	stderr.Reset()
 	if code := run(args, &stdout, &stderr); code != 0 {
-		t.Fatalf("run = %d, stderr = %s", code, &stderr)
+		t.Fatalf("run with overrides = %d, stderr = %s", code, &stderr)
 	}
-	catalog := loadDeploymentCatalog(t, readDeployments(t, readTestFile(t, configPath), rootBase))
+	catalog = loadDeploymentCatalog(t, readDeployments(t, readTestFile(t, configPath), rootBase))
 	for _, tc := range []struct {
 		id, url string
 		dialect model.Dialect
@@ -666,8 +694,8 @@ func TestRefreshPublishesIndependentRoutes(t *testing.T) {
 	if files, err := os.ReadDir(filepath.Join(dir, "compose")); err != nil || len(files) != 1 || files[0].Name() != "litellm" {
 		t.Errorf("compose entries = %v (%v), want only litellm", files, err)
 	}
-	if files, err := os.ReadDir(litellmDir); err != nil || len(files) != 2 {
-		t.Errorf("litellm entries = %v (%v), want only config and overrides", files, err)
+	if files, err := os.ReadDir(litellmDir); err != nil || len(files) != 1 || files[0].Name() != "config.yaml" {
+		t.Errorf("litellm entries = %v (%v), want only config.yaml", files, err)
 	}
 	stderr.Reset()
 	if code := run([]string{"-acode-models=unused"}, io.Discard, &stderr); code != 2 {

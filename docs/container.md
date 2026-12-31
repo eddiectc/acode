@@ -328,15 +328,15 @@ to loopback and treat the master key as a spending credential. Non-loopback
 catalog endpoints require HTTPS, even if inference uses an HTTP prefix.
 
 For UnoRouter, run `go run ./scripts/refresh-unorouter-models` from the stack
-checkout before starting the gateway. The script merges UnoRouter and models.dev
-metadata with `compose/litellm/unorouter-overrides.json` to populate the ignored
-`compose/litellm/config.yaml`. After a refresh, recreate `litellm` and run
-`acode -refresh-models` to reload `/model/info`.
+checkout before starting the gateway. It populates the ignored
+`compose/litellm/config.yaml` from UnoRouter and models.dev. After a refresh,
+recreate `litellm` and run `acode -refresh-models` to reload `/model/info`.
 
 Back up the local config outside the checkout before switching to an older ref
 that tracks it, or use `git switch --no-overwrite-ignore` to refuse an overwrite.
 
-Override keys are `enabled`, `name`, `context_window`, `max_output_tokens`,
+To apply local per-model overrides, pass `-overrides <path>` to the refresh
+command. Override keys are `enabled`, `name`, `context_window`, `max_output_tokens`,
 `tool_call`, `image_input`, `reasoning`, `reasoning_efforts`, `dialect`, and
 `base_url`. `enabled: true` also admits models missing from the pricing catalog;
 other eligibility filters still apply. `dialect` and `base_url` can be set
@@ -361,9 +361,8 @@ For an existing UnoRouter stack, set `ACODE_IMAGE` to an acode release with
 your stack launcher with `ACODE_BUILD=1` and `-version` to rebuild and verify
 that it runs the expected binary before changing discovery.
 Then change `ACODE_PROVIDER_MODELS_URL` from `/v1/models` to `/model/info` and
-remove `ACODE_PROVIDER_MODELS_FILE` from `.env`. Move local overrides to
-`compose/litellm/unorouter-overrides.json`. If you use native overrides, set
-`ACODE_PROVIDER_BASE_URL` to the `/uno-native` prefix shown above.
+remove `ACODE_PROVIDER_MODELS_FILE` from `.env`. For native overrides set
+`ACODE_PROVIDER_BASE_URL` to `/uno-native` as shown above.
 
 A session created before `provider_base_url` became a prefix records an older
 gateway base such as `.../go-native/v1`; resume inherits that route as recorded,
