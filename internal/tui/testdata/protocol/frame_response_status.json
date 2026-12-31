@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "type": "frame",
+  "seq": 8,
+  "width": 80,
+  "height": 1,
+  "state": "running",
+  "overlay": "none",
+  "cursor": {
+    "row": 0,
+    "col": 69,
+    "visible": true,
+    "shape": "block"
+  },
+  "lines": [
+    "turns 1/30 · ctx 4.0k/200.0k · cache 65% · running · rich · img:glyph"
+  ],
+  "styles": [
+    {
+      "row": 0,
+      "col": 0,
+      "width": 69,
+      "text": "turns 1/30 · ctx 4.0k/200.0k · cache 65% · running · rich · img:glyph",
+      "fg": "#6c7086",
+      "bg": "default",
+      "attrs": []
+    }
+  ],
+  "images": [],
+  "color_profile": "truecolor",
+  "no_color": false,
+  "image_protocol": "glyph",
+  "styles_truncated": false
+}

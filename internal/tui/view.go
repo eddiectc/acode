@@ -131,13 +131,10 @@ func (m *App) statusLine() string {
 	// and grows with each tool round.
 	tokensLabel := "ctx " + formatTokenBudget(contextTokens, m.info.ContextLimit)
 	state := string(m.currentState())
+	cache := m.response.cacheRate()
 	renderMode := "rich"
 	if !m.rich {
 		renderMode = "raw"
-	}
-	extra := ""
-	if m.run.active && !m.headless {
-		extra = " · " + formatElapsed(time.Since(m.run.started))
 	}
 	modelName := m.currentModelID()
 	if m.run.active && m.run.model != "" {
@@ -147,27 +144,83 @@ func (m *App) statusLine() string {
 	if runNo == 0 {
 		runNo = m.nextRun
 	}
-	parts := make([]string, 0, 9)
+	const sep = " · "
+	join := func(left, right string) string {
+		if left == "" || right == "" {
+			return left + right
+		}
+		return left + sep + right
+	}
+	fits := func(text string) bool { return ansi.StringWidth(text) <= m.width }
+	core := join(tokensLabel, state)
+	lead := ""
 	if m.childFocus != nil {
 		status := m.childFocus.status
 		if status == "" {
 			status = "running"
 		}
-		parts = append(parts, "child "+SanitizeLine(m.childFocus.agent)+" "+
-			shortSessionID(m.childFocus.session)+" "+SanitizeLine(status)+" · Esc back")
+		lead = "child " + SanitizeLine(m.childFocus.agent) + " " +
+			shortSessionID(m.childFocus.session) + " " + SanitizeLine(status) + " · Esc back"
 	}
-	parts = append(parts, "model "+SanitizeLine(modelName), fmt.Sprintf("run %d", runNo), turnsLabel, tokensLabel, state+extra, renderMode)
+	notice := SanitizeLine(m.notice)
+	lead = join(notice, lead)
+	if !fits(join(notice, core)) {
+		compactTokens := "ctx " + humanTokens(contextTokens)
+		compactCore := join(compactTokens, state)
+		if fits(join(notice, compactCore)) || !fits(core) {
+			tokensLabel, core = compactTokens, compactCore
+		}
+	}
+	cacheFits := cache == ""
+	if cache != "" {
+		withCache := join(join(tokensLabel, "cache "+cache), state)
+		if fits(join(lead, withCache)) {
+			core, cacheFits = withCache, true
+		}
+	}
+	line := core
+	add := func(segment string) {
+		if candidate := join(line, segment); fits(candidate) {
+			line = candidate
+		}
+	}
+	// A notice or child hint may be long. Reserve the context and state and
+	// shorten only the hint, never one of the numeric segments.
+	if room := m.width - ansi.StringWidth(core) - ansi.StringWidth(sep); room > 0 {
+		line = join(ansi.Truncate(lead, room, "…"), core)
+	}
+	if candidate := join(turnsLabel, line); fits(candidate) {
+		line = candidate
+	}
+	if !m.headless && cacheFits {
+		if ttft := m.responseTTFT(); ttft != "" {
+			if m.run.firstDelta > 0 {
+				add("live ttft " + ttft)
+			} else {
+				add("ttft " + ttft)
+			}
+		}
+		if m.run.firstDelta == 0 {
+			add(m.response.throughput())
+		}
+	}
+	// The model is also in the header, so leave room for response metrics
+	// before repeating it here.
+	identity := join("model "+SanitizeLine(modelName), fmt.Sprintf("run %d", runNo))
+	if candidate := join(identity, line); fits(candidate) {
+		line = candidate
+	}
+	if m.run.active && !m.headless {
+		add(formatElapsed(time.Since(m.run.started)))
+	}
+	add(renderMode)
 	if m.overlay.kind != OverlayNone {
-		parts = append(parts, "overlay "+string(m.overlay.kind))
+		add("overlay " + string(m.overlay.kind))
 	}
 	if m.imageProtocol != "" {
-		parts = append(parts, "img:"+m.imageProtocol)
+		add("img:" + m.imageProtocol)
 	}
-	line := strings.Join(parts, " · ")
-	if m.notice != "" {
-		line = SanitizeLine(m.notice) + " · " + line
-	}
-	return t.status.Render(ansi.Truncate(line, m.width, ""))
+	return t.status.Render(line)
 }
 
 func (m *App) composerView() string {

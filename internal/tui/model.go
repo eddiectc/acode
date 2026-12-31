@@ -141,6 +141,8 @@ type liveRun struct {
 	turns         int
 	contextTokens int
 	started       time.Time
+	modelStarted  time.Time
+	firstDelta    time.Duration
 	streamed      *transcriptItem
 	thinking      *transcriptItem
 	pending       map[string]*transcriptItem
@@ -203,6 +205,7 @@ type App struct {
 	// display-only and restored from the session log through TodoProvider.
 	todos []tools.TodoItem
 
+	response    responseMetrics
 	run         liveRun
 	nextRun     int
 	steer       []steerEntry
@@ -330,6 +333,7 @@ func (m *App) SetInfo(info Info) {
 func (m *App) SetModels(models []ModelChoice) { m.models = models }
 
 func (m *App) loadHistory(items []agent.HistoryItem) {
+	m.response = responseMetrics{}
 	for _, h := range items {
 		it := &transcriptItem{
 			kind:      itemKind(h.Kind),
@@ -354,6 +358,11 @@ func (m *App) loadHistory(items []agent.HistoryItem) {
 			duration:  h.Duration,
 			turns:     h.Turns,
 			usage:     h.Usage,
+		}
+		if h.Kind == agent.HistoryAssistant {
+			m.response = responseMetrics{
+				usage: h.Usage, latency: h.Latency, firstOutput: h.FirstTokenLatency,
+			}
 		}
 		if len(h.Arguments) > 0 {
 			it.args = SanitizeLine(string(h.Arguments))

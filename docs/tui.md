@@ -225,12 +225,29 @@ tokens against `L`, the host-resolved per-call context window. A model pick
 updates `L` immediately, the ratio is omitted when the window is unknown, and
 unlimited budgets never render as `0/0`.
 
+The status line shows the latest response's `cache` hit rate when the provider
+reports positive input usage. It divides cached reads by total input tokens
+and rounds to the nearest percent; cache writes are not hits. `ttft` shows time
+to first output for streamed responses. `live ttft ~` marks an estimate for
+the current attempt, from model start to the first non-empty reasoning or
+text delta; cache still describes the last completed response. After completion,
+the SDK's recorded timing takes precedence, and buffered responses drop the
+provisional TTFT. `tok/s` divides output tokens by total response latency and
+is omitted if either is missing or zero. Completed metrics stay visible after
+the run ends. Narrow terminals drop timing before cache, context, or state
+and reserve room for action notices.
+
 The details overlay (`Ctrl-X`) shows the observed `turns`, cumulative `tokens`, `ctx`,
 and observational `cost`, the effective `thinking effort`, and the configured
 `max turns`, `total tokens`, `run timeout`, `model timeout`, and `http timeout`. Run
 and model timeouts render `none` rather than `0` ("no harness deadline"), a resumed or
 forked session shows the new run's effective values, and the cost line is marked
-`(incomplete)` when a response lacked a price. `-ui-json` usage objects always carry
+`(incomplete)` when a response lacked a price. Details also shows the latest
+response's cache reads and writes, latency, TTFT, and throughput when available.
+Resumed and forked sessions restore recorded metrics; since history does not
+identify streamed responses, Details labels recorded first-token timing
+`first output` rather than `ttft`. `-ui-json` frames and snapshots keep the
+cache counts and rate but omit response timing. Its usage objects always carry
 `input_tokens`, `output_tokens`, and `reported`, and omit `cached_input_tokens`,
 `cache_write_input_tokens`, `reasoning_output_tokens`, and `cost_micro_usd` when unset.
 
