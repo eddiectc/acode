@@ -23,13 +23,13 @@ the container can reach ([isolation](isolation.md)).
 
 ## 1. Quick start: the compose stack
 
-The launcher scripts start acode beside a LiteLLM gateway, SearXNG, Crawl4AI,
-and an obscura sidecar, already wired to the agent, and run it against the
-directory you invoke them from:
+The launchers start acode with LiteLLM, SearXNG, Crawl4AI, and an obscura
+sidecar in the project directory you invoke them from:
 
 ```sh
-cp .env.example .env         # once, in the stack checkout; set OPENCODE_API_KEY
-                             # and OBSCURA_CDP_TOKEN (`openssl rand -hex 32`)
+# In the stack checkout, once; keep any existing local files.
+cp -n .env.example .env       # set OPENCODE_API_KEY and OBSCURA_CDP_TOKEN
+cp -n compose/litellm/config.yaml.example compose/litellm/config.yaml
 cd ~/src/project
 ~/acode/scripts/acode-docker                 # Docker; edit ~/src/project
 ~/acode/scripts/acode-podman -model deepseek-v4.1-flash  # Podman; first run needs a model
@@ -327,13 +327,14 @@ as `ACODE_PROVIDER_TOKEN` for discovery and inference. Keep the gateway bound
 to loopback and treat the master key as a spending credential. Non-loopback
 catalog endpoints require HTTPS, even if inference uses an HTTP prefix.
 
-Run `go run ./scripts/refresh-unorouter-models` from the stack checkout to
-update the generated `model_list` block in `compose/litellm/config.yaml`, then
-recreate `litellm` and run `acode -refresh-models`. The script merges UnoRouter's
-public model and pricing data with models.dev fallback metadata and per-model
-inputs in `compose/litellm/unorouter-overrides.json`. The gateway config is the
-only generated catalog; acode reads dialect, route, limits, capabilities,
-reasoning, and prices from `/model/info` without a seed file.
+For UnoRouter, run `go run ./scripts/refresh-unorouter-models` from the stack
+checkout before starting the gateway. The script merges UnoRouter and models.dev
+metadata with `compose/litellm/unorouter-overrides.json` to populate the ignored
+`compose/litellm/config.yaml`. After a refresh, recreate `litellm` and run
+`acode -refresh-models` to reload `/model/info`.
+
+Back up the local config outside the checkout before switching to an older ref
+that tracks it, or use `git switch --no-overwrite-ignore` to refuse an overwrite.
 
 Override keys are `enabled`, `name`, `context_window`, `max_output_tokens`,
 `tool_call`, `image_input`, `reasoning`, `reasoning_efforts`, `dialect`, and
