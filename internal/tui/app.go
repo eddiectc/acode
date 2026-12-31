@@ -472,6 +472,7 @@ type (
 type displayMsg struct {
 	ev    agent.DisplayEvent
 	child *agent.ChildObservation
+	at    time.Time // Parent event arrival, before waiting for the UI pump.
 }
 
 // Messages used by the headless driver.
@@ -879,10 +880,10 @@ func (m *App) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.interruptOperation()
 			return nil
 		case "ctrl+p":
-			m.notice = "the model picker is disabled while a run is active"
+			m.notice = "model busy"
 			return nil
 		case "ctrl+o":
-			m.notice = "the file picker is disabled while a run is active"
+			m.notice = "file busy"
 			return nil
 		}
 	}
@@ -1097,7 +1098,7 @@ func (m *App) startRun(text, source string) tea.Cmd {
 		return nil
 	}
 	display := func(ev agent.DisplayEvent) error {
-		return enqueue(displayMsg{ev: ev})
+		return enqueue(displayMsg{ev: ev, at: time.Now()})
 	}
 	child := func(ce ChildEvent) error {
 		obs := ce.Child
@@ -1253,6 +1254,13 @@ func (m *App) handleDisplay(msg displayMsg) tea.Cmd {
 		freshAttempt := ev.Turn != m.run.turn || ev.Attempt != m.run.attempt
 		m.run.turn = ev.Turn
 		m.run.attempt = ev.Attempt
+		// Compaction and interruption can restart with the same turn and
+		// attempt. Timing starts at each event, unlike transcript grouping.
+		m.run.modelStarted = msg.at
+		if m.run.firstDelta != 0 {
+			m.run.firstDelta = 0
+			m.refreshDetailsOverlay()
+		}
 		if freshAttempt && m.run.thinking != nil {
 			m.run.thinking.thinking = false
 			m.run.thinking.invalidateLines()
@@ -1263,6 +1271,7 @@ func (m *App) handleDisplay(msg displayMsg) tea.Cmd {
 		if ev.Text == "" {
 			return m.nextDisplayCmd()
 		}
+		m.recordFirstDelta(msg.at)
 		m.run.state = StateStreaming
 		if m.run.thinking == nil {
 			m.run.thinking = m.appendThinking(m.run.turn, "")
@@ -1281,6 +1290,7 @@ func (m *App) handleDisplay(msg displayMsg) tea.Cmd {
 		if ev.Text == "" {
 			return m.nextDisplayCmd()
 		}
+		m.recordFirstDelta(msg.at)
 		m.run.state = StateStreaming
 		// Assistant text means thinking is over; settle the block header.
 		if m.run.thinking != nil {
@@ -1302,6 +1312,7 @@ func (m *App) handleDisplay(msg displayMsg) tea.Cmd {
 			return coalesceMsg{}
 		}))
 	case agent.ResponseCompleted:
+		m.recordResponseMetrics(ev)
 		m.run.state = StateRunning
 		// The event carries the same cumulative figures the session state and
 		// result expose, so the live header cannot drift from the terminal one.
@@ -1602,6 +1613,8 @@ func (m *App) applyResult(result agent.Result) {
 	m.run.ctrlArmed = false
 	alreadyFinished := m.run.finished
 	m.run.finished = true
+	m.run.firstDelta = 0
+	m.refreshDetailsOverlay()
 	m.runFinishedCount++
 	m.run.state = StateIdle
 	m.dirty = true

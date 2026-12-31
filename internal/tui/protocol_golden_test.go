@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/vt"
 
@@ -173,6 +174,27 @@ func TestProtocolGoldenLines(t *testing.T) {
 				data, ok := encodeFrame(frame)
 				if !ok {
 					t.Fatal("frame did not encode")
+				}
+				return data
+			},
+		},
+		{
+			name: "frame_response_status",
+			encode: func(t *testing.T) []byte {
+				app := newTestApp(t, newManualHost())
+				startTestRun(t, app, "show response metrics")
+				deliver(app, agent.ResponseCompleted{
+					Usage: goldenUsage(), Streamed: true, Latency: 2 * time.Second,
+					FirstTokenLatency: time.Second, CumulativeTurns: 1, ContextTokens: 4010,
+				})
+				emu := vt.NewSafeEmulator(app.width, 1)
+				if _, err := emu.Write([]byte(app.statusLine())); err != nil {
+					t.Fatalf("write the status line: %v", err)
+				}
+				frame := captureFrame(emu, 8, StateRunning, OverlayNone, nil, "truecolor", false, "glyph")
+				data, ok := encodeFrame(frame)
+				if !ok {
+					t.Fatal("response status frame did not encode")
 				}
 				return data
 			},

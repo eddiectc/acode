@@ -79,16 +79,17 @@ func (h *fakeHost) Start(sub Submission, opts RunOptions, steer <-chan agent.Ste
 		emit(agent.ModelStarted{Turn: 1, Attempt: 1})
 		emit(agent.TextDelta{Text: "hello "})
 		emit(agent.TextDelta{Text: "world"})
+		usage := model.Usage{InputTokens: 10, OutputTokens: 2, CachedInputTokens: 6, Reported: true}
 		emit(agent.ResponseCompleted{
-			Turn: 1, Text: "hello world", FinishReason: model.FinishStop,
-			Usage: model.Usage{InputTokens: 10, OutputTokens: 2},
+			Turn: 1, Text: "hello world", FinishReason: model.FinishStop, Usage: usage,
+			Streamed: true, Latency: 2 * time.Second, FirstTokenLatency: time.Second,
 		})
 		emit(agent.MessageRecorded{Turn: 1, Source: "steer", Text: "more"})
 		emit(agent.Notice{Turn: 1, Kind: agent.NoticeRetry, Text: "retrying"})
 		result := agent.Result{
 			Status: agent.StopCompleted, FinalText: "hello world",
-			RunTurns: 1, RunUsage: model.Usage{InputTokens: 10, OutputTokens: 2},
-			CumulativeTurns: 1, CumulativeUsage: model.Usage{InputTokens: 10, OutputTokens: 2},
+			RunTurns: 1, RunUsage: usage,
+			CumulativeTurns: 1, CumulativeUsage: usage,
 			ContextTokens: 12,
 		}
 		emit(agent.RunFinished{Result: result, Reason: "model completed the task", Duration: time.Millisecond})
@@ -143,6 +144,8 @@ func TestHeadlessScriptedSession(t *testing.T) {
 		`{"v":1,"type":"frame"}`,
 		`{"v":1,"type":"snapshot","format":"svg"}`,
 		`{"v":1,"type":"snapshot","format":"svg"}`,
+		`{"v":1,"type":"key","key":"ctrl+x"}`,
+		`{"v":1,"type":"frame"}`,
 		`{"v":1,"type":"quit"}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
@@ -178,7 +181,7 @@ func TestHeadlessScriptedSession(t *testing.T) {
 	}
 	var events []string
 	var snaps []string
-	var lastFrame map[string]any
+	var lastFrame, detailsFrame map[string]any
 	for _, line := range lines {
 		switch line["type"] {
 		case "event":
@@ -186,7 +189,11 @@ func TestHeadlessScriptedSession(t *testing.T) {
 		case "snapshot":
 			snaps = append(snaps, fmt.Sprint(line["svg"]))
 		case "frame":
-			lastFrame = line
+			if line["overlay"] == string(OverlayDetails) {
+				detailsFrame = line
+			} else {
+				lastFrame = line
+			}
 		}
 	}
 	if strings.Join(events, ",") != "run_started,notice,run_finished" {
@@ -208,11 +215,23 @@ func TestHeadlessScriptedSession(t *testing.T) {
 	}
 	// The status line reports context occupancy, not a cumulative token sum.
 	statusLine := text[strings.LastIndex(text, "\n")+1:]
-	if !strings.Contains(statusLine, "ctx 12/200.0k") {
-		t.Fatalf("status line lacks the context occupancy:\n%s", statusLine)
+	if !strings.Contains(statusLine, "ctx 12/200.0k · cache 60%") {
+		t.Fatalf("status line lacks the context occupancy and cache rate:\n%s", statusLine)
+	}
+	if strings.Contains(statusLine, "ttft") || strings.Contains(statusLine, "tok/s") {
+		t.Fatalf("status line includes non-deterministic timing:\n%s", statusLine)
 	}
 	if strings.Contains(statusLine, "tokens ") {
 		t.Fatalf("status line still shows a cumulative token sum:\n%s", statusLine)
+	}
+	if detailsFrame == nil {
+		t.Fatal("no details frame")
+	}
+	detailRows, _ := detailsFrame["lines"].([]any)
+	details := strings.Join(anyStrings(detailRows), "\n")
+	if !strings.Contains(details, "6 read (60%)") || !strings.Contains(details, "cache writes: 0") || strings.Contains(details, "ttft") ||
+		strings.Contains(details, "latency:") || strings.Contains(details, "tok/s") {
+		t.Errorf("headless details should show cache counts but no timing:\n%s", details)
 	}
 	t.Logf("final frame:\n%s", text)
 	if strings.ContainsRune(text, '\x1b') {
