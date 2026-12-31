@@ -361,7 +361,7 @@ func TestApplySessionDefaultsExplicitModelChange(t *testing.T) {
 		}
 	})
 
-	t.Run("translated model uses chat", func(t *testing.T) {
+	t.Run("native messages route", func(t *testing.T) {
 		cfg := v1ResumeConfig(t, "-model", "qwen3.7-plus")
 		cfg.ModelsDevURL = fake.URL()
 		source, err := newCatalogSource(cfg)
@@ -371,8 +371,11 @@ func TestApplySessionDefaultsExplicitModelChange(t *testing.T) {
 		if err := applySessionDefaults(t.Context(), &cfg, v1State(), source, nil); err != nil {
 			t.Fatalf("applySessionDefaults: %v", err)
 		}
-		if cfg.Dialect != model.DialectChat || cfg.MaxContextTokens != 131_072 {
-			t.Fatalf("dialect/context = %q/%d, want translated chat 131072", cfg.Dialect, cfg.MaxContextTokens)
+		if cfg.Dialect != model.DialectAnthropic || cfg.MaxContextTokens != 131_072 {
+			t.Fatalf("dialect/context = %q/%d, want anthropic 131072", cfg.Dialect, cfg.MaxContextTokens)
+		}
+		if cfg.BaseURL != testAnthropicCatalogURL {
+			t.Fatalf("BaseURL = %q, want %q", cfg.BaseURL, testAnthropicCatalogURL)
 		}
 	})
 

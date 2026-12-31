@@ -17,6 +17,11 @@ const testCatalogBaseURL = "https://opencode.ai/inference/go/openai/v1"
 // which a provider base URL prefix keeps when routing through a gateway.
 const testOpenAIRoutePath = "/inference/go/openai/v1"
 
+const (
+	testAnthropicRoutePath  = "/inference/go/anthropic/v1"
+	testAnthropicCatalogURL = "https://opencode.ai" + testAnthropicRoutePath
+)
+
 // testGeminiCatalogBaseURL is the documented Google base for the opencode-go
 // provider. The SDK derives a model resource route from it by appending
 // /models/<id>.
@@ -82,12 +87,14 @@ func defaultFakeCatalogModels() map[string]fakeCatalogModel {
 	gemini.API = testGeminiCatalogBaseURL
 	gemini.Reasoning = true
 	gemini.Efforts = []string{"high", "low"}
+	qwen := testCatalogModel("Qwen3.7 Plus", "@ai-sdk/anthropic", 131_072, 0, 8_192)
+	qwen.API = testAnthropicCatalogURL
 	return map[string]fakeCatalogModel{
 		"deepseek-v4.1-flash":        vision,
 		"gemini-4-argon":             gemini,
 		"gpt-6-luna":                 testCatalogModel("GPT-6 Luna", "@ai-sdk/openai", 1_050_000, 922_000, 128_000),
 		"kimi-k2.7-code":             testCatalogModel("Kimi K2.7 Code", "@ai-sdk/openai-compatible", 262_144, 0, 262_144),
-		"qwen3.7-plus":               testCatalogModel("Qwen3.7 Plus", "@ai-sdk/anthropic", 131_072, 0, 8_192),
+		"qwen3.7-plus":               qwen,
 		"crouton-alpha-free":         testCatalogModel("Crouton Alpha Free", "@ai-sdk/openai", 200_000, 0, 8_192),
 		"muse-spark-1.3-contributor": testCatalogModel("Muse Spark 1.3 Contributor", "@ai-sdk/openai", 200_000, 0, 8_192),
 		"old-deprecated":             deprecated,

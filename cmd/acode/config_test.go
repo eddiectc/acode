@@ -384,7 +384,7 @@ func TestConfigNewSessionResolvedValues(t *testing.T) {
 		{model: "gemini-4-argon", dialect: model.DialectGemini, baseURL: testGeminiModelRoute, context: 1_048_576, inputCap: 996_148, outputLimit: 65_536},
 		{model: "gpt-6-luna", dialect: model.DialectResponses, context: 1_050_000, inputLimit: 922_000, inputCap: 922_000, outputLimit: 128_000},
 		{model: "kimi-k2.7-code", dialect: model.DialectChat, context: 262_144, inputCap: 249_037, outputLimit: 262_144},
-		{model: "qwen3.7-plus", dialect: model.DialectChat, context: 131_072, inputCap: 124_519, outputLimit: 8_192},
+		{model: "qwen3.7-plus", dialect: model.DialectAnthropic, baseURL: testAnthropicCatalogURL, context: 131_072, inputCap: 124_519, outputLimit: 8_192},
 		{model: "crouton-alpha-free", dialect: model.DialectResponses, context: 200_000, inputCap: 190_000, outputLimit: 8_192},
 		{model: "old-deprecated", dialect: model.DialectChat, context: 100_000, inputCap: 95_000, outputLimit: 8_192},
 	}

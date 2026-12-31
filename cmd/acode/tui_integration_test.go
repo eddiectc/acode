@@ -1078,7 +1078,7 @@ func TestBinaryUIJSONModelPickerListsCatalog(t *testing.T) {
 		"Crouton Alpha Free", "DeepSeek V4.1 Flash", "Gemini 4 Argon", "GPT-6 Luna", "Kimi K2.7 Code",
 		"Muse Spark 1.3 Contributor", "Old Deprecated", "Qwen3.7 Plus",
 		"ctx 1000000", "out 384000", "ctx 1050000", "in 922000",
-		"openai-responses", "openai-chat", "gemini", "deprecated", "translated",
+		"openai-responses", "openai-chat", "gemini", "anthropic", "deprecated",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("picker frame missing %q:\n%s", want, text)
@@ -1117,7 +1117,7 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 	}{
 		{name: "chat", model: "kimi-k2.7-code", dialect: "openai-chat", context: 262_144, base: testOpenAIRoutePath, path: testOpenAIRoutePath + "/chat/completions", answer: "picked chat"},
 		{name: "responses", model: "gpt-6-luna", dialect: "openai-responses", context: 1_050_000, base: testOpenAIRoutePath, path: testOpenAIRoutePath + "/responses", answer: "picked responses"},
-		{name: "translated chat", model: "qwen3.7-plus", dialect: "openai-chat", context: 131_072, base: testOpenAIRoutePath, path: testOpenAIRoutePath + "/chat/completions", answer: "picked chat"},
+		{name: "messages", model: "qwen3.7-plus", dialect: "anthropic", context: 131_072, base: testAnthropicRoutePath, path: testAnthropicRoutePath + "/messages", answer: "picked messages"},
 		{
 			name: "gemini", model: "gemini-4-argon", dialect: "gemini", context: 1_048_576,
 			base:   testGeminiRoutePath,
@@ -1137,6 +1137,14 @@ func TestBinaryUIJSONModelPickerSelectsAdapter(t *testing.T) {
 					w.WriteHeader(http.StatusOK)
 					writeSSE(t, w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"`+tc.answer+`"}`)
 					writeSSE(t, w, "response.completed", `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"`+tc.answer+`"}]}],"usage":{"input_tokens":1,"output_tokens":1}}}`)
+				case tc.dialect == "anthropic":
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.WriteHeader(http.StatusOK)
+					writeSSE(t, w, "message_start", `{"type":"message_start","message":{"role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
+					writeSSE(t, w, "content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"`+tc.answer+`"}}`)
+					writeSSE(t, w, "content_block_stop", `{"type":"content_block_stop","index":0}`)
+					writeSSE(t, w, "message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`)
+					writeSSE(t, w, "message_stop", `{"type":"message_stop"}`)
 				case tc.dialect == "gemini":
 					w.Header().Set("Content-Type", "text/event-stream")
 					w.WriteHeader(http.StatusOK)
