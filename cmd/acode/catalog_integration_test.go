@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,7 +159,7 @@ func TestBinaryListModels(t *testing.T) {
 		"kimi-k2.7-code\tKimi K2.7 Code\topenai-chat\t262144\t262144\t-\t-",
 		"muse-spark-1.3-contributor\tMuse Spark 1.3 Contributor\topenai-responses\t200000\t8192\t-\t-",
 		"old-deprecated\tOld Deprecated\topenai-chat\t100000\t8192\tdeprecated\t-",
-		"qwen3.7-plus\tQwen3.7 Plus\topenai-chat\t131072\t8192\t-\t-",
+		"qwen3.7-plus\tQwen3.7 Plus\tanthropic\t131072\t8192\t-\t-",
 	}
 	for i, want := range wantRows {
 		if got := lines[i+1]; got != want {
@@ -563,14 +564,15 @@ func TestBinaryResumeOutputBudget(t *testing.T) {
 	}
 }
 
-func TestBinaryTranslatedModelUsesChat(t *testing.T) {
+func TestBinaryNativeMessagesModel(t *testing.T) {
 	t.Parallel()
 	bin := buildHarness(t)
 	f := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request, call int, body []byte) {
-		if r.URL.Path != testOpenAIRoutePath+"/chat/completions" {
-			t.Errorf("path = %q, want %s/chat/completions for a translated model", r.URL.Path, testOpenAIRoutePath)
+		if r.URL.Path != testAnthropicRoutePath+"/messages" {
+			t.Errorf("path = %q, want %s/messages", r.URL.Path, testAnthropicRoutePath)
 		}
-		writeJSON(w, 200, chatFinalResponse("translated done"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"messages done"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
 	})
 	stateDir := filepath.Join(t.TempDir(), "state")
 	run := runHarness(t, bin, t.TempDir(), stateDir, f.url,
@@ -579,13 +581,13 @@ func TestBinaryTranslatedModelUsesChat(t *testing.T) {
 		t.Fatalf("exit = %d\nstderr:\n%s", run.exit, run.stderr)
 	}
 	start, starts := recordedSession(t, sessionPathFor(stateDir, run.id))
-	if start.Model != "qwen3.7-plus" || start.Dialect != "openai-chat" {
+	if start.Model != "qwen3.7-plus" || start.Dialect != "anthropic" {
 		t.Fatalf("session_start model/dialect = %q/%q", start.Model, start.Dialect)
 	}
 	if start.Limits.MaxContextTokens != 131_072 {
 		t.Fatalf("session_start context = %d, want 131072", start.Limits.MaxContextTokens)
 	}
-	if len(starts) != 1 || starts[0].Dialect != "openai-chat" {
+	if len(starts) != 1 || starts[0].Dialect != "anthropic" {
 		t.Fatalf("run_start = %+v", starts)
 	}
 }
@@ -793,6 +795,76 @@ func TestBinaryProviderModelsEndpointDiscovery(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "deepseek-v4.1-flash") {
 		t.Fatalf("stdout missing models.dev model:\n%s", stdout)
+	}
+}
+
+func TestBinaryLiteLLMModelInfoDiscovery(t *testing.T) {
+	t.Parallel()
+	bin := buildHarness(t)
+	const (
+		modelID    = "claude-native"
+		token      = "test-gateway-token"
+		completion = "native message completed"
+	)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			t.Errorf("missing gateway credential on %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /model/info":
+			_, _ = w.Write([]byte(`{"data":[{
+			  "model_name":"claude-native",
+			  "litellm_params":{"model":"openai/claude-native","api_base":"https://unused.example.com/ignored"},
+			  "model_info":{
+			    "max_input_tokens":200000,"max_output_tokens":32000,"supports_function_calling":true,
+			    "mode":"chat","supports_reasoning":true,"reasoning_effort_levels":["high"],
+			    "aharness":{"name":"Claude Native","dialect":"anthropic","base_url":"https://api.unorouter.com/native/v1"}
+			  }
+			}]}`))
+		case "POST /uno-native/native/v1/messages":
+			var body struct {
+				Model string `json:"model"`
+			}
+			if err := jsonv2.UnmarshalRead(http.MaxBytesReader(w, r.Body, 1<<20), &body); err != nil || body.Model != modelID {
+				t.Errorf("inference model = %q (%v), want %q", body.Model, err, modelID)
+			}
+			_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"` + completion + `"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+		default:
+			t.Errorf("unexpected gateway request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(gateway.Close)
+	workspace, stateDir := t.TempDir(), t.TempDir()
+	extra := []string{
+		"ACODE_MODELS_DEV_URL=" + gateway.URL + "/unexpected-models-dev",
+		"ACODE_PROVIDER_MODELS_URL=" + gateway.URL + "/model/info",
+		"ACODE_PROVIDER_TOKEN=" + token,
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		stdout, stderr, exit := runHarnessRawEnv(t, bin, workspace, stateDir, gateway.URL+"/uno-native", extra, nil, args...)
+		if exit != 0 || strings.Contains(stdout+stderr, token) {
+			t.Fatalf("gateway run %v: exit = %d, diagnostic has credential = %t\n%s", args, exit, strings.Contains(stdout+stderr, token), strings.ReplaceAll(stderr, token, "[redacted]"))
+		}
+		return stdout
+	}
+	if stdout := run("-list-models", "-provider", "unorouter"); !strings.Contains(stdout, "claude-native\tClaude Native\tanthropic\t200000\t32000") {
+		t.Fatalf("list stdout = %q, want model info metadata", stdout)
+	}
+	if stdout := run("-batch", "-provider", "unorouter", "-model", modelID, "-task", "start"); !strings.Contains(stdout, completion) {
+		t.Fatalf("batch stdout = %q, want %q", stdout, completion)
+	}
+	logs := sessionFiles(t, stateDir)
+	if len(logs) != 1 {
+		t.Fatalf("session logs = %v, want one", logs)
+	}
+	id := strings.TrimSuffix(filepath.Base(logs[0]), ".jsonl")
+	if stdout := run("-batch", "-resume", id, "-task", "continue"); !strings.Contains(stdout, completion) {
+		t.Fatalf("resume stdout = %q, want %q", stdout, completion)
 	}
 }
 

@@ -38,20 +38,27 @@ type providerModelsFile struct {
 	Models   map[string]model.CatalogModel `json:"models"`
 }
 
-// newCatalogSource wires the configured model catalog source. The default is
-// the unauthenticated models.dev source, which never receives the provider
-// token. When a provider model-list endpoint is configured, acode uses the
-// SDK OpenAI /v1/models source, sends the provider token only to that
-// configured endpoint, and seeds metadata from the configured seed file or,
-// when absent, best-effort from models.dev for the same provider.
+// newCatalogSource selects models.dev, metadata from LiteLLM's /model/info,
+// or OpenAI-style ID discovery with a separate metadata seed. Only the two
+// configured provider endpoints receive the provider token.
 func newCatalogSource(cfg config) (model.CatalogSource, error) {
 	if strings.TrimSpace(cfg.ProviderModelsURL) == "" {
 		return model.NewModelsDevSource(model.CatalogOptions{
 			URL:       cfg.ModelsDevURL,
 			StateDir:  cfg.StateDir,
 			UserAgent: acodeUserAgent(cfg.HarnessVersion),
-			Now:       time.Now,
-			TTL:       model.CatalogTTL,
+			Timeout:   cfg.CatalogTimeout,
+		})
+	}
+	if isLiteLLMModelInfoURL(cfg.ProviderModelsURL) {
+		if cfg.ProviderModelsFile != "" {
+			return nil, errors.New("ACODE_PROVIDER_MODELS_FILE is only supported with OpenAI-style model discovery")
+		}
+		return model.NewLiteLLMModelInfoSource(model.LiteLLMModelInfoOptions{
+			URL:       cfg.ProviderModelsURL,
+			StateDir:  cfg.StateDir,
+			Token:     cfg.Token,
+			UserAgent: acodeUserAgent(cfg.HarnessVersion),
 			Timeout:   cfg.CatalogTimeout,
 		})
 	}
@@ -69,6 +76,13 @@ func newCatalogSource(cfg config) (model.CatalogSource, error) {
 		Timeout:   cfg.CatalogTimeout,
 		Seed:      seed,
 	})
+}
+
+// isLiteLLMModelInfoURL recognizes the model-info endpoint even when a
+// reverse proxy adds a path prefix.
+func isLiteLLMModelInfoURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/model/info")
 }
 
 // providerModelsSeed returns the metadata seed for OpenAI /v1/models
@@ -212,7 +226,7 @@ func sessionCatalogSource(cfg config) (model.CatalogSource, error) {
 }
 
 // runCatalogAction performs the -refresh-models and -list-models terminal
-// actions. It creates no session and reads no task or provider token.
+// actions. It creates no session and reads no task.
 func runCatalogAction(cfg config, stdout, stderr io.Writer) int {
 	source, err := newCatalogSource(cfg)
 	if err != nil {

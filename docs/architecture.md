@@ -21,7 +21,7 @@ acode depends on the aharness module and imports its component packages:
 |---|---|
 | `aharness/agent` | Runner construction, display events, history, state, agent definition discovery, spawner, and stop reasons. |
 | `aharness/engine` | New/resume/fork session composition, workspace and work-directory setup, lock-free inspection, and `BuildRunner`. |
-| `aharness/model` | Canonical model types, Chat, Responses, and Gemini adapters, catalog discovery, and pricing. |
+| `aharness/model` | Canonical model types, Chat, Responses, Messages, and Gemini adapters, catalog discovery, and pricing. |
 | `aharness/session` | The durable JSONL store, locks, replay, and session IDs. |
 | `aharness/tools` | The registry, workspace root, built-in tools, web configuration, and todo/delegation state. |
 
@@ -132,7 +132,7 @@ scripts/
   acode-bwrap          # optional bubblewrap sandbox launcher
   acode-docker         # optional compose stack launcher (docker compose)
   acode-podman         # optional compose stack launcher (podman-compose)
-  refresh-unorouter-models/ # unorouter LiteLLM/seed registry generator
+  refresh-unorouter-models/ # UnoRouter LiteLLM catalog generator
 docs/
 ```
 
@@ -273,6 +273,7 @@ The default state directory is `~/.acode`, selectable with `-state-dir` or
 ```text
 <state>/sessions/<session-id>.jsonl   # durable v2 log
 <state>/cache/models.dev/<provider>.json
+<state>/cache/litellm-model-info/<provider>.json
 <state>/config.json                   # optional, unless -config changes it
 <state>/work/<session-id>/            # per-run temporary state and tool spill
 ```

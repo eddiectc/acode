@@ -182,7 +182,6 @@ still leave a process behind.
 | State | `/home/acode/.acode`, a named volume | Sessions, the catalog cache, and the config file. |
 | Build caches | named volumes | `/home/acode/go/pkg/mod`, `/home/acode/.cache/go-build`, and `/home/acode/.cargo/registry`, so a rebuild is not cold and a checked-in Rust asset crate does not refetch crates per one-off container. |
 | Credentials | three read-only binds from `compose.yaml` | Always mounted: the `gh` login, the commit identity, and `.ssh` (§5). An absent one is simply absent. |
-| Unorouter seed | `compose/acode`, read-only, at `/etc/acode` | The generated model seed (`unorouter-models.json`) and its manual overrides (`unorouter-overrides.json`); `ACODE_PROVIDER_MODELS_FILE` names it. |
 
 A session records its workspace and `-resume` reuses that recorded path, so an
 identical absolute path keeps host-created and container-created sessions
@@ -307,7 +306,7 @@ A gateway is worth it for one reason: the agent container holds a gateway key
 instead of the provider key (§1). `provider_base_url` accepts plain `http` for
 **any** host and is a prefix: its scheme, host, and path prefix replace each
 catalog model route while the model path survives, so one value serves the
-OpenAI-style, Responses, and native Gemini routes and follows a model switch:
+Chat Completions, Responses, Messages, and Gemini routes and follows a model switch:
 
 ```sh
 # opencode-go (default)
@@ -315,21 +314,55 @@ OpenAI-style, Responses, and native Gemini routes and follows a model switch:
 -e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/go-native   # with --network=host
 -e ACODE_PROVIDER_BASE_URL=http://litellm:4000/go-native     # pass-through prefix
 
-# unorouter (set UNO_API_KEY for litellm; leave OPENCODE_API_KEY unset if unused);
-# from a bridge network substitute the gateway host for 127.0.0.1
+# unorouter (set UNO_API_KEY for litellm; leave OPENCODE_API_KEY unset if unused)
 -e ACODE_PROVIDER=unorouter
--e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000
--e ACODE_PROVIDER_MODELS_URL=http://127.0.0.1:4000/v1/models
--e ACODE_PROVIDER_MODELS_FILE=/etc/acode/unorouter-models.json  # mount compose/acode read-only
+-e ACODE_PROVIDER_BASE_URL=http://127.0.0.1:4000/uno-native
+-e ACODE_PROVIDER_MODELS_URL=http://127.0.0.1:4000/model/info
 ```
 
-The stack sets that value itself. For `opencode-go` the LiteLLM target is the
-upstream origin `https://opencode.ai` and the prefix is `/go-native`, so
-`/go-native/inference/go/openai/v1/...` and
-`/go-native/inference/go/google/v1beta/models/<id>` reach the same routes
-upstream. For `unorouter` the stack uses LiteLLM's deployment gateway at the root: `go run ./scripts/refresh-unorouter-models` writes the `model_list` block in `compose/litellm/config.yaml` (routing each curated model to `https://api.unorouter.com/v1` with `model_info` limits) and the metadata seed in `compose/acode/unorouter-models.json`, mounted read-only at `/etc/acode` (§3).
-The script merges unorouter's public model and pricing endpoints with models.dev only as a fallback (including reasoning efforts other providers publish for the same model ID or a `:free` alias's base) and `compose/acode/unorouter-overrides.json` (`enabled`, `name`, `context_window`, `max_output_tokens`, `tool_call`, `image_input`, `reasoning`, `reasoning_efforts`; `enabled: true` force-includes a model missing from the pricing catalog and a bad value is an error); rerun it and recreate `litellm` after catalog changes.
-`/uno-native` remains a direct pass-through to the same origin; keep the gateway bound to loopback and treat its master key as a spending credential.
+For `opencode-go`, `/go-native` forwards the model path to `https://opencode.ai`.
+For `unorouter`, the gateway serves the catalog at `/model/info`, outside the
+inference prefix. The stack passes `LITELLM_MASTER_KEY` from `.env` to acode
+as `ACODE_PROVIDER_TOKEN` for discovery and inference. Keep the gateway bound
+to loopback and treat the master key as a spending credential. Non-loopback
+catalog endpoints require HTTPS, even if inference uses an HTTP prefix.
+
+Run `go run ./scripts/refresh-unorouter-models` from the stack checkout to
+update the generated `model_list` block in `compose/litellm/config.yaml`, then
+recreate `litellm` and run `acode -refresh-models`. The script merges UnoRouter's
+public model and pricing data with models.dev fallback metadata and per-model
+inputs in `compose/litellm/unorouter-overrides.json`. The gateway config is the
+only generated catalog; acode reads dialect, route, limits, capabilities,
+reasoning, and prices from `/model/info` without a seed file.
+
+Override keys are `enabled`, `name`, `context_window`, `max_output_tokens`,
+`tool_call`, `image_input`, `reasoning`, `reasoning_efforts`, `dialect`, and
+`base_url`. `enabled: true` also admits models missing from the pricing catalog;
+other eligibility filters still apply. `dialect` and `base_url` can be set
+independently. They default to `openai-chat` and `https://api.unorouter.com/v1`.
+The SDK accepts `openai-chat`, `openai-responses`, `anthropic`, and `gemini`;
+`base_url` must be HTTPS without credentials, query, or fragment. For example:
+
+```json
+{"models":{"gemini-4-neon":{"dialect":"gemini","base_url":"https://api.unorouter.com/v1beta/models/gemini-4-neon"}}}
+```
+
+Native dialects use the `/uno-native` pass-through. The prefix forwards the
+configured model path to `https://api.unorouter.com`; a `base_url` override
+changes that path, not the pass-through's target host. For Chat-only catalogs
+using the default route, the LiteLLM root (no prefix) instead routes via
+`model_list` by model name. Per-model inference overrides do not change the
+root Chat deployments.
+
+For an existing UnoRouter stack, set `ACODE_IMAGE` to an acode release with
+`/model/info` support. If you build the runtime image with `make image`
+([§6](#6-building-the-image)), set `ACODE_IMAGE=acode:local` instead. Run
+your stack launcher with `ACODE_BUILD=1` and `-version` to rebuild and verify
+that it runs the expected binary before changing discovery.
+Then change `ACODE_PROVIDER_MODELS_URL` from `/v1/models` to `/model/info` and
+remove `ACODE_PROVIDER_MODELS_FILE` from `.env`. Move local overrides to
+`compose/litellm/unorouter-overrides.json`. If you use native overrides, set
+`ACODE_PROVIDER_BASE_URL` to the `/uno-native` prefix shown above.
 
 A session created before `provider_base_url` became a prefix records an older
 gateway base such as `.../go-native/v1`; resume inherits that route as recorded,
@@ -346,8 +379,9 @@ model resource path through the gateway.
 
 For `opencode-go` the model ID must exist in models.dev, which fixes the dialect, context
 window, and limits, so a name that exists only in the gateway is a startup error (exit 2);
-for `unorouter` the generated seed file is the catalog source. A deployment-shaped gateway
-enforces the model allowlist; neither replaces a spending cap at the provider.
+for `unorouter` the LiteLLM model configuration is the catalog source. The root
+deployment gateway enforces its model allowlist; the pass-through does not.
+Neither replaces a spending cap at the provider.
 
 | Mode | Egress | Use when |
 |---|---|---|
