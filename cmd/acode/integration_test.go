@@ -921,7 +921,7 @@ var nondeterministicEventFields = []struct {
 	replacement string
 }{
 	{regexp.MustCompile(`"harness_version":"[^"]*"`), `"harness_version":"<version>"`},
-	{regexp.MustCompile(`"(latency|delay|duration)_ms":[0-9]+`), `"$1_ms":0`},
+	{regexp.MustCompile(`"(latency|first_token|delay|duration)_ms":[0-9]+`), `"${1}_ms":0`},
 }
 
 // TestInProcessCLIMatchesBinarySession guards the setup path used by resume and
