@@ -608,18 +608,30 @@ func TestRefreshPublishesIndependentRoutes(t *testing.T) {
 		case "/models":
 			writeTestJSON(w, http.StatusOK, `{"data":[
 				{"id":"both","context_length":1000},
-				{"id":"defaults","context_length":1000,"supported_endpoint_types":["openai","anthropic","openai-response","gemini"]},
-				{"id":"dialect-only","context_length":1000},
-				{"id":"url-only","context_length":1000},
-				{"id":"responses","context_length":1000}
+				{"id":"multi-protocol","context_length":1000,"supported_endpoint_types":["openai","anthropic","gemini","openai-response"]},
+				{"id":"dialect-only","context_length":1000,"supported_endpoint_types":["openai","gemini"]},
+				{"id":"url-only","context_length":1000,"supported_endpoint_types":["openai","gemini"]},
+				{"id":"responses","context_length":1000,"supported_endpoint_types":["openai"]},
+				{"id":"gemini[1m]:free","context_length":1000,"supported_endpoint_types":["gemini","openai"]},
+				{"id":"vendor/gemini?preview","context_length":1000,"supported_endpoint_types":["gemini","openai"]},
+				{"id":"claude-chat-only","context_length":1000,"supported_endpoint_types":["anthropic","openai"]},
+				{"id":"claude-native","context_length":1000},
+				{"id":"messages","context_length":1000,"supported_endpoint_types":["gemini","openai","anthropic"]},
+				{"id":"gemini-native","context_length":1000}
 			]}`)
 		case "/prices":
 			writeTestJSON(w, http.StatusOK, `{"models":[
 				{"model_name":"both","chat":true,"tags":["Tools"]},
-				{"model_name":"defaults","chat":true,"tags":["Tools"]},
+				{"model_name":"multi-protocol","chat":true,"tags":["Tools"]},
 				{"model_name":"dialect-only","chat":true,"tags":["Tools"]},
 				{"model_name":"url-only","chat":true,"tags":["Tools"]},
-				{"model_name":"responses","chat":true,"tags":["Tools"]}
+				{"model_name":"responses","chat":true,"tags":["Tools"],"supported_endpoint_types":["openai","openai-response"]},
+				{"model_name":"gemini[1m]:free","chat":true,"tags":["Tools"],"supported_endpoint_types":[]},
+				{"model_name":"vendor/gemini?preview","chat":true,"tags":["Tools"]},
+				{"model_name":"claude-chat-only","vendor":"Anthropic","chat":true,"tags":["Tools"],"supported_endpoint_types":["openai","openai-response-compact"]},
+				{"model_name":"claude-native","vendor":"Anthropic","chat":true,"tags":["Tools"],"supported_endpoint_types":["openai-response","gemini","openai","anthropic"]},
+				{"model_name":"messages","chat":true,"tags":["Tools"]},
+				{"model_name":"gemini-native","vendor":"Google","chat":true,"tags":["Tools"],"supported_endpoint_types":["openai-response","anthropic","openai","gemini"]}
 			]}`)
 		default:
 			t.Errorf("unexpected request: %s", r.URL.Path)
@@ -639,10 +651,32 @@ func TestRefreshPublishesIndependentRoutes(t *testing.T) {
 		t.Fatalf("run without overrides = %d, stderr = %s", code, &stderr)
 	}
 	generated := readTestFile(t, configPath)
-	catalog := loadDeploymentCatalog(t, readDeployments(t, generated, rootBase))
-	if got := catalog.Models["both"]; !got.Usable() || got.Dialect != model.DialectChat || got.BaseURL != rootBase {
-		t.Errorf("SDK model without overrides = %+v, want OpenAI Chat at %s", got, rootBase)
+	type route struct {
+		id, base string
+		dialect  model.Dialect
 	}
+	checkRoutes := func(catalog model.Catalog, routes []route) {
+		t.Helper()
+		for _, want := range routes {
+			if got := catalog.Models[want.id]; !got.Usable() || got.Dialect != want.dialect || got.BaseURL != want.base {
+				t.Errorf("SDK model %q = %+v, want %s at %s", want.id, got, want.dialect, want.base)
+			}
+		}
+	}
+	const geminiBase = "https://openai.example/v1beta/models/"
+	checkRoutes(loadDeploymentCatalog(t, readDeployments(t, generated, rootBase)), []route{
+		{"both", rootBase, model.DialectChat},
+		{"multi-protocol", rootBase, model.DialectResponses},
+		{"dialect-only", geminiBase + "dialect-only", model.DialectGemini},
+		{"url-only", geminiBase + "url-only", model.DialectGemini},
+		{"responses", rootBase, model.DialectResponses},
+		{"gemini[1m]:free", geminiBase + "gemini%5B1m%5D:free", model.DialectGemini},
+		{"vendor/gemini?preview", rootBase, model.DialectChat},
+		{"claude-chat-only", rootBase, model.DialectChat},
+		{"claude-native", rootBase, model.DialectAnthropic},
+		{"messages", rootBase, model.DialectAnthropic},
+		{"gemini-native", geminiBase + "gemini-native", model.DialectGemini},
+	})
 
 	stderr.Reset()
 	if code := run(append(slices.Clone(args), "-overrides="), io.Discard, &stderr); code != 2 {
@@ -666,28 +700,21 @@ func TestRefreshPublishesIndependentRoutes(t *testing.T) {
 		"dialect-only":{"dialect":"anthropic"},
 		"url-only":{"base_url":"https://native.example/v1"},
 		"both":{"dialect":"gemini","base_url":"https://native.example/v1beta/models/both"},
-		"responses":{"dialect":"openai-responses"}
+		"responses":{"dialect":"openai-chat"},
+		"claude-native":{"dialect":"gemini"}
 	}}`)
 	stdout.Reset()
 	stderr.Reset()
 	if code := run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("run with overrides = %d, stderr = %s", code, &stderr)
 	}
-	catalog = loadDeploymentCatalog(t, readDeployments(t, readTestFile(t, configPath), rootBase))
-	for _, tc := range []struct {
-		id, url string
-		dialect model.Dialect
-	}{
-		{"defaults", rootBase, model.DialectChat},
+	checkRoutes(loadDeploymentCatalog(t, readDeployments(t, readTestFile(t, configPath), rootBase)), []route{
 		{"dialect-only", rootBase, model.DialectAnthropic},
-		{"url-only", "https://native.example/v1", model.DialectChat},
+		{"url-only", "https://native.example/v1", model.DialectGemini},
 		{"both", "https://native.example/v1beta/models/both", model.DialectGemini},
-		{"responses", rootBase, model.DialectResponses},
-	} {
-		if got := catalog.Models[tc.id]; !got.Usable() || got.Dialect != tc.dialect || got.BaseURL != tc.url {
-			t.Errorf("SDK model %q = %+v, want %s at %s", tc.id, got, tc.dialect, tc.url)
-		}
-	}
+		{"responses", rootBase, model.DialectChat},
+		{"claude-native", geminiBase + "claude-native", model.DialectGemini},
+	})
 	if got := stdout.String(); !strings.Contains(got, "; wrote "+configPath+"\n") {
 		t.Errorf("stdout = %q, want only the LiteLLM output path", got)
 	}

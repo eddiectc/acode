@@ -51,9 +51,9 @@ Each area links to the reference that owns its detail.
   and tool blocks, a todo panel, prompt-cache and response timing metrics, and
   every key and command behind `F1`
   ([tui.md](docs/tui.md), [commands.md](docs/commands.md)).
-- **Models and thinking effort** — the `opencode-go` (default) and `unorouter` providers, a models.dev
-  catalog, authenticated LiteLLM `/model/info` metadata, or OpenAI `/v1/models` ID
-  discovery; model and effort pickers with per-run reasoning effort
+- **Models and thinking effort** — `opencode-go` (default) and `unorouter`, with
+  native inference where advertised; models.dev, LiteLLM `/model/info`, or
+  OpenAI `/v1/models` discovery; model and per-run reasoning effort pickers
   ([configuration.md](docs/configuration.md), [limits.md](docs/limits.md), [container.md §5](docs/container.md#5-configuration-secrets-and-network)).
 - **Sessions** — append-only v2 JSONL logs, `-resume`, `-fork`, and `/new`
   ([architecture.md §6](docs/architecture.md#6-sessions-and-state)).
