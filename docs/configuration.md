@@ -90,7 +90,7 @@ number is rejected so a unit typo cannot silently mean nanoseconds.
 | `max_total_tokens` | integer | `-max-total-tokens` / `ACODE_MAX_TOTAL_TOKENS` | 0 is unlimited; negative is invalid. Child (delegated) tokens count against it. |
 | `max_subagents` | integer | `-max-subagents` / `ACODE_MAX_SUBAGENTS` | Fresh delegated children per run; default 8, 0 is unlimited, negative is invalid. |
 | `max_context_tokens` | integer | `-max-context-tokens` / `ACODE_MAX_CONTEXT_TOKENS` | Must be positive; clamped to the model ceiling. |
-| `max_output_tokens` | integer | `-max-output-tokens` / `ACODE_MAX_OUTPUT_TOKENS` | 0 omits the request field. |
+| `max_output_tokens` | integer | `-max-output-tokens` / `ACODE_MAX_OUTPUT_TOKENS` | 0 unsets the budget; see [request behavior](limits.md#1-cli-input-and-configuration). |
 | `session_timeout` | duration | `-session-timeout` / `ACODE_SESSION_TIMEOUT` | 0 means no deadline. |
 | `model_timeout` | duration | `-model-timeout` / `ACODE_MODEL_TIMEOUT` | 0 means no harness deadline. |
 | `http_timeout` | duration | `-http-timeout` / `ACODE_HTTP_TIMEOUT` | Must be positive; default 15m. Total bound for buffered requests; for streamed requests it bounds the wait for response headers (streamed bodies are bounded by the SDK idle timeout). |

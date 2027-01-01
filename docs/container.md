@@ -328,32 +328,33 @@ to loopback and treat the master key as a spending credential. Non-loopback
 catalog endpoints require HTTPS, even if inference uses an HTTP prefix.
 
 For UnoRouter, run `go run ./scripts/refresh-unorouter-models` from the stack
-checkout before starting the gateway. It populates the ignored
-`compose/litellm/config.yaml` from UnoRouter and models.dev. After a refresh,
-recreate `litellm` and run `acode -refresh-models` to reload `/model/info`.
+checkout. It updates the ignored `compose/litellm/config.yaml`. Recreate
+`litellm`, then run `acode -refresh-models` to reload `/model/info`.
 
-Back up the local config outside the checkout before switching to an older ref
-that tracks it, or use `git switch --no-overwrite-ignore` to refuse an overwrite.
+Back up the local config before switching to an older ref that tracks it, or use
+`git switch --no-overwrite-ignore` to refuse an overwrite.
 
-To apply local per-model overrides, pass `-overrides <path>` to the refresh
-command. Override keys are `enabled`, `name`, `context_window`, `max_output_tokens`,
-`tool_call`, `image_input`, `reasoning`, `reasoning_efforts`, `dialect`, and
-`base_url`. `enabled: true` also admits models missing from the pricing catalog;
-other eligibility filters still apply. `dialect` and `base_url` can be set
-independently. They default to `openai-chat` and `https://api.unorouter.com/v1`.
-The SDK accepts `openai-chat`, `openai-responses`, `anthropic`, and `gemini`;
-`base_url` must be HTTPS without credentials, query, or fragment. For example:
+The refresh prefers advertised protocols: Messages for Anthropic and Gemini for
+Google, otherwise Responses, Messages, Gemini, then Chat. Gemini requires an ID
+that survives LiteLLM path decoding. Root deployments remain OpenAI Chat.
+For Messages, [set an output budget](limits.md#1-cli-input-and-configuration)
+to replace the SDK default.
+
+Set `ACODE_PROVIDER_BASE_URL` to the `/uno-native` prefix, not the LiteLLM
+root. It forwards each model path to `https://api.unorouter.com`.
+
+Pass `-overrides <path>` to force a `dialect` (including `openai-chat`) or a
+`base_url` for a model. Gemini defaults to `/v1beta/models/<id>` on the upstream
+origin; other dialects use `-base-url`. An override URL must use HTTPS without
+credentials, query, or fragment; the pass-through forwards only its path.
 
 ```json
-{"models":{"gemini-4-neon":{"dialect":"gemini","base_url":"https://api.unorouter.com/v1beta/models/gemini-4-neon"}}}
+{"models":{"claude-haiku-4-5-20251001":{"dialect":"openai-chat"}}}
 ```
 
-Native dialects use the `/uno-native` pass-through. The prefix forwards the
-configured model path to `https://api.unorouter.com`; a `base_url` override
-changes that path, not the pass-through's target host. For Chat-only catalogs
-using the default route, the LiteLLM root (no prefix) instead routes via
-`model_list` by model name. Per-model inference overrides do not change the
-root Chat deployments.
+Other keys: `enabled`, `name`, `context_window`, `max_output_tokens`, `tool_call`,
+`image_input`, `reasoning`, and `reasoning_efforts`. `enabled: true` admits models
+missing from pricing; other filters still apply.
 
 For an existing UnoRouter stack, set `ACODE_IMAGE` to an acode release with
 `/model/info` support. If you build the runtime image with `make image`
@@ -361,8 +362,7 @@ For an existing UnoRouter stack, set `ACODE_IMAGE` to an acode release with
 your stack launcher with `ACODE_BUILD=1` and `-version` to rebuild and verify
 that it runs the expected binary before changing discovery.
 Then change `ACODE_PROVIDER_MODELS_URL` from `/v1/models` to `/model/info` and
-remove `ACODE_PROVIDER_MODELS_FILE` from `.env`. For native overrides set
-`ACODE_PROVIDER_BASE_URL` to `/uno-native` as shown above.
+remove `ACODE_PROVIDER_MODELS_FILE` from `.env`.
 
 A session created before `provider_base_url` became a prefix records an older
 gateway base such as `.../go-native/v1`; resume inherits that route as recorded,

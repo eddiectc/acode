@@ -14,6 +14,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +75,7 @@ type pricingCatalogResponse struct {
 
 type pricingModel struct {
 	ModelName              string   `json:"model_name"`
+	Vendor                 string   `json:"vendor"`
 	Type                   string   `json:"type"`
 	Chat                   bool     `json:"chat"`
 	Tags                   []string `json:"tags"`
@@ -160,7 +162,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return nil
 	})
 	fs.StringVar(&opts.litellmConfigPath, "litellm-config", filepath.Join(stackDir, composeConfigPath), "LiteLLM config file whose generated model_list block is replaced")
-	fs.StringVar(&opts.baseURL, "base-url", defaultBaseURL, "LiteLLM upstream OpenAI Chat base URL and default acode inference base URL")
+	fs.StringVar(&opts.baseURL, "base-url", defaultBaseURL, "LiteLLM upstream Chat base URL and acode base URL for Chat, Messages, and Responses")
 	fs.DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout for each HTTP catalog request")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -220,6 +222,13 @@ func refresh(ctx context.Context, opts options) (buildSummary, error) {
 
 func buildModels(ctx context.Context, client *http.Client, opts options) (buildSummary, error) {
 	var summary buildSummary
+	geminiBase, err := url.Parse(opts.baseURL)
+	if err != nil {
+		return summary, fmt.Errorf("parse -base-url: %w", err)
+	}
+	// The shared /v1 base and Gemini's model resources are sibling routes.
+	geminiBase.Path, geminiBase.RawPath = "/v1beta/models/", ""
+	geminiBaseURL := geminiBase.String()
 	modelsResponse, err := fetchJSON[unorouterModelsResponse](ctx, client, opts.modelsURL, opts.token)
 	if err != nil {
 		return summary, err
@@ -263,7 +272,7 @@ func buildModels(ctx context.Context, client *http.Client, opts options) (buildS
 	var models []model.CatalogModel
 	for _, id := range ids {
 		price, hasPrice := pricing[id]
-		entry, ok, reason := buildModel(id, entries[id], price, hasPrice, devModels[id], derivedEfforts(devEfforts, id), overrides[id], opts.baseURL)
+		entry, ok, reason := buildModel(id, entries[id], price, hasPrice, devModels[id], derivedEfforts(devEfforts, id), overrides[id], opts.baseURL, geminiBaseURL)
 		if !ok {
 			if reason != "" {
 				if summary.skipped == nil {
@@ -488,7 +497,7 @@ func validateOverrides(overrides map[string]modelOverride, entries map[string]un
 // models.dev data (including cross-provider reasoning efforts), and operator
 // overrides into one catalog entry. ok is false with a skip reason when the
 // model should not be published.
-func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPrice bool, dev model.CatalogModel, fallbackEfforts []string, override modelOverride, baseURL string) (model.CatalogModel, bool, string) {
+func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPrice bool, dev model.CatalogModel, fallbackEfforts []string, override modelOverride, baseURL, geminiBaseURL string) (model.CatalogModel, bool, string) {
 	if override.Enabled != nil && !*override.Enabled {
 		return model.CatalogModel{}, false, "disabled by override"
 	}
@@ -571,12 +580,16 @@ func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPri
 	} else if dev.Cost != nil {
 		cost = dev.Cost
 	}
-	dialect := model.DialectChat
+	var dialect model.Dialect
 	if override.Dialect.set {
 		dialect = override.Dialect.value
+	} else {
+		dialect = preferredDialect(id, endpointTypes, price.Vendor)
 	}
 	if override.BaseURL.set {
 		baseURL = override.BaseURL.value
+	} else if dialect == model.DialectGemini {
+		baseURL = geminiBaseURL + url.PathEscape(id)
 	}
 	return model.CatalogModel{
 		ID:               id,
@@ -592,6 +605,40 @@ func buildModel(id string, entry unorouterModelEntry, price pricingModel, hasPri
 		ReasoningEfforts: normalizeEfforts(efforts),
 		Cost:             cost,
 	}, true, ""
+}
+
+// preferredDialect uses the vendor's protocol when advertised, then a fixed
+// order because UnoRouter lists supported endpoints, not its preference.
+func preferredDialect(id string, endpointTypes []string, vendor string) model.Dialect {
+	anthropic := slices.Contains(endpointTypes, "anthropic")
+	gemini := slices.Contains(endpointTypes, "gemini") && geminiGatewayID(id)
+	responses := slices.Contains(endpointTypes, "openai-response")
+	switch {
+	case anthropic && strings.EqualFold(vendor, "Anthropic"):
+		return model.DialectAnthropic
+	case gemini && strings.EqualFold(vendor, "Google"):
+		return model.DialectGemini
+	case responses:
+		return model.DialectResponses
+	case anthropic:
+		return model.DialectAnthropic
+	case gemini:
+		return model.DialectGemini
+	default:
+		return model.DialectChat
+	}
+}
+
+// geminiGatewayID accepts a single model segment with the punctuation used by
+// UnoRouter aliases. LiteLLM decodes the path before rebuilding the target URL.
+func geminiGatewayID(id string) bool {
+	for _, r := range id {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._~:[]", r) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func hasTag(tags []string, want string) bool {
