@@ -138,7 +138,7 @@ COPY --from=release /usr/local/bin/acode /usr/local/bin/acode
 # clips. Blender bundles most of its shared libraries in /opt/blender; the
 # cage/Mesa packages above provide the X11, GL, Vulkan, and xkbcommon libraries
 # it links, and libxi6, libxfixes3, and libopengl0 are the three it needs that
-# set does not supply.
+# set does not supply. Debian installs fd-find as fdfind; expose fd on PATH too.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -147,6 +147,8 @@ RUN apt-get update \
       libvulkan1 mesa-vulkan-drivers \
       libwayland-egl1 libwayland-cursor0 libxkbcommon0 \
       libxi6 libxfixes3 libopengl0 \
+      ripgrep fd-find jq \
+ && ln -s /usr/bin/fdfind /usr/local/bin/fd \
  && rm -rf /var/lib/apt/lists/*
 
 # The user, its HOME, the state directory, the cache directories of
@@ -421,6 +423,8 @@ ENV HOME=/home/acode \
 
 USER ${UID}:${GID}
 WORKDIR /workspace
+
+RUN rg --version && fd --version && jq --version
 
 # Go writes the checksum database's signed tree head below $GOPATH/pkg/sumdb,
 # and `go install` writes to $GOPATH/bin; neither is covered by the module-cache

@@ -56,14 +56,14 @@ refuses to start. 9223 rather than Chrome's 9222 keeps the two apart.
 The stack image adds the Go and Rust toolchains, the Godot engine rendering
 headlessly on Wayland (cage with Mesa software rendering, §6), gdtoolkit
 (`gdlint`, `gdformat`, `gdparse`) for GDScript, Blender and ffmpeg for asset
-work, and gh, plus `goimports`, `golangci-lint`, and `govulncheck` at the
-versions [ci.yml](../.github/workflows/ci.yml) pins, so `go build`, `go test`,
-`make dod`, `cargo build`, `blender --background`, `ffmpeg`, and a push work
-on the workspace; it is built on first run. Godot captures wrap `godot` in
-cage as the image's render smoke does (§6); the project owns its capture
-scene, the image only the rendering capability. It also mounts the
-credentials of §5, always and read-only, and a machine without them still
-runs.
+work, gh, and the Go check tools pinned in [ci.yml](../.github/workflows/ci.yml).
+Shell commands can use `rg` for text search, `fd` to find files, and `jq` to
+query JSON. The image builds on first run. To refresh an existing Podman image,
+run `podman-compose -f compose.yaml -f compose.podman.yaml build acode` from the
+stack checkout. If you use `compose.local.yaml`, add `-f compose.local.yaml`
+before `build`. Relaunch only after the build succeeds. Godot captures wrap
+`godot` in cage as the image's render smoke does (§6); the project owns its
+capture scene.
 
 `web_fetch` defaults to `builtin` here, not `crawl4ai`: a non-empty origin list
 with `crawl4ai` is a startup error, and that list is what lets `web_render` name
