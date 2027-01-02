@@ -28,7 +28,7 @@ names which sources exist for that row.
 | `-max-turns` | 0 (unlimited) | flag, `ACODE_MAX_TURNS`, `max_turns` | Cumulative when explicit and positive; `0`/omitted unlimited; negative is a config error. |
 | `-max-total-tokens` | 0 (unlimited) | flag, `ACODE_MAX_TOTAL_TOKENS`, `max_total_tokens` | Cumulative when explicit and positive; `0`/omitted unlimited; negative is a config error. |
 | `-max-context-tokens` | 0 (unset) | flag, `ACODE_MAX_CONTEXT_TOKENS`, `max_context_tokens` | Use the catalog context window. When explicitly set it must be positive and is clamped to the model ceiling with a warning. |
-| `-max-output-tokens` | 0 (unset) | flag, `ACODE_MAX_OUTPUT_TOKENS`, `max_output_tokens` | Omit the request field except for Anthropic Messages, which uses the [SDK default](https://github.com/eddiectc/aharness/blob/v0.19.1/docs/limits.md). A positive value is sent unchanged; `0` clears an inherited budget; a negative value is a config error. |
+| `-max-output-tokens` | 0 (unset) | flag, `ACODE_MAX_OUTPUT_TOKENS`, `max_output_tokens` | Omit the request field except for Anthropic Messages, which uses the [SDK default](https://github.com/eddiectc/aharness/blob/v0.21.0/docs/limits.md). A positive value is sent unchanged; `0` clears an inherited budget; a negative value is a config error. |
 | `-require-usage` | off | flag, `ACODE_REQUIRE_USAGE`, `require_usage` | Opt-in fail-closed accounting: a completed buffered response without provider usage is a `protocol_error` before tools run. Per-run, not inherited. |
 | `-thinking-effort` / `ACODE_THINKING_EFFORT` | unset | flag, env, `thinking_effort` | Provider/model default. An explicit non-default value must be advertised by the effective model and match the 32-byte syntax rule; `default` clears. Resume/fork inherit the latest recorded value. Invalid or unsupported values exit 2. |
 | `-session-timeout` | 0 (none) | flag, `ACODE_SESSION_TIMEOUT`, `session_timeout` | Per run when explicit and positive; `0`/omitted no deadline; negative is a config error. |
@@ -105,11 +105,11 @@ reasonably disagree for the same binary:
   provider / base-URL / workspace selectors.
 - **Intentionally fixed:** body and stream caps, tool result caps, the search
   response/result/output/snippet caps, the 15-second search timeout, the
-  session line and schema versions, file modes, retention, the retry policy,
-  the 16 KiB workspace-instructions cap and its skip rule, UI display caps,
-  the SDK's `generate_image` and `generate_model` provider and output caps, the
-  `web_render` tool caps, and the `-ui-json` protocol caps. Each defines the wire format, the
-  replay contract, or a display-only safety boundary.
+  session line and schema versions, file modes, retention, the 16 KiB
+  workspace-instructions cap and its skip rule, UI display caps, the SDK's
+  `generate_image` and `generate_model` provider and output caps, the
+  `web_render` tool caps, and the `-ui-json` protocol caps. Each defines the
+  wire format, the replay contract, or a display-only safety boundary.
 
 ## 2. TUI and `-ui-json`
 
