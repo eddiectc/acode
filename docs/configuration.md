@@ -294,14 +294,10 @@ invariant; changing one changes what the harness means, not how it is deployed:
   boundaries; `web_timeout` is the configurable part.
 - Session line 4 MiB, session schema version, cache version 4, file modes
   0600/0700, and the retention policy (none).
-- Transport attempt budget (5), retry backoff, `Retry-After` cap, and the
-  context-overflow retry count.
 - TUI display caps, `-ui-json` frame caps and protocol version.
 
-The distinction is deliberate: a value is configurable when two competent
-operators could reasonably choose differently for the same binary. A value that
-defines the wire format, the replay contract, or a display-only safety cap is
-not.
+acode also uses the [SDK's model retry defaults](https://github.com/eddiectc/aharness/blob/v0.21.0/docs/architecture/failures.md#8-failure-handling)
+without exposing retry settings.
 
 ## 5. Inspecting the effective configuration
 
